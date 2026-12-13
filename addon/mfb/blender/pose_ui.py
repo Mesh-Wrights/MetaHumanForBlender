@@ -5,6 +5,7 @@ show at once and survive saving the .blend. Export writes a final DNA.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import math
 import os
@@ -69,6 +70,19 @@ def forget_dna(arm, kind) -> None:
 def replace_dna(arm, kind, dna) -> None:
     """Put a DNA back as the working DNA (one copied before an edit that failed), for the armature's DNA file."""
     _dna_cache[(rig.owner_key(arm), kind)] = (arm[KIND_PROP[kind]], dna)
+
+
+@contextlib.contextmanager
+def all_or_nothing(arm, kind):
+    """For an edit that changes the working DNA itself: if it fails before the working copy is written, the working
+    DNA is given back as it was, or the next edit would save this one too."""
+    before, saved = copy.deepcopy(working_dna(arm, kind)), commits
+    try:
+        yield
+    except BaseException:
+        if commits == saved:
+            replace_dna(arm, kind, before)
+        raise
 
 
 def has_working_dna(arm, kind) -> bool:
@@ -409,6 +423,12 @@ class _PoseOp(bpy.types.Operator):
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
+        edit = cls.__dict__.get("execute")
+        if edit is not None and cls.bl_idname not in cls.BAKE_OK:
+            def execute(self, context):
+                with all_or_nothing(_arm(context), _state(context).kind):
+                    return edit(self, context)
+            cls.execute = execute
         rig.refuse_baked(cls, _arm, cls.BAKE_OK)
 
     @classmethod

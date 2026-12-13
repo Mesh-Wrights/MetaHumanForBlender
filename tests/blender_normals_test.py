@@ -232,7 +232,7 @@ try:
     bpy.ops.mfb.expr_refresh()
     bpy.ops.mfb.expr_neutral()
     st.mode = "NEUTRAL"
-    st.keep_neck_seam = False   # these checks are about the normals; tests/blender_neck_seam_test.py holds the seam
+    st.neck = "FREE"   # these checks are about the normals; tests/blender_neck_seam_test.py holds the seam
     dna = pose_ui.working_dna(arm, "head")
     old = dna.meshes[mi]
     old_pos, old_n = old.positions.astype(np.float64).copy(), old.normals.copy()

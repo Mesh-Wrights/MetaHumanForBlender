@@ -62,14 +62,15 @@ name; running the report with Colours off removes it. The frame and the pose are
 ## Expression Editor
 - **Neutral Pose**: edit or sculpt the head's Basis, then **Apply Neutral**. Joints follow
   (least-squares matching; the joints the head shares with the body stay) and lower LODs are
-  updated. **Keep Neck Seam** keeps the head's neck seam on the body's, at every LOD. To reshape the
-  neckline on purpose, turn it off and **Body Follows Neck** on: the body's neck edge then goes where
-  the head's is, and both DNAs are written together. **Neutral From Mesh** takes the neutral
-  from a mesh with the head's LOD 0 topology (a wrapped scan, say). **Fit Report** measures how far
-  the head's neutral lies from a reference mesh of any topology, over the front of the face: median,
-  90th percentile and largest distance in mm, and, with **Colour the Head**, the distances on the
-  head (Solid shading, Color > Attribute). **Region to Vertex Group** makes the measured region a
-  vertex group, `MFB Fit Region`, to paint. **Transfer Texture** bakes the base colour of the
+  updated. **Neck** says what gives way where the head meets the body: on **Keep Seam** the head's neck
+  edge stays on the body's, at every LOD; on **Body Follows**, to reshape the neckline on purpose, the
+  body's goes where the head's is, and both DNAs are written together; on **Free**, neither. **Neutral
+  From Mesh** takes the neutral from a mesh with the head's LOD 0 topology (a wrapped scan, say).
+  **Fit Report** measures how far the head's neutral lies from a reference mesh of any topology, over
+  the front of the face: median, 90th percentile and largest distance in mm, and, with **Colour the
+  Head**, the distances on the head (Solid shading, Color > Attribute). **Region to Vertex Group**
+  makes the measured region a vertex group, `MFB Fit Region`, to paint.
+  **Transfer Texture** bakes the base colour of the
   selected meshes (a painted head conformed onto this one) onto the head's UVs, within the face
   region or an `MFB Texture Region` vertex group, into a new texture the head material shows
   through a few added nodes; where no source lies within the ray distance, the head keeps its own

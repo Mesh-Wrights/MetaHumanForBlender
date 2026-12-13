@@ -5,21 +5,28 @@ blender -b --factory-startup --python tests/blender_neck_seam_test.py -- <head.d
 A MetaHuman head DNA has 27 of the body's joints (spine_04 to head, clavicles, upper arms and their correctives),
 and its meshes meet the body's at the neck seam, vertex on vertex. Each character below gets the same edit, every
 head vertex 1 cm up and 3 % wider, then Apply Neutral:
-- A (one skeleton, Keep Neck Seam on): every head LOD's seam vertices stay on the body's, in the DNA and in
+- A (one skeleton, Neck on Keep Seam): every head LOD's seam vertices stay on the body's, in the DNA and in
   Blender; the edit is whole away from the seam; the shared joints don't move, the face's do. A failure before the
   working copy is written gives the head, DNA and bones back.
-- B (Keep Neck Seam off): the seam moves with the edit and a warning says so; the shared joints still don't move,
-  nor with Run Joints Matching. Apply Neutral again with the option on, nothing sculpted, puts the seam back.
+- B (Neck on Free): the seam moves with the edit and a warning says so; the shared joints still don't move, nor with
+  Run Joints Matching, which gives the bones and the DNA back when it fails. Apply Neutral again on Keep
+  Seam, nothing sculpted, puts the seam back.
+- N: with nothing sculpted on the files as assembled, Apply Neutral only closes the gap they have at the neck, if any,
+  and says so; it also gives the head's seam the body's normals again where an edit turned them (1.0.9 did), on Keep
+  Seam and on Body Follows. What a lower LOD has in Blender only stays. Once more changes nothing.
 - C (head alone): its joints not named FACIAL_ don't move; nothing about a seam.
 - D (split skeletons): as A, with the body DNA found through the head bones that follow the body's.
 - E (bodies assembled without their body rig, one skeleton and split): the seam is still kept.
-- F: a seam that can't be found refuses Apply Neutral with Keep Neck Seam on, and applies with a warning with it off.
-- I (Body Follows Neck, one skeleton and split): the head keeps the whole edit, and the body's neck edge goes to the
+- F: a seam that can't be found refuses Apply Neutral on Keep Seam, and applies with a warning on Free.
+- I (Body Follows, one skeleton and split): the head keeps the whole edit, and the body's neck edge goes to the
   head's at every LOD, in both working copies and in Blender, the body away from it unchanged. If either file can't
   be written or put in place, both DNAs, both files and the meshes are given back; a leftover that can't be deleted
   afterwards changes nothing. A gap left by an earlier edit closes by applying again (J), a large one without folding
-  a mesh over (M). What can't follow refuses (K): no body, no working DNA of it, Update Lower LODs off, a head or body
-  mesh with its vertices reordered, a body mesh in Edit Mode, or a baked body.
+  a mesh over (M). A body LOD no head LOD meets follows too, or is named (O). What can't follow refuses (K): no body,
+  no working DNA of it, Update Lower LODs off, a head or body mesh with its vertices reordered, a body mesh in Edit
+  Mode, or a baked body. Ctrl+Z gives the body mesh back in Blender, not the files (P).
+- The settings file keeps the Neck choice, and one from 1.0.9 (Keep Neck Seam on or off) sets it, as a .blend does
+  unless Neck was chosen since.
 Where the source files give the head and the body one normal at a seam vertex, they still share one after the edit.
 The seam the checks expect is worked out here on its own: each head LOD's open boundary (edges of one face), paired
 vertex by vertex with the body LOD's boundary loop of the same size. Seam and joints are read back from the working
@@ -30,9 +37,12 @@ place: the checks are that those joints don't move. A head and body exported tog
 the archetype's SKM_Face.dna and SKM_Body.dna (UE 5.7 to 5.9) don't (17 of the 27 shared joints off by up to
 3.54 cm). An [INFO] line says when the files don't line up.
 """
+import copy
+import json
 import sys
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 
 import bpy
 import numpy as np
@@ -58,6 +68,7 @@ mfb.register()
 ctx = bpy.context
 st = ctx.scene.mfb_expr
 results = []
+timed = bpy.app.timers.is_registered(XU._on_load)       # for the file open now
 TOL_CM = 1e-4
 
 
@@ -72,6 +83,23 @@ def run(op, **kw):
     except RuntimeError as exc:
         return str(exc)
     return None if done == {"FINISHED"} else f"returned {done}"
+
+
+def failing(execute, module, name, first=lambda *_a: None):
+    """What an operator's `execute` raises (its text, or None) when `module.name` does `first` then fails. Not through
+    bpy.ops, which would print a traceback."""
+    real = getattr(module, name)
+
+    def fail(*args):
+        first(*args)
+        raise OSError("on purpose")
+    setattr(module, name, fail)
+    try:
+        execute(Op(), ctx)
+    except OSError as exc:
+        return str(exc)
+    finally:
+        setattr(module, name, real)
 
 
 def joint_world(dna):
@@ -236,16 +264,17 @@ try:
                                        name=name, materials=False, lods={0, 1}, **kw))
         return res["armatures"]["head"]
 
-    # ------------------------------------------------------------------ A: one skeleton, Keep Neck Seam on
+    # ------------------------------------------------------------------ A: one skeleton, Neck on Keep Seam
     a = character("A")
     st.armature = a
     bpy.ops.mfb.expr_refresh()
     st.mode = "NEUTRAL"
-    st.match_joints = st.transfer_lods = st.keep_neck_seam = True
+    st.match_joints = st.transfer_lods = True
+    check("Neck is on Keep Seam by default", st.neck == "KEEP", st.neck)
     found, lost = XU._neck_seam(a, XU._dna(a), XU._space(a, XU._dna(a)),
                                 [k for k, n in enumerate(XU._dna(a).definition.mesh_names) if n.startswith("head_lod")])
     names_a = XU._dna(a).definition.mesh_names
-    check("A: Keep Neck Seam finds the whole neck boundary of every head LOD",
+    check("A: Keep Seam finds the whole neck boundary of every head LOD",
           lost is None and {names_a[k]: len(s.verts) for k, s in found.items()} == sizes
           and all(set(found[names_a.index(n)].verts) == set(h) for n, (_, h, _) in seam.items()),
           str({names_a[k]: len(s.verts) for k, s in found.items()}) + (f" ({lost})" if lost else ""))
@@ -307,52 +336,130 @@ try:
     check("A: the status says so", f"neck seam kept ({sizes['head_lod0_mesh']} vertices)" in st.status
           and "shared with the body kept" in st.status, st.status)
 
-    # ------------------------------------------------------------------ B: Keep Neck Seam off, then on again
+    # ------------------------------------------------------------------ B: Free, then Keep Seam again
     b = character("B")
     st.armature = b
     bpy.ops.mfb.expr_refresh()
-    st.keep_neck_seam = False
+    st.neck = "FREE"
     joints0 = joint_world(XU._dna(b))
     edit_head(b)
     op = Op()
     done = XU._apply_neutral(op, ctx)
     off = seam_off_cm(b, seam)
     warned = [r for k, r in op.reports if "WARNING" in k]
-    check("B: with Keep Neck Seam off, the seam moves with the edit, and a warning says how far", done == {"FINISHED"}
+    check("B: on Free, the seam moves with the edit, and a warning says how far", done == {"FINISHED"}
           and off["head_lod0_mesh"] > 0.5 and warned and f"{max(off.values()):.3f} cm" in warned[0],
           f"{off['head_lod0_mesh']:.3f} cm; {warned}")
     joints1 = joint_world(XU._dna(b))
     check("B: the shared joints still don't move",
           max(float(np.linalg.norm(joints1[n] - joints0[n])) for n in shared) < 1e-8)
     st.mode = "JOINTS"
+    file_b, bones1 = Path(b["mfb_head_dna"]), bone_heads(b)
+    bytes1, away, move_bones = file_b.read_bytes(), file_b.with_name("away.dna"), XU._move_bones
+    for label, gone, where in (("it can't be saved", False, (pose_ui, "write_dna")),
+                               ("its file is gone and can't be written", True, (pose_ui, "write_dna")),
+                               ("it fails once the bones have moved", False, (XU, "_move_bones", move_bones))):
+        if gone:
+            file_b.rename(away)
+        err = failing(XU.MFB_OT_expr_match_joints.execute, *where)
+        if gone:
+            away.rename(file_b)
+        joints2, bones2 = joint_world(XU._dna(b)), bone_heads(b)
+        check(f"B: Run Joints Matching gives the bones and the joints back when {label}",
+              err is not None and "on purpose" in err and file_b.read_bytes() == bytes1
+              and max(float(np.linalg.norm(joints2[n] - joints1[n])) for n in joints1) < 1e-8
+              and max(float(np.abs(bones2[n] - bones1[n]).max()) for n in bones1) < 1e-6, err or "ran")
     err = run(bpy.ops.mfb.expr_match_joints)
     joints2 = joint_world(XU._dna(b))
     check("B: nor with Run Joints Matching", err is None
           and max(float(np.linalg.norm(joints2[n] - joints0[n])) for n in shared) < 1e-8, err or st.status)
     st.mode = "NEUTRAL"
-    st.keep_neck_seam = True
+    st.neck = "KEEP"
     err = run(bpy.ops.mfb.expr_apply_neutral)
     back = seam_off_cm(b, seam)
-    check("B: Apply Neutral again with Keep Neck Seam on, nothing sculpted since, puts the seam back on the body",
+    check("B: Apply Neutral again on Keep Seam, nothing sculpted since, puts the seam back on the body",
           err is None and max(back.values()) < TOL_CM, (err or "") + str({k: round(v, 6) for k, v in back.items()}))
     apart, count = normals_apart(saved(b), XU._body_dna(b), seam, one)
     check("B: with the body's normals, where the source files share them", apart < 0.01,
           f"up to {apart:.4f} degrees at {count} vertices")
-    moved = float(st.status.split("neutral moved up to ")[1].split(" cm")[0]) if "moved up to" in st.status else 0
-    check("B: and its status gives how far that moved the neutral", abs(moved - off["head_lod0_mesh"]) < 0.01,
-          st.status)
+    check("B: and its status says that only the seam changed, and by how far",
+          f"Nothing changed but the neck seam (closed by up to {max(off.values()):.3f} cm" in st.status, st.status)
+
+    # ------------------------------------------------------------------ N: nothing sculpted, the seam put right
+    def turn_normals(arm):
+        """Turn the head's seam normals by 20 degrees about X in its working DNA, as an edit made with 1.0.9 did."""
+        dna = copy.deepcopy(XU._dna(arm))
+        c, s = np.cos(np.radians(20)), np.sin(np.radians(20))
+        for name, (_, h, _) in seam.items():
+            m = dna.meshes[dna.definition.mesh_names.index(name)]
+            rows = np.unique(m.layout_normals[np.isin(m.layout_positions, h)])
+            m.normals[rows] = m.normals[rows] @ np.array([[1, 0, 0], [0, c, s], [0, -s, c]], np.float32)
+        pose_ui.replace_dna(arm, "head", dna)
+        XU.ex_commit(ctx, "turned")
+
+    for neck in ("KEEP", "BODY"):
+        n = character("N" + neck[0])
+        st.armature = n
+        bpy.ops.mfb.expr_refresh()
+        st.neck = neck
+        lod1 = next(o for o in n.children if o.type == "MESH" and o.data.name.startswith("head_lod1"))
+        if not lod1.data.shape_keys:                    # the DNA has none for the lower LODs: one of the user's
+            lod1.shape_key_add(name="Basis", from_mix=False)
+            own = lod1.shape_key_add(name="Own", from_mix=False)
+            own.data[0].co.z += 0.01 if n.get("mfb_metres", True) else 1.0
+        co = XU._basis_coords(lod1)
+        crown = np.argsort(co[:, 2])[-20:]
+        co[crown] += [0, 0, 0.005 if n.get("mfb_metres", True) else 0.5]
+        gap0 = max(seam_off_cm(n, seam, XU._dna(n)).values())
+        rim1 = seam["head_lod1_mesh"][1]
+        if gap0 > XU.NEUTRAL_TOL_CM:
+            co[rim1] += [0, 0, 0.003 if n.get("mfb_metres", True) else 0.3]
+        XU._set_basis(lod1, co)                         # an edit of a lower LOD, in Blender only
+        err = run(bpy.ops.mfb.expr_apply_neutral)
+        now, said = saved(n), f"closed by up to {gap0:.{4 if gap0 < 1e-3 else 3}f} cm"
+        check(f"N ({neck}): on the files as assembled, Apply Neutral only closes the neck, and says so",
+              (err is None and st.status.startswith(f"Nothing changed but the neck seam ({said}")
+               and "normals" not in st.status if gap0 > XU.NEUTRAL_TOL_CM else err is not None and "CANCELLED" in err)
+              and max(seam_off_cm(n, seam).values()) < TOL_CM
+              and np.abs(now.meshes[0].positions - src_head.meshes[0].positions).max() < max(1.5 * gap0, TOL_CM),
+              (err or st.status) + f"; the gap was {gap0:.6f} cm")
+        check(f"N ({neck}): an edit a lower LOD has in Blender only stays",
+              np.abs(XU._basis_coords(lod1)[crown] - co[crown]).max() < 1e-6)
+        on_body = XU._to_blender(XU._space(n, now), now.meshes[names_a.index("head_lod1_mesh")].positions[rim1])
+        check(f"N ({neck}): but for its neck edge, put on the body in Blender too",
+              np.abs(XU._basis_coords(lod1)[rim1] - on_body).max() < 1e-6)
+        err = run(bpy.ops.mfb.expr_apply_neutral)
+        check(f"N ({neck}): once more, nothing is left to do", err is not None and "CANCELLED" in err, err or st.status)
+        turn_normals(n)
+        before, positions0 = normals_apart(saved(n), XU._body_dna(n), seam, one), saved(n).meshes[0].positions
+        shapes0 = XU._Geometry([lod1]).saved[0][2]
+        body0 = Path(XU._body_owner(n)["mfb_body_dna"]).read_bytes()
+        err = run(bpy.ops.mfb.expr_apply_neutral)
+        apart, count = normals_apart(saved(n), XU._body_dna(n), seam, one)
+        check(f"N ({neck}): seam normals an edit turned are the body's again, nothing else moving", err is None
+              and before[0] > 15 and apart < 0.01
+              and np.abs(saved(n).meshes[0].positions - positions0).max() < TOL_CM       # rounding
+              and Path(XU._body_owner(n)["mfb_body_dna"]).read_bytes() == body0
+              and st.status == "Nothing changed but the neck seam (its normals match the body's again)",
+              (err or st.status) + f"; {before[0]:.1f} then {apart:.4f} degrees at {count} vertices")
+        shapes1 = XU._Geometry([lod1]).saved[0][2]
+        check(f"N ({neck}): which leaves every shape key of a lower LOD as it was", len(shapes0) > 1
+              and shapes0.keys() == shapes1.keys() and all(np.array_equal(shapes0[k], shapes1[k]) for k in shapes0),
+              f"{len(shapes0)} shape keys")
+        err = run(bpy.ops.mfb.expr_apply_neutral)
+        check(f"N ({neck}): and that is done once", err is not None and "CANCELLED" in err, err or st.status)
 
     # ------------------------------------------------------------------ G: a Basis edit the seam takes back whole
     g = character("G")
     st.armature = g
     bpy.ops.mfb.expr_refresh()
-    st.keep_neck_seam = True
+    st.neck = "KEEP"
     head = XU._head_mesh(g)
     _, rim, _ = seam["head_lod0_mesh"]
     src = None
 
     def seam_only(how):
-        """Move the head's seam 1 cm up, fading out as Keep Neck Seam fades its hold (so that it takes the edit back
+        """Move the head's seam 1 cm up, fading out as Keep Seam fades its hold (so that it takes the edit back
         whole), by `how`, and apply."""
         global src
         co = XU._basis_coords(head).astype(np.float64)
@@ -429,20 +536,20 @@ try:
                                            "assembled with")
     try:
         edit_head(f)
-        st.keep_neck_seam = True
+        st.neck = "KEEP"
         positions0 = XU._dna(f).meshes[0].positions.copy()
         err = run(bpy.ops.mfb.expr_apply_neutral)
-        check("F: with Keep Neck Seam on, Apply Neutral refuses and says why", err is not None
-              and "Keep Neck Seam" in err and np.array_equal(XU._dna(f).meshes[0].positions, positions0), err or "ran")
-        st.keep_neck_seam = False
+        check("F: on Keep Seam, Apply Neutral refuses and says why", err is not None and "Set Neck to Free" in err
+              and np.array_equal(XU._dna(f).meshes[0].positions, positions0), err or "ran")
+        st.neck = "FREE"
         op = Op()
         done = XU._apply_neutral(op, ctx)
-        check("F: with it off, the edit is applied, with a warning that the seam wasn't checked",
+        check("F: on Free, the edit is applied, with a warning that the seam wasn't checked",
               done == {"FINISHED"} and not np.array_equal(XU._dna(f).meshes[0].positions, positions0)
               and any("wasn't checked" in r for _, r in op.reports), str(op.reports))
     finally:
         XU._neck_seam = real_seam
-        st.keep_neck_seam = True
+        st.neck = "KEEP"
 
     # ------------------------------------------------------------------ H: the body's DNA file is gone
     h = character("H")
@@ -454,24 +561,24 @@ try:
     pose_ui.forget_dna(h, "body")
     try:
         edit_head(h)
-        st.keep_neck_seam = True
+        st.neck = "KEEP"
         positions0 = XU._dna(h).meshes[0].positions.copy()
         err = run(bpy.ops.mfb.expr_apply_neutral)
-        check("H: with the body's DNA file gone and Keep Neck Seam on, Apply Neutral refuses and names it",
+        check("H: with the body's DNA file gone, on Keep Seam, Apply Neutral refuses and names it",
               err is not None and "gone_body.dna" in err
               and np.array_equal(XU._dna(h).meshes[0].positions, positions0), err or "ran")
-        st.keep_neck_seam = False
+        st.neck = "FREE"
         op = Op()
         done = XU._apply_neutral(op, ctx)
         joints = XU._shared_joints(h, XU._dna(h))
-        check("H: with it off, the head edit applies with a warning, and Match Joints still keeps the 27 joints",
+        check("H: on Free, the head edit applies with a warning, and Match Joints still keeps the 27 joints",
               done == {"FINISHED"} and not np.array_equal(XU._dna(h).meshes[0].positions, positions0)
               and any("wasn't checked" in r and "gone_body.dna" in r for _, r in op.reports)
               and {n for n, f in zip(XU._dna(h).definition.joint_names, joints) if f} == shared, str(op.reports))
     finally:
         h[XU.rig.PROP_BODY_DNA] = real_body
         pose_ui.forget_dna(h, "body")
-        st.keep_neck_seam = True
+        st.neck = "KEEP"
 
     # ------------------------------------------------------------------ I: the body follows the neck
     def geometry_of(arm):
@@ -488,7 +595,7 @@ try:
         owner = XU._body_owner(i)
         st.armature = i
         bpy.ops.mfb.expr_refresh()
-        st.keep_neck_seam, st.body_follows = False, True
+        st.neck = "BODY"
         source_bytes = Path(body_path).read_bytes()
         joints0, shown0 = joint_world(XU._dna(i)), geometry_of(i)
         _, edited = edit_head(i)
@@ -647,26 +754,26 @@ try:
         check(f"I ({label}): a neckline moved by 5 micrometres is followed too", err is None
               and max(tiny.values()) < TOL_CM, err or str(tiny))
 
-        # ---- Keep Neck Seam afterwards keeps the new neckline
+        # ---- Keep Seam afterwards keeps the new neckline
         body1 = files[1].read_bytes()
-        st.keep_neck_seam = True
+        st.neck = "KEEP"
         edit_head(i)
         err = run(bpy.ops.mfb.expr_apply_neutral)
         after = seam_off_cm(i, seam)
-        check(f"I ({label}): Keep Neck Seam, on again (Body Follows Neck still ticked), holds the head on the body's "
-              f"new neckline and leaves the body", err is None and max(after.values()) < TOL_CM
+        check(f"I ({label}): Keep Seam, afterwards, holds the head on the body's new neckline and leaves the body",
+              err is None and max(after.values()) < TOL_CM
               and files[1].read_bytes() == body1, err or str(after))
 
     # ---- a gap an earlier edit left; a body reshaped in Blender only
     j = character("J")
     st.armature = j
     bpy.ops.mfb.expr_refresh()
-    st.keep_neck_seam = st.body_follows = False
+    st.neck = "FREE"
     edit_head(j)
     op = Op()
     XU._apply_neutral(op, ctx)
-    check("J: with both off, the warning names both ways to close the gap",
-          any("Keep Neck Seam" in r and "Body Follows Neck" in r for k, r in op.reports if "WARNING" in k),
+    check("J: on Free, the warning names both ways to close the gap",
+          any("Keep Seam" in r and "Body Follows" in r for k, r in op.reports if "WARNING" in k),
           str(op.reports))
     body_obj = next(o for o in j.children if o.type == "MESH" and o.data.name.startswith("body_lod0"))
     co = XU._basis_coords(body_obj)
@@ -674,10 +781,10 @@ try:
     co[foot] += [0, 0, 0.005]
     XU._set_basis(body_obj, co)
     positions0 = XU._dna(j).meshes[0].positions.copy()
-    st.body_follows = True
+    st.neck = "BODY"
     err = run(bpy.ops.mfb.expr_apply_neutral)
     back = seam_off_cm(j, seam)
-    check("J: Apply Neutral again with Body Follows Neck on, nothing sculpted since, brings the body to the head",
+    check("J: Apply Neutral again on Body Follows, nothing sculpted since, brings the body to the head",
           err is None and max(back.values()) < TOL_CM and np.array_equal(XU._dna(j).meshes[0].positions, positions0),
           (err or "") + str({k: round(v, 6) for k, v in back.items()}))
     check("J: a change made to the body in Blender only stays there, and out of the DNA",
@@ -690,11 +797,11 @@ try:
     m = character("M")
     st.armature = m
     bpy.ops.mfb.expr_refresh()
-    st.body_follows = st.transfer_lods = False
+    st.neck, st.transfer_lods = "FREE", False
     edit_head(m, up_cm=2.0, wider=1.0)
     err = run(bpy.ops.mfb.expr_apply_neutral)
     was_head = saved(m)
-    st.body_follows = st.transfer_lods = True
+    st.neck, st.transfer_lods = "BODY", True
     err = err or run(bpy.ops.mfb.expr_apply_neutral)
     now_head, now_body, closed = saved(m), saved_body(m), seam_off_cm(m, seam)
     over = {n: folded(a, b) for n, a, b in zip(now_head.definition.mesh_names, was_head.meshes, now_head.meshes)
@@ -702,15 +809,88 @@ try:
     over["body"] = sum(folded(a, b) for a, b in zip(src_body.meshes, now_body.meshes))
     check("M: a 2 cm gap an edit of LOD 0 alone left is closed at every LOD, no face of head or body folded over",
           err is None and max(closed.values()) < TOL_CM and not any(over.values()), err or f"{over}; {closed}")
-    st.keep_neck_seam = True
+    st.neck = "KEEP"
     edit_head(m, up_cm=2.0, wider=1.0)
     err = run(bpy.ops.mfb.expr_apply_neutral)
     held_head, closed = saved(m), seam_off_cm(m, seam)
     over = {n: folded(a, b) for n, a, b in zip(now_head.definition.mesh_names, now_head.meshes, held_head.meshes)
             if n.startswith("head_lod")}
-    check("M: nor when Keep Neck Seam takes a 2 cm move back at the neck", err is None
+    check("M: nor when Keep Seam takes a 2 cm move back at the neck", err is None
           and max(closed.values()) < TOL_CM and not any(over.values()), err or f"{over}; {closed}")
-    st.keep_neck_seam = False
+
+    # ---- O: a body LOD no head LOD meets
+    o = character("O")
+    st.armature = o
+    bpy.ops.mfb.expr_refresh()
+    st.neck = "BODY"
+    names_o = XU._dna(o).definition.mesh_names
+    last = max(b for b, _, _ in seam.values())                  # the body's last LOD, and the head's that meet it
+    dropped = {names_o.index(n) for n, (b, _, _) in seam.items() if b == last}
+    real_lods = XU._lod_meshes
+    XU._lod_meshes = lambda *a_: {k: obj for k, obj in real_lods(*a_).items() if k not in dropped}
+    try:
+        edit_head(o, up_cm=1.0, wider=1.1)
+        err = run(bpy.ops.mfb.expr_apply_neutral)
+    finally:
+        XU._lod_meshes = real_lods
+    new_body = saved_body(o)
+    _, rim0, at0 = seam["head_lod0_mesh"]
+    old0, new0 = (d.meshes[0].positions[at0].astype(np.float64) for d in (src_body, new_body))
+    rim = np.array(open_boundary(src_body.meshes[last]))
+    old3, new3 = (d.meshes[last].positions[rim].astype(np.float64) for d in (src_body, new_body))
+    near = np.linalg.norm(old3[:, None] - old0[None], axis=2)
+    want = (new0 - old0)[near.argmin(1)]
+    off3 = np.linalg.norm(new3 - old3 - want, axis=1)
+    check(f"O: the body's LOD {last}, which no head LOD meets here, follows as LOD 0 does", err is None and dropped
+          and np.linalg.norm(want, axis=1).min() > 0.5 and off3.max() < 0.1 + near.min(1).max(),
+          err or f"{len(rim)} vertices moved by {np.linalg.norm(new3 - old3, axis=1).min():.3f} cm at least, up to "
+                 f"{off3.max():.3f} cm from LOD 0's move; the rims {near.min(1).max():.3f} cm apart at most")
+    check("O: without folding a face over", folded(src_body.meshes[last], new_body.meshes[last]) == 0)
+
+    # its neck edge can't be told: it is named, and left as it is
+    o = character("O")
+    st.armature = o
+    bpy.ops.mfb.expr_refresh()
+    st.neck, owner, name = "BODY", XU._body_owner(o), src_body.definition.mesh_names[last]
+    far_off = copy.deepcopy(XU._body_dna(o))
+    far_off.meshes[last].positions[rim] += np.float32([0, 3.0 / XU._cm_per_unit(far_off), 0])
+    pose_ui.replace_dna(owner, "body", far_off)
+    op = Op()
+    XU._lod_meshes = lambda *a_: {k: obj for k, obj in real_lods(*a_).items() if k not in dropped}
+    try:
+        edit_head(o, up_cm=1.0, wider=1.1)
+        done = XU._apply_neutral(op, ctx)
+    finally:
+        XU._lod_meshes = real_lods
+    new_body = saved_body(o)
+    warned = [r for k, r in op.reports if "WARNING" in k]
+    check(f"O: one whose edge isn't next to LOD 0's is named, and left as it is", done == {"FINISHED"}
+          and len(warned) == 1 and warned[0].startswith(f"{name} didn't follow the neck")
+          and np.array_equal(new_body.meshes[last].positions, far_off.meshes[last].positions)
+          and not np.array_equal(new_body.meshes[0].positions, src_body.meshes[0].positions), str(op.reports))
+    hole = copy.deepcopy(src_body)                              # a small open loop next to a part of the edge
+    m3 = hole.meshes[last]
+    at, count3, corners = m3.positions[rim[0]], len(m3.positions), len(m3.layout_positions)
+    m3.positions = np.vstack([m3.positions, at + np.float32([[0.1, 0, 0], [0, 0.1, 0], [0, 0, 0.1]])])
+    m3.layout_positions = np.concatenate([m3.layout_positions, count3 + np.arange(3, dtype=m3.layout_positions.dtype)])
+    m3.faces = [*m3.faces, np.arange(corners, corners + 3)]
+    paired, _ = XU._neck_seam(o, XU._dna(o), XU._space(o, XU._dna(o)), [names_o.index("head_lod0_mesh")])
+    k0 = names_o.index("head_lod0_mesh")
+
+    def alone(dna):
+        others = {b: None for b in range(len(dna.meshes)) if b != last}
+        return XU._FollowingBody._alone(SimpleNamespace(dna=dna, lead={**others, 0: k0}), paired)
+    found3, left3 = alone(hole)
+    check("O: a hole near the neck isn't taken for its edge", [*found3] == [last] and not left3
+          and sorted(found3[last]) == sorted(rim), f"{len(found3.get(last, []))} vertices, {len(rim)} on the edge")
+    odd = copy.deepcopy(src_body)
+    odd.definition.mesh_names[last] = "low_skin"
+    found_odd, _ = alone(odd)
+    odd.meshes[last].positions[rim] += np.float32([0, 3.0 / XU._cm_per_unit(odd), 0])
+    check("O: a LOD's skin is found, or named, under any name", [*found_odd] == [last]
+          and alone(odd) == ({}, ["low_skin"]), str(alone(odd)))
+    m3.positions[rim] += np.float32([0, 3.0 / XU._cm_per_unit(hole), 0])
+    check("O: nor when it is all there is there", alone(hole) == ({}, [name]), str(alone(hole)))
 
     # ---- what can't follow says why
     def reorder(part):
@@ -759,16 +939,23 @@ try:
               and same_geometry(before, geometry_of(k)) and np.array_equal(XU._dna(k).meshes[0].positions, positions0)
               and paths == [k["mfb_head_dna"], owner and owner.get("mfb_body_dna")]
               # a reordered head would go wrong into its own DNA without the option too: the message doesn't offer that
-              and not ("turn off" in err and label.startswith(("a head mesh", "a lower LOD"))), err or "ran")
+              and not ("set Neck" in err and label.startswith(("a head mesh", "a lower LOD"))), err or "ran")
         if ctx.object is not None and ctx.object.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
         st.transfer_lods = True
     settings = out / "settings.json"
     bpy.ops.mfb.expr_settings_file(save=True, filepath=str(settings))
-    st.body_follows = False
+    st.neck = "KEEP"
     bpy.ops.mfb.expr_settings_file(save=False, filepath=str(settings))
-    check("the settings file keeps Body Follows Neck", st.body_follows)
-    st.keep_neck_seam, st.body_follows = True, False
+    check("the settings file keeps the Neck choice", st.neck == "BODY", st.neck)
+    got = []
+    for old in ({"keep_neck_seam": True, "body_follows": True}, {"keep_neck_seam": False, "body_follows": True},
+                {"keep_neck_seam": True}, {"keep_neck_seam": False}, {}):
+        settings.write_text(json.dumps(old), encoding="utf-8")
+        bpy.ops.mfb.expr_settings_file(save=False, filepath=str(settings))
+        got.append(st.neck)
+    check("one saved before the Neck menu sets it from the two options it had, and one without them leaves it",
+          got == ["KEEP", "BODY", "KEEP", "FREE", "FREE"], str(got))
 
     # ------------------------------------------------------------------ the core pairing on its own
     sq = np.array([[0.0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]])
@@ -810,6 +997,51 @@ try:
     check("hold_seam: the seam on its target, half way eased half, nothing from the radius on",
           np.allclose(held[0], [0, 0, 0]) and np.isclose(held[1, 2], 0.5) and np.allclose(held[2], new[2]),
           str(held.tolist()))
+
+    # ------------------------------------------------------------------ P: undo, then another file open (last: they
+    # leave every object above behind)
+    p = character("P")
+    st.armature = p
+    bpy.ops.mfb.expr_refresh()
+    st.neck = "BODY"
+    edit_head(p)
+    bpy.ops.ed.undo_push(message="Edit the head")
+    shown0 = geometry_of(p)
+    bpy.ops.mfb.expr_apply_neutral()
+    bpy.ops.ed.undo_push(message="Apply Neutral")
+    p = bpy.data.objects["P_rig"]
+    shown1, file1 = geometry_of(p), Path(XU._body_owner(p)["mfb_body_dna"])
+    bytes1, body_lod0 = file1.read_bytes(), next(n for n in shown0 if n.startswith("body_lod0"))
+    neck_verts = seam["head_lod0_mesh"][2]
+    bpy.ops.ed.undo()
+    p = bpy.data.objects["P_rig"]
+    back = geometry_of(p)
+    check("P: Ctrl+Z after Body Follows gives the body mesh back in Blender, the head keeping the edit",
+          same_geometry(shown0, back)
+          and float(np.linalg.norm((shown1[body_lod0] - shown0[body_lod0])[neck_verts], axis=1).min()) > 1e-4,
+          f"{len(back)} meshes")
+    check("P: the body's working copy keeps the new neck on disk", file1.read_bytes() == bytes1
+          and not np.array_equal(read_dna(file1, blend_shapes=False).meshes[0].positions, src_body.meshes[0].positions))
+
+    blend, states = out / "from_1_0_9.blend", []
+    for keep, since in ((False, None), (True, None), (False, "BODY"), (False, "KEEP")):
+        ex = bpy.context.scene.mfb_expr
+        ex.property_unset("neck")
+        ex.keep_neck_seam = keep                                # as 1.0.9 saved it
+        if since:
+            ex.neck = since                                     # chosen before the options were carried over
+        bpy.ops.wm.save_as_mainfile(filepath=str(blend))
+        bpy.ops.wm.open_mainfile(filepath=str(blend))
+        states.append((bpy.context.scene.mfb_expr.neck, bpy.context.scene.mfb_expr.keep_neck_seam))
+    check("a .blend saved by 1.0.9 with Keep Neck Seam off opens on Free, with it on on Keep Seam",
+          states[:2] == [("FREE", True), ("KEEP", True)], str(states))
+    check("but on the Neck choice it has, if one was made since", states[2:] == [("BODY", True), ("KEEP", True)],
+          str(states))
+    ex = bpy.context.scene.mfb_expr
+    ex.property_unset("neck")
+    ex.keep_neck_seam = False
+    XU._on_load()
+    check("enabling the add-on does the same for the file that is open", timed and ex.neck == "FREE", ex.neck)
 except Exception as exc:
     traceback.print_exc()
     check("the suite ran to the end", False, f"{type(exc).__name__}: {exc}")

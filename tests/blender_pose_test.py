@@ -6,6 +6,7 @@ import math
 import sys
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 
 import bpy
 import numpy as np
@@ -132,6 +133,47 @@ try:
     check("copy/paste driven transforms", set(a) == set(b) and all(np.allclose(a[j], b[j]) for j in a))
     bpy.ops.mfb.pose_scale(value=0.5)
     check("multiplier", abs(dna().rbf.poses[st.poses[st.pose_index].index].scale - 0.5) < 1e-6)
+    # --- a save that fails, then the same edit again
+    file, held = Path(arm[rig.PROP_BODY_DNA]), Path(arm[rig.PROP_BODY_DNA]).read_bytes()
+    listed, owner = sorted(p.name for p in out.iterdir()), dict(arm[pose_ui.WORKING_PROP.format(kind="body")])
+    away = file.with_name("away.dna")
+    for what, name, gone in (("the file can't be written", "write_dna", False),
+                             ("it can't be put in place", "replace", False),
+                             ("it is gone and can't be written", "write_dna", True)):
+        if gone:
+            file.rename(away)
+        holder = pose_ui if name == "write_dna" else pose_ui.os
+        real = getattr(holder, name)
+
+        def fail(*_a, **_k):
+            raise PermissionError("the disk is full")
+        setattr(holder, name, fail)
+        op = SimpleNamespace(value=0.25, ctx=lambda c: pose_ui._PoseOp.ctx(None, c))
+        try:                                    # not through bpy.ops, which would print a traceback
+            err = ""
+            pose_ui.MFB_OT_pose_scale.execute(op, bpy.context)
+        except OSError as exc:
+            err = str(exc)
+        finally:
+            setattr(holder, name, real)
+            if gone:
+                away.rename(file)
+        pose = [p.name for p in dna().rbf.poses].index("upperarm_l_back_45")
+        check(f"when {what}, the error says so and the working copy is as it was, with nothing left next to it",
+              "the disk is full" in err and file.read_bytes() == held and Path(arm[rig.PROP_BODY_DNA]) == file
+              and dict(arm[pose_ui.WORKING_PROP.format(kind="body")]) == owner
+              and sorted(p.name for p in out.iterdir()) == listed, err[-200:] or "ran")
+        check("and the working DNA doesn't have the edit any more", abs(dna().rbf.poses[pose].scale - 0.5) < 1e-6,
+              f"{dna().rbf.poses[pose].scale}")
+    other = [p.name for p in dna().rbf.poses].index("upperarm_l_out_85")
+    select_pose("upperarm_l_out_85")
+    bpy.ops.mfb.pose_scale(value=0.75)
+    scales = [read_dna(file, geometry=False).rbf.poses[p].scale for p in (pose, other)]
+    check("so that the next edit of another pose doesn't save it", np.allclose(scales, [0.5, 0.75]), str(scales))
+    select_pose("upperarm_l_back_45")
+    bpy.ops.mfb.pose_scale(value=0.25)
+    check("the same edit is then saved, in the same file", Path(arm[rig.PROP_BODY_DNA]) == file
+          and abs(read_dna(file, geometry=False).rbf.poses[pose].scale - 0.25) < 1e-6)
     bpy.ops.mfb.pose_mute()
     check("mute solver", "upperarm_l_UERBFSolver" in list(arm.get(rig.PROP_MUTED, [])))
     bpy.ops.mfb.pose_mute()

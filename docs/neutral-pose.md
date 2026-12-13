@@ -10,11 +10,11 @@ expressions follow the new shape.
 **Expression Editor**, or use the **MetaHuman** menu in the top bar → **Expression Editor**.
 Save your .blend file first: your changes go into a working copy of the DNA next to it.
 
-![The Expression Editor on its Neutral Pose tab with numbered steps: 1 the rig picker, 2 the tabs, 3 the mode menu, 4 Match Joints and Update Lower LODs, 5 Apply Neutral, 6 Preview Selected and Neutral](images/howto/steps/expr_neutral.jpg)
+![The Expression Editor on its Neutral Pose tab with numbered steps: 1 the rig picker, 2 the tabs, 3 the mode menu, 4 Match Joints, Update Lower LODs and Neck, 5 Apply Neutral, 6 Preview Selected and Neutral](images/howto/steps/expr_neutral.jpg)
 
 ## Reshape the face, step by step
 
-1. **Pick the character's rig** in the field at the top (`Melanie_rig`, or `<name>_head_rig`
+1. **Pick the character's rig** in the field at the top (`<name>_rig`, or `<name>_head_rig`
    with separate skeletons), then click the refresh button at its right to fill the expression
    list. The folder button loads a head DNA file instead.
 2. **Open the Neutral Pose tab.**
@@ -30,15 +30,21 @@ Save your .blend file first: your changes go into a working copy of the DNA next
    - **Update Lower LODs** (on by default) carries the change to the lower levels of detail. Each
      vertex of a lower LOD moves by a blend of the four nearest LOD 0 vertices, weighted by how
      close they are.
-   - **Keep Neck Seam** (on by default) keeps the head joined to the body. The head's open edge at
-     the neck stays where the body's open edge is, at every LOD, and your change fades in over the
-     2 cm next to it (over more if it moved the edge by over 1 cm). The head mesh is given the same shape, so you see what the DNA gets. It works
-     on a character assembled with its body; a head alone has no seam to keep.
-   - **Body Follows Neck** (off by default; turn **Keep Neck Seam** off to use it) is for
-     [reshaping the neckline on purpose](#reshape-the-neckline): the head keeps your change, and the
-     body's neck edge moves to meet it.
+   - **Neck** says what gives way where the head meets the body:
+     - **Keep Seam** (the default): the head. Its open edge at the neck stays where the body's open
+       edge is, at every LOD, and your change fades in over the 2 cm next to it (over more if it
+       moved the edge by over 1 cm). The head mesh is given the same shape, so you see what the DNA
+       gets.
+     - **Body Follows**: the body. It is for
+       [reshaping the neckline on purpose](#reshape-the-neckline): the head keeps your change, and
+       the body's neck edge moves to meet it.
+     - **Free**: neither. Your change is applied as it is, and a warning says how far it leaves the
+       head off the body.
+
+     A head assembled alone has no seam: leave it on Keep Seam.
 5. **Click Apply Neutral.** The status line says how far the face moved and how many LODs and
-   joints were updated.
+   joints were updated. If you changed nothing, it only puts the neck seam right where it isn't (the
+   files of a MetaHuman can have a tiny gap there), and says so.
 6. **Check the result:** pick an expression in the list and click **Preview Selected** to see it
    on the new face, then **Neutral** to go back to rest.
 
@@ -54,17 +60,17 @@ buttons switch the face to Raw Attributes, so the board doesn't drive the face u
 
 ## Reshape the neckline
 
-With **Keep Neck Seam** on, the neckline can't move. To make the neck thicker or thinner, or to
+With **Neck** on **Keep Seam**, the neckline can't move. To make the neck thicker or thinner, or to
 place the edge where the head meets the body elsewhere, let the body follow:
 
 1. **Reshape the head's neck**, as in step 3 above.
-2. **Turn off Keep Neck Seam, and turn on Body Follows Neck.** Leave **Update Lower LODs** on.
+2. **Set Neck to Body Follows.** Leave **Update Lower LODs** on.
 3. **Click Apply Neutral** (or **Neutral From Mesh**). The body's neck edge goes exactly where the
    head's now is, at every LOD. The change fades out over the 2 cm of body next to the edge, or over
    twice the move if you moved the edge by more than 1 cm. The rest of the body stays as it was.
    Where the head and the body had the same normal at the edge in the files you assembled, as they do
    in a MetaHuman Creator export, they still share one. The status line says how far the neck went.
-4. **Turn Keep Neck Seam back on** for your next edits: it now keeps the head on the new neckline.
+4. **Set Neck back to Keep Seam** for your next edits: it now keeps the head on the new neckline.
 
 The head's DNA and the body's are both changed, each in its own working copy next to your .blend
 file, and they are written together: if one can't be, neither changes. No joint of the body moves;
@@ -72,8 +78,8 @@ with **Match Joints** on, the face's own joints follow the head as usual. Clothe
 [Penetration Report](character-assembler.md#check-where-the-skin-shows-through-penetration-report)
 shows where.
 
-If an earlier edit left a gap at the neck, you don't have to sculpt again: with **Body Follows Neck**
-on, **Apply Neutral** brings the body to the head.
+If an earlier edit left a gap at the neck, you don't have to sculpt again: with **Neck** on **Body
+Follows**, **Apply Neutral** brings the body to the head.
 
 ## Measure the fit to a reference mesh
 
@@ -204,22 +210,25 @@ removes the added nodes.
 - **The transferred texture is gone after moving the .blend.** It is saved in `textures/` next to
   the .blend, with a relative path: move that folder with it.
 - **The face board stopped moving the face.** Click **Face Board** in the Face Rig panel.
-- **The neck changed back near the body.** That is **Keep Neck Seam**: the seam stays on the body.
+- **The neck changed back near the body.** That is **Neck** on **Keep Seam**: the seam stays on the body.
   To move the neckline itself, see [Reshape the neckline](#reshape-the-neckline).
-- **"The neck seam is up to … cm off the body".** You applied with **Keep Neck Seam** and **Body
-  Follows Neck** both off, and the head no longer meets the body at the neck. Click **Apply Neutral**
-  again (no need to sculpt anything) with **Keep Neck Seam** on to put the head's neck back, or with
-  **Body Follows Neck** on to bring the body to it.
+- **"The neck seam is up to … cm off the body".** You applied with **Neck** on **Free**, and the head
+  no longer meets the body at the neck. Click **Apply Neutral** again (no need to sculpt anything)
+  with **Neck** on **Keep Seam** to put the head's neck back, or on **Body Follows** to bring the body
+  to it.
 - **A line shows at the neck after an edit made with 1.0.9.** That version kept the head's neck
-  edge in place but turned its normals. Change the neutral a little and apply it again with **Keep
-  Neck Seam** on: they go back to the body's.
+  edge in place but turned its normals. Click **Apply Neutral** again, with **Neck** on **Keep Seam**
+  and nothing to sculpt: they go back to the body's. This needs the DNA files the character was
+  assembled from, at the same place, to know which normals the head and the body shared: if they
+  moved, put them back first.
 - **"Can't keep the neck seam: …".** The seam can't be found: a head or body mesh no longer has
   the vertex count of the DNA file the character was assembled from, that file is gone and the
   seam has moved since, or the body mesh covers the neck itself (a body DNA that includes the
-  head). Turn off **Keep Neck Seam** to apply anyway; a warning then says the seam wasn't
-  checked.
+  head). Set **Neck** to **Free** to apply anyway; a warning then says the seam wasn't checked.
 - **"The body can't follow the neck: …".** Nothing was changed. The message gives the reason: the
   seam can't be found (see above), the rig has no body, the body has no live rig, so no working DNA to
   change (assemble the character again), **Update Lower LODs** is off, a head or body mesh no longer
   has its DNA's faces and vertex order, the body mesh is in Edit Mode, or the body plays a baked
   animation.
+- **"body_lod…_mesh didn't follow the neck".** The other levels of detail did. This one has no LOD of
+  the head to meet, and no open edge at the neck to move: it keeps its old neckline.
