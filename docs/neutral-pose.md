@@ -40,14 +40,69 @@ Save your .blend file first: your changes go into a working copy of the DNA next
    on the new face, then **Neutral** to go back to rest.
 
 **From a mesh:** to take the neutral from a scan wrapped to the head's topology, or from another
-head with the same topology, pick it in the field next to **Neutral From Mesh** and click it,
-instead of steps 3 and 5. The mesh becomes the head's Basis (the other shape keys move with it,
-as in Edit Mode), then Apply Neutral runs, with steps 4 and 6 as above. It needs the head's LOD 0
-vertex count, in the same vertex order, and is read as it shows, in world space. To calibrate a
-whole face from scans, see [Calibrate a face from scans](expression-poses.md#calibrate-a-face-from-scans).
+head with the same topology, pick it in the field next to **Neutral From Mesh**, leave the choice
+under it on **Same Topology** and click **Neutral From Mesh**, instead of steps 3 and 5. The mesh
+becomes the head's Basis (the other shape keys move with it, as in Edit Mode), then Apply Neutral
+runs, with steps 4 and 6 as above. It needs the head's LOD 0 vertex count, in the same vertex
+order, and is read as it shows, in world space. A head with a topology of its own goes through
+[landmarks](#from-a-head-of-any-topology) instead. To calibrate a whole face from scans, see
+[Calibrate a face from scans](expression-poses.md#calibrate-a-face-from-scans).
 
 When you're done checking, click **Face Board** in the [Face Rig](face-rig.md) panel: the preview
 buttons switch the face to Raw Attributes, so the board doesn't drive the face until you do.
+
+## From a head of any topology
+
+A sculpt, a raw scan or a generated model has vertices of its own, so the head can't take their
+places. With **Any Topology**, Neutral From Mesh wraps the MetaHuman head onto it instead: you
+click a few points on your head, and the MetaHuman head takes its shape, skull and ears included,
+keeping its own vertices, rig and expressions.
+
+1. **Place your head over the character's:** same direction, same place, about the same size. Line
+   up the eyes, the nose and the mouth first. Size matters: expressions move the face by the
+   distances they had on the original head, so on a much larger head the eyes no longer close.
+   Your head needs its eyes open, and works best with its mouth closed.
+2. **Pick it** in the field next to **Neutral From Mesh**, and choose **Any Topology**.
+3. **Click Place Landmarks.** The viewport shows your head alone, names a point and circles about
+   where it goes: click that point on your head, and the next one is asked for. Turn and zoom the
+   view as usual. <kbd>←</kbd> <kbd>→</kbd> go to another point (click again to move it),
+   <kbd>Delete</kbd> removes it, and <kbd>Enter</kbd> or <kbd>Esc</kbd> finishes and keeps them.
+   - Left and right are the **character's** own.
+   - 30 points are needed: the nose, the chin, the edges of the eyelids and of the lips. 16 are
+     optional: the ears, the nostrils, and the lower lip of an open mouth. The ears need theirs to
+     land in the right place. The three *Open mouth only* points go together: place all three on an
+     open mouth, none on a closed one.
+   - Take care with the eyelids: click the very **edge** of the lid, zoomed in, from below for the
+     upper lid. They decide whether the eyes still close.
+   - The points stay on your head's object and are saved with the file. Click **Place Landmarks**
+     again to add or correct some; the cross removes them all.
+4. **Click Neutral From Mesh.** It takes about 15 seconds. Then Apply Neutral runs, with the same
+   options as above. The eyeballs, teeth, tongue and eyelashes, and their joints, go with the new
+   face.
+5. **Read the status line.** It gives the [Fit Report](#measure-the-fit-to-a-reference-mesh)
+   against your head, then says whether the eyes and the mouth still close. If not, a warning gives
+   the gap left, in mm: correct the landmarks of that eye or of the mouth and click again, or close
+   the rest with [a sculpt](expression-poses.md) of the blink.
+
+**Try again as often as you like:** a wrap takes the place of the one before. It starts from the
+head as it was before the first, so once its landmarks are right, the result is the one you would
+have had at once. This holds until you change the neutral or its joints in another way (a sculpt
+and **Apply Neutral**, Joints Matching): the next wrap then starts from your new neutral, unless
+the last one left faces turned over.
+
+**Take a wrap back:** press <kbd>Ctrl+Z</kbd>. The head and its DNA go back to what they were,
+because each wrap writes a working copy of its own (`<name>_edit_2.dna`, and so on) and leaves the
+one before as it was. A copy takes about 50 MB with a MetaHuman Creator head. Once you are happy
+with the head, you can delete the others; the armature's `mfb_head_dna` property names the one in
+use.
+
+**Hair on your head:** the skull takes the shape of what covers it. Turn on **Face Region Only**,
+and only the face takes your head's shape (the region Fit Report measures, or your `MFB Fit Region`
+vertex group); the skull, the ears and the neck follow smoothly. For a little hair over the ears,
+skip their points.
+
+The head's open edge at the neck doesn't move, and your head's shape fades in from there to the
+jaw. The fit follows the surface you give it, noise included: smooth a rough scan first.
 
 ## Measure the fit to a reference mesh
 
@@ -132,7 +187,36 @@ removes the added nodes.
   click again), or you changed another shape key than **Basis**, or another mesh than
   `head_lod0_mesh`.
 - **"… has N vertices, the head of … M"** (Neutral From Mesh). The mesh doesn't have the head's
-  LOD 0 topology. A scan has to be wrapped to the head first, keeping its vertex order.
+  LOD 0 topology. Choose **Any Topology** and place its [landmarks](#from-a-head-of-any-topology).
+- **"… landmarks still to be placed"** (Any Topology). Click **Place Landmarks**: it starts at the
+  first one missing.
+- **"… times the size of the head"**, **"… away from the head"** or **"… is turned by …"** (Any
+  Topology). Your head isn't over the character's: scale, move or turn the object. Its landmarks
+  go with it.
+- **"… left and right landmarks are swapped"** or **"… this landmark is far from where the others
+  put it"** (Any Topology). Click **Place Landmarks**, go to the point named with the arrow keys
+  and click its place again. Left is the character's left, on the right of the screen when it
+  faces you.
+- **"two landmarks are swapped"**, **"… in the wrong order"** or **"two edges cross"** (Any
+  Topology). Two clicks are the wrong way round, or the upper edge of a lid or lip runs below the
+  lower one. Place the points named again, then the others of the same edge if it still says so.
+- **"… faces turned over"** (Any Topology). The skin folds over itself near the landmark named,
+  most often because it is a few millimetres off. The neutral is applied all the same: correct the
+  landmarks there and click **Neutral From Mesh** again. The message comes back as long as folds are
+  left. <kbd>Ctrl+Z</kbd> takes the wrap back.
+- **"…, the DNA from before the last wrap, is gone or has changed"** (Any Topology). That file was
+  deleted, moved or replaced. The wrap is done all the same, but over the last one: the folds and
+  stretches the last one left may stay, without a message.
+- **"… is one of …'s own meshes"** (Any Topology). The mesh picked belongs to the character the wrap
+  changes, or shares its mesh data. Pick another mesh.
+- **"… has changed under its landmarks"** (Any Topology). The mesh was edited after you placed
+  them: place again the one named.
+- **"The eyes or the mouth no longer close fully"** (Any Topology). See step 5. Eyes wider open, or
+  larger, than the original head's leave a gap even with exact landmarks.
+- **"Closing not checked"** (Any Topology). The character's DNA lacks the controls that close the
+  eyes or the mouth, so nothing is said about them: check them by eye.
+- **"… doesn't have the MetaHuman head's LOD 0 topology"** (Any Topology). The character's DNA has
+  a head of another topology or UV layout: its landmarks can't be found.
 - **The expression list is empty.** Click the refresh button next to the rig picker.
 - **"Pick a reference mesh…"**, **"… is the head itself"** or **"… has no faces"** (Fit
   Report). Pick another mesh than `head_lod0_mesh`, one with faces.

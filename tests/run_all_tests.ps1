@@ -59,6 +59,8 @@ Run-Suite "Head normals (Blender)" { & $blender -b --factory-startup --python te
 Run-Suite "Neck seam (Blender)" { & $blender -b --factory-startup --python tests\blender_neck_seam_test.py -- "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" "$out\neck_seam" }
 Run-Suite "Fit Report maths" { & $py tests\fit_core_test.py $tmpl "$arch\SKM_Face.dna" }
 Run-Suite "Fit Report (Blender)" { & $blender -b --factory-startup --python tests\blender_fit_report_test.py -- $tmpl "$out\fit_report" }
+Run-Suite "Wrap maths" { & $py tests\wrap_core_test.py "$arch\SKM_Face.dna" $tmpl }
+Run-Suite "Wrap any topology (Blender)" { & $blender -b --factory-startup --python tests\blender_wrap_test.py -- $tmpl "$out\wrap" "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" }
 Run-Suite "Transfer Texture maths" { & $py tests\texture_core_test.py }
 Run-Suite "Transfer Texture (Blender)" { & $blender -b --factory-startup --python tests\blender_texture_transfer_test.py -- "$arch\SKM_Face.dna" "$out\texture_transfer" }
 Run-Suite "Working DNA (Blender)" { & $blender -b --factory-startup --python tests\blender_working_dna_test.py -- "$arch\SKM_Face.dna" $tmpl "$out\working_dna" }

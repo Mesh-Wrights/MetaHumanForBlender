@@ -1,0 +1,397 @@
+"""Wrap maths (core/wrap.py): the lines between landmarks, the warp, the pull onto a surface, what follows the head.
+
+python tests/wrap_core_test.py [<head.dna> [<another head.dna>]]
+
+The maths run on a small made-up head. With head DNAs, it also finds the landmarks on their LOD 0 meshes, checks
+that two heads get the same vertices, and gives the first head the shape of the second.
+"""
+import copy
+import sys
+from itertools import combinations
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "addon"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _plainpath  # noqa: E402,F401  (mfb.dna / mfb.core without Blender)
+from mfb.core import expression as X, wrap as W  # noqa: E402
+
+results = []
+
+
+def check(label, cond, detail=""):
+    results.append(bool(cond))
+    print(f"[{'PASS' if cond else 'FAIL'}] {label}{' - ' + str(detail) if detail != '' else ''}")
+
+
+def made_up_head(n=24):
+    """(a stand-in for W.Head, its points): a ball of quads open at the bottom (its neck seam), one unit of radius,
+    facing -Y, with eyes, a mouth and the needed landmarks on its front."""
+    grid = np.linspace(-1.0, 1.0, n + 1)
+    index, points, faces = {}, [], []
+
+    def vertex(p):
+        key = tuple(np.round(p, 6))
+        if key not in index:
+            index[key] = len(points)
+            points.append(np.tan(np.array(p) * np.pi / 4))
+        return index[key]
+    for axis, side in ((0, -1), (0, 1), (1, -1), (1, 1), (2, 1)):           # a cube without its bottom
+        for a in range(n):
+            for b in range(n):
+                quad = []
+                for i, j in ((a, b), (a + 1, b), (a + 1, b + 1), (a, b + 1)):
+                    p = np.zeros(3)
+                    p[axis], p[(axis + 1) % 3], p[(axis + 2) % 3] = side, grid[i], grid[j]
+                    quad.append(vertex(p))
+                faces.append(quad if side > 0 else quad[::-1])
+    points = np.array(points)
+    points /= np.linalg.norm(points, axis=1, keepdims=True)
+    head = object.__new__(W.Head)
+    head.faces, head.count = np.array(faces), len(points)
+    sides = np.concatenate([np.roll(head.faces, -k, 1)[:, :2] for k in range(4)])
+    head.edges, used = np.unique(np.sort(sides, axis=1), axis=0, return_counts=True)
+    head.seam = np.unique(head.edges[used == 1])
+    step = 2.0 / n
+
+    def front(x, z):                                # the front's vertex at these steps from its middle
+        return index[tuple(np.round((x * step, -1.0, z * step), 6))]
+
+    def row(x0, x1, z):
+        return [front(x, z) for x in range(x0, x1 + (1 if x1 > x0 else -1), 1 if x1 > x0 else -1)]
+    head.lines = {}
+    for s, side in (("l", 1), ("r", -1)):
+        for name, up in (("lid_up", 1), ("lid_low", -1)):
+            head.lines[f"{name}_{s}"] = np.array([front(2 * side, 4), *row(3 * side, 7 * side, 4 + up), front(8 * side, 4)])
+        for name, z in (("line_up", -4), ("line_low", -5)):
+            head.lines[f"{name}_{s}"] = np.array([front(4 * side, -4), *row(3 * side, 0, z)])
+        for name, z in (("lip_up", -3), ("lip_low", -6)):
+            head.lines[f"{name}_{s}"] = np.array([front(4 * side, -4), *row(3 * side, 0, z)])
+    head.loops = {f"lid_{s}": np.unique(np.concatenate([head.lines[f"lid_up_{s}"], head.lines[f"lid_low_{s}"]]))
+                  for s in "lr"}
+    head.loops["line"] = np.unique(np.concatenate([v for k, v in head.lines.items() if k.startswith("line")]))
+    head.vertex = {"nose_tip": front(0, 1), "nose_bridge": front(0, 5), "chin": front(0, -9),
+                   "eye_in_l": front(2, 4), "eye_out_l": front(8, 4), "eye_in_r": front(-2, 4),
+                   "eye_out_r": front(-8, 4), "mouth_l": front(4, -4), "mouth_r": front(-4, -4),
+                   "ear_top_l": index[(1.0, 0.0, 0.0)], "ear_top_r": index[(-1.0, 0.0, 0.0)]}
+    head.outside = np.ones(head.count, bool)
+    inner = {front(x * s, 4) for x in range(3, 8) for s in (1, -1)}
+    head.outside[list(inner)] = False
+    return head, points, sorted(inner)
+
+
+def ellipsoid(radii, centre, inwards=False):
+    """The surface of an ellipsoid, as W.wrap takes one: the nearest point of it is radii² p / (radii² + t), for the t
+    that puts it on the surface, found by halving."""
+    def surface(points):
+        p = np.asarray(points, float) - centre
+        low = np.full((len(p), 1), -radii.min() ** 2)
+        high = np.full((len(p), 1), radii.max() * np.linalg.norm(p, axis=1).max() + 1)
+        for _ in range(60):
+            t = (low + high) / 2
+            out = ((radii * p / (radii ** 2 + t)) ** 2).sum(1, keepdims=True) > 1
+            low, high = np.where(out, t, low), np.where(out, high, t)
+        x = radii ** 2 * p / (radii ** 2 + high)
+        n = x / radii ** 2
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        return x + centre, -n if inwards else n
+    return surface
+
+
+# --- the landmarks asked for
+check("every landmark has its own key and a label", len(set(W.KEYS)) == len(W.LANDMARKS) and all(
+    m.label for m in W.LANDMARKS), f"{len(W.KEYS)}, {len(W.NEEDED)} needed")
+line_keys = {k for line in W._LINES.values() for k in (line.start, *line.mids, line.end)}
+check("every point of a line is a landmark, and every landmark is a vertex or on a line", line_keys <= set(W.KEYS)
+      and all(m.uv is not None or m.key in line_keys for m in W.LANDMARKS))
+needed_uv = {m.key: m.uv for m in W.LANDMARKS if m.uv is not None}
+check("the landmarks of both sides mirror each other", all(
+    abs(needed_uv[k][0] + needed_uv[k[:-1] + "r"][0] - 1) < 1e-9 and needed_uv[k][1] == needed_uv[k[:-1] + "r"][1]
+    for k in needed_uv if k.endswith("_l")))
+
+# --- lines
+angle = np.linspace(0, np.pi, 5)
+arc = np.stack([np.cos(angle), np.zeros(5), np.sin(angle)], 1)
+c = W.curve(arc)
+check("the curve goes through its points", all(np.linalg.norm(c - p, axis=1).min() < 1e-9 for p in arc))
+check("and stays close to the arc between them", np.abs(np.linalg.norm(c, axis=1) - 1).max() < 0.02,
+      f"{np.abs(np.linalg.norm(c, axis=1) - 1).max():.4f}")
+check("uneven clicks, in a line or not, give a finite curve through them", all(
+    np.isfinite(c := W.curve(q)).all() and max(np.linalg.norm(c - p, axis=1).min() for p in q) < 1e-9
+    for q in (np.array([[0, 0, 0], [1, 0, 0], [10, 0, 0.0]]), np.array([[0, 0, 0], [9, 0, 0], [10, 0, 0.0]]),
+              *np.random.default_rng(2).uniform(0, 1, (200, 3, 3)) * [1, 1e-3, 1e-3],
+              *np.random.default_rng(3).uniform(0, 1, (200, 5, 3)) ** 4)))
+check("points at the same place don't break it", np.isfinite(W.curve(arc[[0, 0, 1, 1, 2]])).all()
+      and len(W.curve(arc[[0, 0, 0]])) == 1)
+
+# --- the warp of space
+rng = np.random.default_rng(1)
+at = rng.uniform(-1, 1, (40, 3))
+turn = np.linalg.qr(rng.normal(size=(3, 3)))[0]
+turn *= np.sign(np.linalg.det(turn))
+to = 1.7 * at @ turn.T + [0.3, -2.0, 0.1]
+far = rng.uniform(-3, 3, (50, 3))
+check("the spline takes its points where they go", np.abs(W.spline(at, at + 0.1 * at ** 2)(at) - at - 0.1 * at ** 2)
+      .max() < 1e-9)
+check("and is exact for a turn, a scale and a move, far from them too",
+      np.abs(W.spline(at, to)(far) - (1.7 * far @ turn.T + [0.3, -2.0, 0.1])).max() < 1e-8)
+scale, t, fit = W.similarity(at, to)
+check("similarity finds them", abs(scale - 1.7) < 1e-9 and np.abs(t - turn).max() < 1e-9
+      and np.abs(fit(far) - W.spline(at, to)(far)).max() < 1e-8)
+
+# --- the solver
+head, ball, inner = made_up_head()
+plate = W._Plate(ball, head.edges)
+a, b = rng.normal(size=(2, head.count, 3))
+check("bending is symmetric", abs((plate(a) * b).sum() - (a * plate(b)).sum()) < 1e-6 * np.abs(plate(a) * b).sum())
+check("and none for a move", np.abs(plate(np.ones((head.count, 3)))).max() < 1e-9)
+probe = np.zeros((head.count, 3))
+probe[7] = 1.0
+check("the solver's diagonal is the bending's", np.abs(plate(probe)[7] - plate.diagonal[7]).max() < 1e-6 * plate.diagonal[7])
+
+# --- wrap the made-up head onto an ellipsoid over it
+radii, centre = np.array([1.15, 1.3, 1.1]), np.array([0.02, -0.05, 0.08])
+surface = ellipsoid(radii, centre)
+true = ball * radii + centre                        # where a plain stretch would take each vertex
+placed = {k: surface(v[None])[0][0] for k, v in head.shown(true).items() if not k.startswith("line_low")}
+check("nothing to say about landmarks over the head", W.misplaced(head, ball, placed) == "",
+      W.misplaced(head, ball, placed))
+steps = []
+new = W.wrap(head, ball, placed, surface, progress=steps.append)
+size = head.size(ball)
+on = np.linalg.norm(surface(new)[0] - new, axis=1) / size
+seam_far = W._distance(ball, ball[head.seam])
+upper = head.outside & (seam_far > 1.05 * np.linalg.norm(ball[head.seam] - ball[head.vertex["chin"]], axis=1).min())
+check("the head is on the surface", np.percentile(on[upper], 95) < 2e-3 and on[upper].max() < 0.02,
+      f"p95 {np.percentile(on[upper], 95):.1e}, max {on[upper].max():.1e} of the face over {upper.sum()} vertices")
+check("the neck seam hasn't moved", np.abs(new[head.seam] - ball[head.seam]).max() < 1e-12)
+check("the landmarks are where they were placed", max(np.linalg.norm(new[head.vertex[k]] - placed[k])
+                                                      for k in head.vertex) < 1e-9)
+on_line = W._at_length(c2 := new[head.lines["lid_up_l"]], W._along(c2), W._along(ball[head.lines["lid_up_l"]]))
+check("a lid's edge keeps its spacing", np.abs(on_line - c2).max() < 0.02 * size, f"{np.abs(on_line - c2).max():.1e}")
+check("with no lower lip placed, the mouth is closed", W.opening(head, new, "line") < 1e-3 * size
+      < 0.05 * W.opening(head, ball, "line"), f"{W.opening(head, new, 'line') / size:.1e} of the face")
+
+
+def facing(points):
+    n = np.cross(points[head.faces[:, 2]] - points[head.faces[:, 0]], points[head.faces[:, 3]] - points[head.faces[:, 1]])
+    return n / np.linalg.norm(n, axis=1, keepdims=True)
+
+
+kept = head.outside[head.faces].all(1)
+lips = [np.isin(head.faces, np.concatenate([head.lines[f"line_{e}_{s}"][1:] for s in "lr"])).any(1) for e in ("up", "low")]
+kept &= ~(lips[0] & lips[1])            # but those across the mouth, which closing it leaves flat
+turned = (facing(new) * facing(ball)).sum(1)[kept].min()
+check("no face turns over", turned > 0.3, f"cosine {turned:.2f} or more")
+check("progress goes up to 1", steps == sorted(steps) and abs(steps[-1] - 1) < 1e-9)
+check("a source whose normals point inwards gives the same", np.abs(W.wrap(head, ball, placed, ellipsoid(
+    radii, centre, True)) - new).max() < 1e-9)
+big = W.wrap(head, 100 * ball, {k: 100 * v for k, v in placed.items()},
+             lambda p: (lambda h: (100 * h[0], h[1]))(surface(np.asarray(p) / 100)))
+check("and so does a scene in centimetres", np.abs(big / 100 - new).max() < 1e-6, f"{np.abs(big / 100 - new).max():.1e}")
+
+
+def with_hole(points):                              # the same source, its inner side nearer at the back of the head
+    h, n = surface(points)
+    back = np.asarray(points)[:, 1] > 0.3
+    return h, np.where(back[:, None], -n, n)
+
+
+part = W.wrap(head, ball, placed, with_hole)
+check("a surface facing the other way isn't taken for the head's", np.linalg.norm(part - new, axis=1)[
+    ball[:, 1] < 0].max() < 0.1 * size and np.isfinite(part).all())
+region = ball[:, 1] < -0.2
+only = W.wrap(head, ball, placed, surface, region)
+check("a region: its vertices go to the surface", np.percentile(on[upper & region], 95) < 2e-3
+      and np.percentile(np.linalg.norm(surface(only)[0] - only, axis=1)[upper & region], 95) < 5e-3 * size)
+
+# --- what stops a wrap
+label = {m.key: m.label for m in W.LANDMARKS}
+less = {k: v for k, v in placed.items() if k != "chin"}
+check("a missing landmark is named", label["chin"] in W.misplaced(head, ball, less), W.misplaced(head, ball, less))
+same = {**placed, "lid_up_l1": placed["lid_up_l0"]}
+check("two at the same place", "same place" in W.misplaced(head, ball, same), W.misplaced(head, ball, same))
+for what, g, word in (("too big", lambda p: 3 * p, "times the size"), ("away", lambda p: p + [0, 0, 3], "away"),
+                      ("turned", lambda p: p @ np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1.0]]), "turned")):
+    said = W.misplaced(head, ball, {k: g(v) for k, v in placed.items()})
+    check(f"a source {what}", word in said, said)
+for what, a, b in (("two clicks along a lid swapped", "lid_up_l0", "lid_up_l1"),
+                   ("the last two", "lid_low_r1", "lid_low_r2"),
+                   ("the upper and the lower lid swapped", "lid_up_l1", "lid_low_l1"),
+                   ("the two edges of the upper lip swapped", "lip_up_c", "line_up_c"),
+                   ("the lower lip's edge above the line between the lips", "lip_low_l", "line_up_l"),
+                   ("an upper lid's with another of the lower one's", "lid_up_l2", "lid_low_l1"),
+                   ("the inner corners of both eyes swapped", "eye_in_l", "eye_in_r")):
+    said = W.misplaced(head, ball, {**placed, a: placed[b], b: placed[a]})
+    check(f"{what}: refused, both named", label[a] in said and label[b] in said, said)
+for s, side in (("l", "Left"), ("r", "Right")):
+    low = W.misplaced(head, ball, {**placed, f"lid_up_{s}1": placed[f"lid_low_{s}1"] - [0, 0, 0.015 * head.size(ball)]})
+    check(f"{side} eye: one click of the upper lid just under the lower one: refused", "cross" in low
+          and label[f"lid_up_{s}1"] in low and label[f"lid_low_{s}1"] in low, low)
+other = {"l": "r", "r": "l"}
+
+
+def twin(k):
+    for s in "lr":
+        for end in (f"_{s}", *(f"_{s}{i}" for i in range(3))):
+            if k.endswith(end) and k[:-len(end)] + end.replace(s, other[s]) in placed:
+                return k[:-len(end)] + end.replace(s, other[s])
+    return k
+
+
+said = W.misplaced(head, ball, {k: placed[twin(k)] for k in placed})
+check("left and right swapped", "swap" in said, said)
+said = W.misplaced(head, ball, {**placed, "ear_top_l": placed["ear_top_r"]})
+check("one landmark far off is named", label["ear_top_l"] in said, said)
+
+# --- an open mouth: its lower lip's three landmarks, or none
+down = {k: v - [0, 0, 0.12] for k, v in head.shown(true).items() if k.startswith("line_low")}
+down = {k: surface(v[None])[0][0] for k, v in down.items()}
+low_lip = ("line_low_l", "line_low_c", "line_low_r")
+for n in range(1, 7):
+    some = {k: down[k] for i, k in enumerate(low_lip) if n >> i & 1}
+    said = W.misplaced(head, ball, {**placed, **some})
+    check(f"only {', '.join(some)}: refused, the missing ones named", all((label[k] in said) == (k not in some)
+                                                                          for k in low_lip), said)
+low = {k: placed[k] - [0, 0, 0.15] for k in ("lip_low_l", "lip_low_c", "lip_low_r")}
+open_mouth = {**placed, **down, **{k: surface(v[None])[0][0] for k, v in low.items()}}
+for what, base in (("closed", placed), ("open", open_mouth)):
+    passed = [(a, b) for a, b in combinations(base, 2)
+              if not W.misplaced(head, ball, {**base, a: base[b], b: base[a]})]
+    check(f"a {what} mouth: any two landmarks swapped are refused", not passed, f"{len(base)} landmarks, {passed}")
+check("nothing is left to place, then", W.missing(placed) == W.missing(open_mouth) == [])
+check("the needed ones come first, then the rest of the lower lip's", W.missing(
+    {k: v for k, v in open_mouth.items() if k not in ("line_low_c", "lip_low_r")}) == ["lip_low_r", "line_low_c"])
+check("all three: nothing to say", W.misplaced(head, ball, open_mouth) == "", W.misplaced(head, ball, open_mouth))
+parted = W.wrap(head, ball, open_mouth, surface)
+middle = head.lines["line_low_l"][-1]
+check("and the lower lip goes where they are", np.linalg.norm(parted[middle] - down["line_low_c"]) < 1e-9
+      and np.linalg.norm(parted[head.lines["line_up_l"][-1]] - placed["line_up_c"]) < 1e-9
+      and W.opening(head, parted, "line") > 0.08, W.opening(head, parted, "line"))
+
+# --- faces turned over
+check("a good wrap turns none over, the mouth closed or open", W.turned(head, ball, new, placed) == (0, "")
+      and W.turned(head, ball, parted, open_mouth) == (0, ""))
+ear = head.vertex["ear_top_l"]
+ring = np.unique(head.faces[(head.faces == ear).any(1)])
+folded = new.copy()
+folded[ring, 2] = 2 * folded[ear, 2] - folded[ring, 2]                 # mirrored: the faces around it look inwards
+count, where = W.turned(head, ball, folded, placed)
+check("faces turned over are counted, near their landmark", count >= 4 and where == "ear_top_l", f"{count}, {where}")
+check("a wrap of a head with a fold keeps it, though none turned over since", W.turned(
+    head, folded, stuck := W.wrap(head, folded, placed, surface), placed)[0] == 0
+    and W.turned(head, ball, stuck, placed)[0] >= 4, W.turned(head, ball, stuck, placed))
+
+# --- the eyeball
+eye = np.array([0.4, -0.7, 0.3])
+edge = eye + 0.3 * np.stack([np.cos(u := np.linspace(0, 2 * np.pi, 40, endpoint=False)), -0.8 + 0.1 * np.sin(u),
+                             0.5 * np.sin(u)], 1)
+place = W.eye_place(edge, 1.3 * edge + [0.1, 0.2, -0.1], eye)
+check("an eye scaled and moved: so is the eyeball", abs(place.scale - 1.3) < 1e-6
+      and np.abs(W.put(place, eye[None])[0] - (1.3 * eye + [0.1, 0.2, -0.1])).max() < 1e-6, place.scale)
+flat = W.eye_place(edge * [1, 0, 1], edge * [1.2, 0, 1.2], eye * [1, 0, 1])
+check("a flat edge gives a place too", np.isfinite(flat.to).all() and 0.8 < flat.scale < 1.7, flat.scale)
+wide = ball.copy()
+wide[head.lines["lid_low_l"][1:-1]] -= [0, 0, 0.2]
+check("the opening of the eye grows with the lid's move", abs(W.opening(head, wide, "lid_l") - W.opening(
+    head, ball, "lid_l") - 0.2) < 0.02, W.opening(head, wide, "lid_l") - W.opening(head, ball, "lid_l"))
+up, low = head.lines["lid_up_l"], head.lines["lid_low_l"]
+shut = ball.copy()
+shut[low[1:-1]] = shut[up[1:-1]]                    # closed, both edges along the same line
+check("closed, it is 0", W.opening(head, shut, "lid_l") < 1e-9)
+for what, edge, i in (("in the middle", up, len(up) // 2), ("next to a corner", up, 1), ("of the lower lid", low, 1)):
+    notch = shut.copy()
+    notch[edge[i]] += [0, 0, 0.1 if edge is up else -0.1]
+    check(f"one vertex of an edge open, {what}, is measured", W.opening(head, notch, "lid_l") > 0.05,
+          W.opening(head, notch, "lid_l"))
+
+# --- a pose: a vertex that follows a joint, one that follows none
+Bag = SimpleNamespace
+one = Bag(definition=Bag(raw_control_names=["up"], neutral_translations=np.zeros((1, 3)), joint_parents=np.array([0]),
+                         neutral_rotations=np.zeros((1, 3))), descriptor=Bag(rotation_unit="degrees"),
+          meshes=[Bag(positions=np.array([[1, 2, 3], [4, 5, 6.0]]), blend_shapes=[], skin_joints=[np.array([0]), np.zeros(0, int)],
+                      skin_weights=[np.array([1.0]), np.zeros(0)])])
+push = Bag(evaluate_raw=lambda raw: Bag(blend_shapes=[], joint_deltas=raw[0] * np.array([[0, 2, 0, 0, 0, 90, 0, 0, 0.0]])))
+check("at rest both stay", np.abs(W.posed(one, 0, {}, push) - one.meshes[0].positions).max() < 1e-9)
+check("posed, the first turns and moves, the other stays", np.abs(W.posed(one, 0, {"up": 1.0}, push) - [
+    [-2, 3, 3], [4, 5, 6]]).max() < 1e-6, W.posed(one, 0, {"up": 1.0}, push).round(3).tolist())
+
+# --- head DNAs
+paths = sys.argv[1:]
+if paths:
+    from mfb.dna.reader import read_dna
+    from mfb.core.skeleton import local_matrices, world_matrices
+    dnas = [read_dna(p) for p in paths]
+    heads = [W.Head(d.meshes[0]) for d in dnas]
+    d, h, p = dnas[0], heads[0], np.asarray(dnas[0].meshes[0].positions, float)
+    check("every line is found on the head, from its first landmark", all(
+        h.lines[k][0] == h.vertex[line.start] and len(set(h.lines[k].tolist())) == len(h.lines[k]) > 10
+        for k, line in W._LINES.items()), {k: len(v) for k, v in h.lines.items()})
+    edges = {tuple(e) for e in h.edges.tolist()}
+    check("along its edges", all(tuple(sorted(e)) in edges for k, v in h.lines.items() if k.startswith("lid")
+                                 for e in zip(v[:-1].tolist(), v[1:].tolist())))
+    shown = h.shown(p)
+    check("every landmark has its place on it", set(shown) == set(W.KEYS) and W.misplaced(h, p, shown) == "")
+    left = np.array([shown[k] for k in W.KEYS if k.endswith("_l")])
+    right = np.array([shown[k[:-1] + "r"] for k in W.KEYS if k.endswith("_l")])
+    check("the left ones face the right ones, at +X", (left[:, 0] > 0.05).all()
+          and np.abs(left - right * [-1, 1, 1]).max() < 0.5, f"{np.abs(left - right * [-1, 1, 1]).max():.2f} cm")
+    check("the seam is the neck's", len(h.seam) > 50 and p[h.seam, 1].max() < shown["chin"][1])
+    check("the inside of the mouth, the nostrils and the lids' backs aren't outside", 2000 < (~h.outside).sum() < 6000
+          and h.outside[list(h.vertex.values())].all(), int((~h.outside).sum()))
+    gaps = W.closing(d, 0, h)
+    check("eyes and mouth close on this head", set(gaps) == {"left eye", "right eye", "mouth"}
+          and all(share < W.WIDE[k] for k, (_, share) in gaps.items()), {k: f"{v[1]:.2%}" for k, v in gaps.items()})
+    less = copy.copy(d)
+    less.definition = copy.copy(d.definition)
+    less.definition.raw_control_names = [n.replace("eyeBlinkL", "blinkedL") for n in d.definition.raw_control_names]
+    check("without a control to close the eyes, they are left out", set(W.closing(less, 0, h)) == {"mouth"})
+    rest = W.posed(d, 0, {})
+    check("posed at rest is the neutral", np.abs(rest - p).max() < 1e-3, f"{np.abs(rest - p).max():.1e}")
+    fixed = np.array([not n.startswith("FACIAL_") for n in d.definition.joint_names])
+    meshes, joints = W.followers(d, 0, h, p, p, fixed)
+    check("a head that hasn't moved takes nothing with it", max(np.abs(v - d.meshes[k].positions).max()
+                                                                for k, v in meshes.items()) < 1e-4
+          and max(np.abs(v).max() for v in joints.values()) < 1e-6, f"{len(meshes)} meshes, {len(joints)} joints")
+    names = {d.definition.joint_names[j] for j in joints}
+    check("the eyes and the teeth are among what follows", {"FACIAL_L_Eye", "FACIAL_R_Eye", "FACIAL_L_EyelidUpperA",
+                                                            "FACIAL_C_TeethUpper", "FACIAL_C_Tongue1"} <= names
+          and not {"FACIAL_C_Jaw", "head"} & names)
+    bad = copy.copy(d.meshes[0])
+    bad.uvs = np.asarray(bad.uvs) * 0.5
+    try:
+        W.Head(bad)
+        check("another UV layout is refused", False)
+    except W.NotAHead as exc:
+        check("another UV layout is refused", True, exc)
+    moved = p * 1.1 + [0, 3.0, 0]
+    meshes, joints = W.followers(d, 0, h, p, moved, fixed)
+    k = d.definition.mesh_names.index("eyeLeft_lod0_mesh")
+    check("a head scaled and moved: its eyeballs too", np.abs(meshes[k] - (d.meshes[k].positions * 1.1 + [0, 3, 0]))
+          .max() < 1e-3, f"{np.abs(meshes[k] - (d.meshes[k].positions * 1.1 + [0, 3, 0])).max():.1e}")
+    if len(dnas) > 1:
+        e, q = dnas[1], np.asarray(dnas[1].meshes[0].positions, float)
+        check("two heads get the same vertices", heads[1].vertex == h.vertex and all(
+            (heads[1].lines[k] == h.lines[k]).all() for k in h.lines) and (heads[1].outside == h.outside).all())
+        given = copy.deepcopy(d)
+        meshes, joints = W.followers(d, 0, h, p, q, fixed)
+        moves = X.match_joints(d, 0, q - p, fixed=fixed)
+        for j, v in joints.items():
+            moves[j] = v
+        given.meshes[0].positions = q.astype(np.float32)
+        X.apply_joint_moves(given, moves)
+        alone = copy.deepcopy(d)
+        alone.meshes[0].positions = q.astype(np.float32)
+        X.apply_joint_moves(alone, X.match_joints(d, 0, q - p, fixed=fixed))
+        got, without = W.closing(given, 0, h), W.closing(alone, 0, h)
+        check("the second head's shape: its eyes close better with the eyes following",
+              got["left eye"][1] < without["left eye"][1] and got["right eye"][1] < without["right eye"][1],
+              {k: f"{v[1]:.2%} (without {without[k][1]:.2%})" for k, v in got.items()})
+        k = d.definition.mesh_names.index("eyeLeft_lod0_mesh")
+        off = np.linalg.norm(meshes[k] - e.meshes[k].positions, axis=1)
+        check("and its eyeball is near the one it has", np.median(off) < 0.4, f"median {10 * np.median(off):.1f} mm")
+
+print(f"\n{sum(results)}/{len(results)} wrap maths checks passed")
+sys.exit(0 if all(results) else 1)

@@ -103,7 +103,9 @@ Shapes are measured with the Face Rig at LOD 0: set its **LOD** to 0 in the
 To fit a character to a real person, apply the changes in this order:
 
 1. the neutral: **Neutral From Mesh** or **Apply Neutral** on the [Neutral Pose](neutral-pose.md)
-   tab, with **Update Lower LODs** and **Match Joints** on. This fits the joints to the new face;
+   tab, with **Update Lower LODs** and **Match Joints** on. This fits the joints to the new face.
+   The scan of the neutral can have [any topology](neutral-pose.md#from-a-head-of-any-topology);
+   the expression shapes below need the head's own;
 2. the [skin weights](skin-weights.md), if they need changing;
 3. the expression shapes: **Apply Collection**, or **Apply From Mesh** one at a time.
 

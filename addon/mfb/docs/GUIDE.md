@@ -63,7 +63,13 @@ name; running the report with Colours off removes it. The frame and the pose are
 - **Neutral Pose**: edit or sculpt the head's Basis, then **Apply Neutral**. Joints follow
   (least-squares matching; the joints the head shares with the body stay) and lower LODs are
   updated. **Keep Neck Seam** keeps the head's neck seam on the body's, at every LOD. **Neutral From Mesh** takes the neutral
-  from a mesh with the head's LOD 0 topology (a wrapped scan, say). **Fit Report** measures how far
+  from a mesh with the head's LOD 0 topology (a wrapped scan, say), or, with **Any Topology**, from
+  any head (a sculpt, a scan, a generated model): place it over the character's, click **Place
+  Landmarks** and then the points it asks for (left and right are the character's; <kbd>Enter</kbd>
+  finishes), then **Neutral From Mesh**. The head is wrapped onto it, with its eyes, teeth and
+  lashes, and the status line gives the fit and whether the eyes and mouth still close. **Face
+  Region Only** leaves out the skull, for a head with hair. Correct the landmarks and click again:
+  the new wrap replaces the last one. **Fit Report** measures how far
   the head's neutral lies from a reference mesh of any topology, over the front of the face: median,
   90th percentile and largest distance in mm, and, with **Colour the Head**, the distances on the
   head (Solid shading, Color > Attribute). **Region to Vertex Group** makes the measured region a
@@ -103,7 +109,8 @@ name; running the report with Colours off removes it. The frame and the pose are
 
 Edits are kept in a working copy (`<name>_edit.dna` next to the .blend) that the live rig reads.
 Each character in each .blend file has its own; when that name is taken, it gets a number
-(`<name>_edit_2.dna`).
+(`<name>_edit_2.dna`). With **Any Topology**, each **Neutral From Mesh** writes a new one, so
+<kbd>Ctrl+Z</kbd> gives back the head and its DNA.
 
 ## Groom Exporter
 Lists hair Curves objects. Set group IDs, names and guides, then **Export** Alembic with
