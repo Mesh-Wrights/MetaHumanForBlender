@@ -12,9 +12,10 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    - [**Skin Weights**](skin-weights.md): paint how much each face joint moves the skin.
    - [**Joints Matching**](joints-matching.md): fit the joints to the face, and copy joint motion
      between expressions.
-4. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
-5. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
-6. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
+4. [**Body Shape**](body-shape.md): reshape the body; the limbs' joints and the lower LODs follow.
+5. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
+6. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
+7. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
    animation back to Unreal.
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
@@ -35,8 +36,8 @@ You need:
 The add-on comes without any characters, DNA files or textures. You use your own, under Epic's
 MetaHuman licence.
 
-**Save your .blend file before you edit a character.** The Expression Editor and the Pose Editor
-write your changes to a working copy of the DNA next to the .blend file (`<name>_edit.dna`); with
+**Save your .blend file before you edit a character.** The Expression Editor, Body Shape and the Pose
+Editor write your changes to a working copy of the DNA next to the .blend file (`<name>_edit.dna`); with
 an unsaved file it goes to Blender's temporary folder, where it can get lost. Each character in
 each .blend file has its own working copy. When the name is already taken, for example by another
 character that also came from a `head.dna`, or by the same .blend file saved under another name,

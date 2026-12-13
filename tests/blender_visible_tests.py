@@ -47,6 +47,8 @@ SUITES = [
     ("Apply from mesh", "blender_apply_mesh_test.py", ["--", TMPL, str(OUT / "apply_mesh")]),
     ("Neck seam", "blender_neck_seam_test.py", ["--", f"{ARCH}\\SKM_Face.dna", f"{ARCH}\\SKM_Body.dna",
                                                 str(OUT / "neck_seam")]),
+    ("Body Shape", "blender_body_shape_test.py", ["--", f"{ARCH}\\SKM_Face.dna", f"{ARCH}\\SKM_Body.dna",
+                                                  str(OUT / "body_shape")]),
     ("Centimetres", "blender_units_test.py", ["--", TMPL, str(OUT / "units")]),
     ("Metre DNA", "blender_metre_dna_test.py", ["--", TMPL, str(OUT / "metre_dna"), ARCH + r"\SKM_Body.dna"]),
     ("Face board units", "blender_faceboard_units_test.py", ["--", TMPL]),

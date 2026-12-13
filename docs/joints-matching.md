@@ -1,6 +1,6 @@
 # Joints Matching
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md), Expression Editor. Previous: [Skin Weights](skin-weights.md). Next: [Pose Editor](pose-editor.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md), Expression Editor. Previous: [Skin Weights](skin-weights.md). Next: [Body Shape](body-shape.md).*
 
 The **Joints Matching** tab of the Expression Editor keeps the face joints in step with the face:
 it fits the joints to a reshaped neutral face, and copies joint motion from one expression to

@@ -1462,13 +1462,13 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None):
 
 
 def _refresh_normals(op, dna, space, objects) -> None:
-    """Give the reshaped head meshes ({mesh index: object or None}) the normals assembling the new DNA would: the
-    custom normals Blender carried along may have drifted from the DNA's (at the neck, from the body's)."""
+    """Give the reshaped meshes ({mesh index: object or None}) the normals assembling the new DNA would: the custom
+    normals Blender carried along may have drifted from the DNA's (at the neck, the head's from the body's)."""
     for k, obj in objects.items():
-        if obj is None or not N.head_skin(dna.definition.mesh_names[k]):
+        if obj is None:
             continue
         try:
-            if not build.refresh_skin_normals(obj, dna.meshes[k], space):
+            if not build.refresh_normals(obj, dna.meshes[k], space, N.head_skin(dna.definition.mesh_names[k])):
                 op.report({"WARNING"}, f"{obj.name}: its corners aren't its DNA mesh's, normals left as they were")
         except Exception as exc:                      # the neutral is saved; the normals are only what Blender shows
             op.report({"WARNING"}, f"{obj.name}: normals not refreshed ({exc})")

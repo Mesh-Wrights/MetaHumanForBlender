@@ -194,9 +194,11 @@ def _corner_sides(verts, nidx, sizes, starts, hard, normals) -> np.ndarray:
 
 
 def follow(normals, layout_positions, layout_normals, faces, old_positions, new_positions, *,
-           skin: bool = False) -> tuple[np.ndarray, np.ndarray]:
+           skin: bool = False, still=None) -> tuple[np.ndarray, np.ndarray]:
     """(normals, layout_normals) of the mesh after its vertices moved from old_positions to new_positions (see the
-    module). `skin`: the head's skin, with its open-edge and dropped-normal rules.
+    module). `skin`: the head's skin, with its open-edge and dropped-normal rules. `still`: the indexes of vertices
+    whose normals stay as they are when the vertex itself didn't move, whatever its neighbours did (the edge of the
+    body's neck, which meets the head).
 
     A vertex's corners form one fan, the smooth surface around it, as Blender (and assembly) sees it, whatever normal
     indices they use; at a hard edge (split_vertices), the corners of each side form their own (_corner_sides). Each
@@ -234,6 +236,8 @@ def follow(normals, layout_positions, layout_normals, faces, old_positions, new_
     moves = np.any(n0 != n1, axis=1) | np.any(t0 != t1, axis=1)
     stored = normals[uses[:, 1]].astype(np.float64)
     reset = np.zeros(len(uses), bool)
+    if still is not None and len(still):
+        moves &= ~(np.isin(np.arange(n_pos), still) & np.all(old_p == new_p, axis=1))[v]
     if skin:
         edge = open_vertices(n_pos, layout_positions, faces)
         moves &= ~(edge & np.all(old_p == new_p, axis=1))[v]                  # the neck seam stays
@@ -292,7 +296,7 @@ def follow(normals, layout_positions, layout_normals, faces, old_positions, new_
     return out, out_layout
 
 
-def follow_mesh(mesh, new_positions, *, skin: bool = False) -> None:
+def follow_mesh(mesh, new_positions, *, skin: bool = False, still=None) -> None:
     """Move a DNA mesh (dna.reader.Mesh) to new_positions, its stored normals following (see follow). The positions
     are rounded to how the DNA stores them (float32) first, so the normals follow what is stored: a vertex that
     rounds back to its stored position hasn't moved. Callers keep the stored position where only a conversion's
@@ -300,5 +304,5 @@ def follow_mesh(mesh, new_positions, *, skin: bool = False) -> None:
     new = np.asarray(new_positions, np.float64).astype(np.float32)
     mesh.normals, mesh.layout_normals = follow(mesh.normals, mesh.layout_positions, mesh.layout_normals, mesh.faces,
                                                np.asarray(mesh.positions, np.float64), new.astype(np.float64),
-                                               skin=skin)
+                                               skin=skin, still=still)
     mesh.positions = new

@@ -25,7 +25,7 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
 1. **Click Export to Unreal.** A file browser opens. Nothing needs to be selected first.
 2. **Choose what to write** in the file browser's side panel (open it with the gear button, or
    <kbd>N</kbd>, if it is hidden):
-   - **DNA Files:** `<name>_head.dna` and `<name>_body.dna`, with your Expression Editor and
+   - **DNA Files:** `<name>_head.dna` and `<name>_body.dna`, with your Expression Editor, Body Shape and
      Pose Editor changes.
    - **Character FBX:** `<name>.fbx` in centimetres, with every morph target named the way
      Unreal's RigLogic expects (`<mesh>__<channel>`). It holds every mesh the rig deforms: the

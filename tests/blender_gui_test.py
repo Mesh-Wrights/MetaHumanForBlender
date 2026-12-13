@@ -290,8 +290,8 @@ def _popup(kind: str, name: str) -> None:
 
 def s_help():
     panels = [getattr(bpy.types, p, None) for p in ("MFB_PT_assembler", "MFB_PT_face", "MFB_PT_expression",
-                                                    "MFB_PT_pose", "MFB_PT_groom", "MFB_PT_export")]
-    check("all six tool panels are in the 3D Viewport sidebar, tab MetaHuman",
+                                                    "MFB_PT_body", "MFB_PT_pose", "MFB_PT_groom", "MFB_PT_export")]
+    check("all seven tool panels are in the 3D Viewport sidebar, tab MetaHuman",
           all(p is not None and (p.bl_space_type, p.bl_region_type, p.bl_category) == ("VIEW_3D", "UI", "MetaHuman")
               for p in panels))
     check("the top-bar MetaHuman menu, Open Tool, Check for Updates and About are back (#43)",
