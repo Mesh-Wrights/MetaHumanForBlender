@@ -25,6 +25,8 @@ COLOUR_ATTR = "MFB Penetration"
 # On a mesh: the name of the colour layer the report made there. That layer is a diagnostic and stays the report's,
 # whatever is done to it or to the mesh: the next report replaces it and Export to Unreal leaves it out.
 PROP_COLOURS = "mfb_penetration_colours"
+PROP_RED = "mfb_penetration_red_mm"        # next to it: the depth that layer shows in red
+RED_MM = 5.0                               # ... by default, and for a layer made before it was recorded
 
 
 def _opposite(t):
@@ -34,22 +36,31 @@ def _opposite(t):
     return np.stack([np.minimum(a, b), np.maximum(a, b)], axis=-1)
 
 
+def _edge_ids(t) -> tuple[np.ndarray, np.ndarray]:
+    """(T * 3,) the number of the edge opposite each corner of triangles t (T, 3), the same for each triangle that
+    uses it, and how many triangles use each edge. An edge's two vertices make one integer: sorting those is several
+    times faster than sorting pairs."""
+    pairs = _opposite(t).reshape(-1, 2)
+    if not len(pairs):
+        return np.zeros(0, np.int64), np.zeros(0, np.int64)
+    _, ids, counts = np.unique(pairs[:, 0] * (int(pairs.max()) + 1) + pairs[:, 1], return_inverse=True,
+                               return_counts=True)
+    return ids.ravel(), counts
+
+
 def open_edges(tris) -> np.ndarray:
     """(T, 3) bool: whether a triangle's edge opposite each of its corners is an open edge, used by no other
     triangle. A quad's diagonal is used by both its triangles, so the open edges are the mesh's own."""
-    t = np.asarray(tris, np.int64).reshape(-1, 3)
-    if not len(t):
-        return np.zeros((0, 3), bool)
-    _, inverse, counts = np.unique(_opposite(t).reshape(-1, 2), axis=0, return_inverse=True, return_counts=True)
-    return (counts[inverse.ravel()] == 1).reshape(-1, 3)
+    ids, counts = _edge_ids(np.asarray(tris, np.int64).reshape(-1, 3))
+    return (counts[ids] == 1).reshape(-1, 3)
 
 
-def open_vertices(tris, n_vertices: int) -> np.ndarray:
-    """(V,) bool: the vertices on an open edge."""
+def open_vertices(tris, n_vertices: int, edges=None) -> np.ndarray:
+    """(V,) bool: the vertices on an open edge (`edges`: the triangles' open edges, if known already)."""
     t = np.asarray(tris, np.int64).reshape(-1, 3)
     out = np.zeros(n_vertices, bool)
     if len(t):
-        out[_opposite(t)[open_edges(t)].ravel()] = True
+        out[_opposite(t)[open_edges(t) if edges is None else edges].ravel()] = True
     return out
 
 
@@ -114,8 +125,9 @@ class Skin:
         loose = np.flatnonzero(open_vertices(self.tris, n))
         ids = weld(self.points, loose, weld_tol, groups)
         welded = ids[self.tris]
-        self.edges = open_edges(welded)
-        self.open = open_vertices(welded, n)[ids]
+        edge, uses = _edge_ids(welded)
+        self.edges = (uses[edge] == 1).reshape(-1, 3)
+        self.open = open_vertices(welded, n, self.edges)[ids]
         tp = self.points[self.tris]
         self.face_normals = _unit(np.cross(tp[:, 1] - tp[:, 0], tp[:, 2] - tp[:, 0]))
         vn = np.zeros((n, 3))
@@ -125,15 +137,9 @@ class Skin:
             angle = np.arccos(np.clip((e1 * e2).sum(-1), -1.0, 1.0))
             np.add.at(vn, welded[:, k], angle[:, None] * self.face_normals)
         self.vertex_normals = vn[ids]
-        if len(welded):
-            keys = _opposite(welded).reshape(-1, 2)
-            _, inverse = np.unique(keys, axis=0, return_inverse=True)
-            inverse = inverse.ravel()
-            en = np.zeros((inverse.max() + 1, 3))
-            np.add.at(en, inverse, np.repeat(self.face_normals, 3, axis=0))
-            self.edge_normals = en[inverse].reshape(-1, 3, 3)     # the edge opposite each corner
-        else:
-            self.edge_normals = np.zeros((0, 3, 3))
+        en = np.zeros((len(uses), 3))
+        np.add.at(en, edge, np.repeat(self.face_normals, 3, axis=0))
+        self.edge_normals = en[edge].reshape(-1, 3, 3)            # the edge opposite each corner
 
     def classify(self, points, nearest, tri_index, mm_per_unit: float, normals: bool = False):
         """(signed_mm, ambiguous) for points whose nearest skin points are `nearest`, on triangles `tri_index`.

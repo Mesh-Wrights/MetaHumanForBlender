@@ -1,20 +1,27 @@
-"""Push Out maths: move a garment's vertices that go under the skin back above it. No bpy: the skin queries and the
-garment's matrices come from blender/pushout.py.
+"""Push Out maths: move a garment's vertices that go under the skin back above it, and the cloth around with them as
+one smooth bulge. No bpy: the skin queries and the garment's matrices come from blender/pushout.py.
 
 1. Seeds (`seeds`): the vertices under the skin (as the Penetration Report counts them) at one or more frames,
    neither protected nor frozen (ambiguous at any frame). Each takes its deepest frame, the earliest on a tie.
-2. Move (`push`), in world space at the seed's frame: each step moves the point by (gap - clearance) along the unit
-   pseudo-normal at its nearest skin point, then measures again, up to STEPS steps, until the clearance is within
-   TOL_MM of the gap. Otherwise the seed keeps its best measured, unambiguous candidate, its start included: no
-   step better than the start, it is skipped.
-3. Back to the mesh (`blend`, `jacobians`, `mesh_moves`): with A and O the world matrices of the rig and the
+2. Each seed's own move (`reach`), in world space at its frame: each step moves the point by (gap - clearance) along
+   the unit pseudo-normal at its nearest skin point, then measures again, up to STEPS steps, until the clearance is
+   within TOL_MM of the gap. The seed keeps the best measured, unambiguous place, its start included.
+   Back to the mesh (`blend`, `jacobians`, `mesh_moves`): with A and O the world matrices of the rig and the
    garment and B the vertex's blend of its bones' pose x inverse rest matrices in armature space (linear skinning,
    as Blender's Armature modifier does it), a mesh move d shows as J d in world space, J the linear part of
-   A B A^-1 O. The seed is skipped when J is near singular (condition number above MAX_COND) or when the mesh move
-   it gives, at rest in world space (O d), is more than MAX_AMPLIFY times the world move.
-4. Falloff (`falloff`): a vertex k rings from a seed along the garment's edges (k = 1..rings) moves by the seed's
-   mesh move times (1 - k / (rings + 1))^2; reached by several seeds, it takes the longest move, the lowest seed
-   index on a tie. Seeds, and vertices that never move (protected, frozen), take no falloff move.
+   A B A^-1 O. There is no move where J is near singular (condition number above MAX_COND) or where the mesh move it
+   gives, at rest in world space (O d), is more than MAX_AMPLIFY times the world move: such a seed has no move of its
+   own, and only goes along with the cloth around it.
+3. The field (`Field`): the moves become one function of the place in space, so the cloth keeps its folds and what
+   shares a place moves together, joined by edges or not (the two sides of a split seam, a pocket on a shirt). Each
+   seed offers its move, faded to nothing at the falloff distance, to the vertices over skin that faces the same way
+   as its own (not to the next finger or the other thigh); a vertex takes the mean of what it is offered, each offer
+   weighing as a power of its length, so that the deepest seeds count most without a step between two of them.
+4. Every seed keeps the gap (`solve`): where the mean leaves a seed lower than its own move would, its offer grows
+   and the field is made again; no vertex ever moves further than the longest of the seeds' own moves that reach it.
+   What can't be had this way (a fold where the skin faces itself) takes its own move.
+5. At every frame (`solve`): a seed whose deepest place over the frames is no better than before, or a neighbour
+   newly under the skin, gets its place back, and the rest is made again.
 """
 from __future__ import annotations
 
@@ -24,10 +31,15 @@ from .penetration import UNDER_MM
 
 TOL_MM = 0.05              # a seed this close under the gap has reached it
 STEPS = 4                  # moves per seed, each measured again
-MAX_COND = 100.0           # J's condition number above this: near singular, the seed is skipped
-MAX_AMPLIFY = 3.0          # a mesh move more than this many times the world move (at rest): skipped
+MAX_COND = 100.0           # J's condition number above this: near singular, the seed has no move of its own
+MAX_AMPLIFY = 3.0          # a mesh move more than this many times the world move (at rest): none
 CONTRIB_MIN = 1e-4         # Blender's Armature modifier deforms a vertex only when its weights add up to more
 WARN_MM = 10.0             # a move longer than this may make the garment puffy in other poses
+POWER = 2.0                # an offer weighs as this power of its length
+THIN = 5.0                 # seeds closer than the falloff / THIN make one offer, the longest: the cost stays bounded
+ROUNDS = 12                # times the offers may grow
+MAX_RAISE = 3.0            # ... each up to this many times its seed's own move
+EVEN = 8                   # times the moves are evened out along the cloth
 
 CLEARED, SHORT, UNDER, SKIPPED = 0, 1, 2, 3     # what became of a seed
 
@@ -83,19 +95,6 @@ def status_of(clearance_mm, gap_mm: float, moved) -> np.ndarray:
     return out
 
 
-def push(points, query, gap_mm: float, mm_per_unit: float, steps: int = STEPS):
-    """Move world points (N, 3) above the skin (`trail`); each keeps its best measured, unambiguous candidate, its
-    start included. Returns (the point each keeps (N, 3), its clearance in mm (N,), its status (N,): CLEARED, SHORT
-    (not under the skin, short of the gap), UNDER (better, still under) or SKIPPED (no candidate better than its
-    start: it keeps its place))."""
-    cand, clear, valid = trail(points, query, gap_mm, mm_per_unit, steps)
-    score = np.where(valid, clear, -np.inf)
-    score[:, 0] = np.where(np.isfinite(clear[:, 0]), clear[:, 0], -np.inf)      # the start, as measured
-    best = np.argmax(score, axis=1)                    # the first of equal ones: the start wins a tie
-    rows = np.arange(len(cand))
-    return cand[rows, best], clear[rows, best], status_of(clear[rows, best], gap_mm, best > 0)
-
-
 def storable(co, moves):
     """Mesh moves (N, 3) as a float32 mesh holds them: from its coordinates co (N, 3), float32 values, to the float32
     nearest each new place."""
@@ -137,6 +136,21 @@ def pick(D, ok, clear_mm, start_mm):
     c = score[rows, best]
     take = c > np.asarray(start_mm, np.float64)
     return np.where(take[:, None], D[rows, best], 0.0), np.where(take, c, start_mm)
+
+
+def reach(start, query, gap_mm: float, mm_per_unit: float, J, O, co):
+    """Each seed's own move: the mesh move (N, 3) that brings its world point start (N, 3) to the gap, or to the
+    clearest place found on the way (`trail`), measured where the mesh can store it (`carry`, `pick`); zero where none
+    is clearer than the start. J (N, 3, 3), O 4x4, co (N, 3) the mesh coordinates. Also the clearance in mm there."""
+    cand, clear, valid = trail(start, query, gap_mm, mm_per_unit)
+    D, ok = carry(start, cand, valid, J, O, co)
+    landed = np.full(ok.shape, -np.inf)
+    for k in range(1, ok.shape[1]):
+        idx = np.flatnonzero(ok[:, k])
+        if len(idx):
+            c, amb, _ = query(start[idx] + np.einsum("nij,nj->ni", J[idx], D[idx, k]))
+            landed[idx, k] = np.where(np.asarray(amb, bool), -np.inf, c)
+    return pick(D, ok, landed, clear[:, 0])
 
 
 def blend(groups, weights, bone_mats):
@@ -190,54 +204,284 @@ def mesh_moves(world, J, O, max_cond: float = MAX_COND, max_amplify: float = MAX
     return d, ok
 
 
-def adjacency(edges, n: int) -> list:
-    """Each vertex's neighbours along `edges` (E, 2)."""
-    e = np.asarray(edges, np.int64).reshape(-1, 2)
-    out = [[] for _ in range(n)]
-    for a, b in e.tolist():
-        out[a].append(b)
-        out[b].append(a)
-    return out
+# ---------------------------------------------------------------- the field
+
+def _cells(points, low, size: float) -> np.ndarray:
+    return np.floor((points - low) / size).astype(np.int64)
 
 
-def falloff(neighbours, seed_ids, moves, rings: int, fixed):
-    """The falloff moves (V, 3) of the vertices around seeds `seed_ids` (S,), in that order, whose mesh moves are
-    `moves` (S, 3) (a zero move, as a skipped seed's, moves no neighbour), up to `rings` rings along the edges
-    (`neighbours`, from `adjacency`). Seeds and `fixed` (V,) vertices take none. Also (V,) the index into seed_ids
-    of the seed each falloff move comes from, -1 for none."""
-    n = len(neighbours)
-    out = np.zeros((n, 3))
-    length = np.full(n, -1.0)
-    source = np.full(n, -1, np.int64)
-    if rings <= 0:
-        return out, source
-    closed = np.asarray(fixed, bool).copy()
-    closed[np.asarray(seed_ids, np.int64)] = True
-    for i, (s, m) in enumerate(zip(np.asarray(seed_ids, np.int64).tolist(), np.asarray(moves, np.float64))):
-        if not m.any():
-            continue
-        seen, frontier = {s}, [s]
-        for k in range(1, rings + 1):
-            nxt = []
-            for v in frontier:
-                for u in neighbours[v]:
-                    if u not in seen:
-                        seen.add(u)
-                        nxt.append(u)
-            d = (1.0 - k / (rings + 1)) ** 2 * m
-            size = float(np.linalg.norm(d))
-            for u in nxt:
-                if not closed[u] and size > length[u]:          # strictly longer: a tie keeps the lower index
-                    out[u], length[u], source[u] = d, size, i
-            frontier = nxt
-    return out, source
+def near(points, centres, radius: float):
+    """(i, j, d): every pair of a point i of (N, 3) and a centre j of (M, 3) closer than `radius`, and their
+    distance. The centres are sorted in cubes at least `radius` wide, so each point looks in 27 of them."""
+    p, c = np.asarray(points, np.float64).reshape(-1, 3), np.asarray(centres, np.float64).reshape(-1, 3)
+    none = np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0)
+    if not len(p) or not len(c) or not radius > 0.0:
+        return none
+    size = max(float(radius), float(np.ptp(c, axis=0).max()) / 1e5)     # few enough cubes to number them
+    low = c.min(0) - size
+    cc = _cells(c, low, size)
+    dims = cc.max(0) + 2
+    inside = np.flatnonzero(((p >= low) & (p < low + dims * size)).all(1))
+    pc = _cells(p[inside], low, size)
+    number = lambda q: (q[:, 0] * dims[1] + q[:, 1]) * dims[2] + q[:, 2]     # noqa: E731
+    order = np.argsort(number(cc), kind="stable")
+    keys = number(cc)[order]
+    out = []
+    for off in np.stack(np.meshgrid(*[(-1, 0, 1)] * 3, indexing="ij"), -1).reshape(-1, 3):
+        q = pc + off
+        at = np.flatnonzero(((q >= 0) & (q < dims)).all(1))
+        first = np.searchsorted(keys, number(q[at]), "left")
+        n = np.searchsorted(keys, number(q[at]), "right") - first
+        i = np.repeat(inside[at], n)
+        j = order[np.arange(n.sum()) + np.repeat(first - (np.cumsum(n) - n), n)]
+        d = np.linalg.norm(p[i] - c[j], axis=1)
+        hit = d < radius
+        out.append((i[hit], j[hit], d[hit]))
+    return tuple(np.concatenate(x) for x in zip(*out)) if out else none
 
 
-def put_back(moved, seed, under_before, under_after) -> np.ndarray:
-    """(V,) bool: the moved neighbours (not seeds) that are under the skin at some frame after the push and were at
-    none before: they keep their place."""
-    return (np.asarray(moved, bool) & ~np.asarray(seed, bool) & np.asarray(under_after, bool)
-            & ~np.asarray(under_before, bool))
+def thin(points, normals, length, size: float) -> np.ndarray:
+    """(N,) for each point the one that stands for it: the longest (`length` (N,)) of those in the same cube of side
+    `size` whose skin faces the same way (the same side of a cube), the lowest index on a tie."""
+    p, n = np.asarray(points, np.float64).reshape(-1, 3), np.asarray(normals, np.float64).reshape(-1, 3)
+    if not len(p) or not size > 0.0:
+        return np.arange(len(p))
+    size = max(float(size), float(np.ptp(p, axis=0).max()) / 1e5)
+    axis = np.argmax(np.abs(n), axis=1)
+    facing = 2 * axis + (n[np.arange(len(n)), axis] > 0)
+    q = _cells(p, p.min(0), size)
+    dims = q.max(0) + 1
+    _, cell = np.unique(((q[:, 0] * dims[1] + q[:, 1]) * dims[2] + q[:, 2]) * 6 + facing, return_inverse=True)
+    cell = cell.ravel()
+    order = np.lexsort((np.arange(len(p)), -np.asarray(length, np.float64), cell))
+    first = np.r_[True, np.diff(cell[order]) > 0]
+    return order[first][cell]
+
+
+def fade(d, radius: float, facing) -> np.ndarray:
+    """What is left of an offer at distance d (under `radius`), where the skin's normal and the seed's make a cosine
+    `facing`: all of it on the seed, none at `radius`, flat at both ends; all up to 60 degrees apart, none from 90."""
+    g = np.clip(2.0 * np.asarray(facing, np.float64), 0.0, 1.0)
+    return (1.0 - (np.asarray(d, np.float64) / radius) ** 2) ** 2 * g * g * (3.0 - 2.0 * g)
+
+
+class Field:
+    """The moves of V vertices as one field, from the offers of some centres. Each group of centres (one per frame)
+    is added with the points and the unit skin normals at that frame: of every vertex, and of the centres."""
+
+    def __init__(self, n: int, radius: float):
+        self.n, self.radius = n, float(radius)
+        self.centres = 0
+        self.pairs = np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0)    # vertex, centre, what is left of it
+
+    def add(self, points, normals, centres, centre_normals) -> None:
+        i, j, d = near(points, centres, self.radius)
+        f = fade(d, self.radius, (np.asarray(normals)[i] * np.asarray(centre_normals)[j]).sum(1))
+        on = f > 0.0
+        self.pairs = tuple(np.concatenate(x) for x in zip(self.pairs, (i[on], j[on] + self.centres, f[on])))
+        self.centres += len(centres)
+
+    def moves(self, offers) -> np.ndarray:
+        """(V, 3) each vertex's move for the centres' offers (C, 3), mesh moves: their mean, faded, each weighing as
+        its faded length to the POWER."""
+        out = np.zeros((self.n, 3))
+        offers = np.asarray(offers, np.float64)
+        length = np.linalg.norm(offers, axis=1)
+        if not length.any():
+            return out
+        i, j, f = self.pairs
+        w = (f * length[j] / length.max()) ** POWER
+        total = np.bincount(i, w, self.n)
+        on = total > 0.0
+        for k in range(3):
+            out[on, k] = np.bincount(i, w * f * offers[j, k], self.n)[on] / total[on]
+        return out
+
+    def longest(self, offers) -> np.ndarray:
+        """(V,) the length of the longest of the centres' offers (C, 3) that reach each vertex, not faded."""
+        out = np.zeros(self.n)
+        i, j, f = self.pairs
+        np.maximum.at(out, i, np.linalg.norm(np.asarray(offers, np.float64), axis=1)[j])
+        return out
+
+
+def pieces(n: int, edges) -> np.ndarray:
+    """(n,) the lowest vertex of the piece each of n vertices belongs to: those the edges (M, 2) join."""
+    label = np.arange(n)
+    while True:
+        a, b = label[edges[:, 0]], label[edges[:, 1]]
+        new = label.copy()
+        np.minimum.at(new, np.maximum(a, b), np.minimum(a, b))
+        while not np.array_equal(new, new[new]):
+            new = new[new]
+        if np.array_equal(new, label):
+            return label
+        label = new
+
+
+class Cloth:
+    """A garment's places (the vertices with the same mesh coordinates are one: the copies of a vertex along a split
+    seam) and what ties them, to even moves out along: the edges, and between pieces no edge joins (a pocket on a
+    shirt, a lining), places closer than an edge is long over skin that faces the same way. normals (F, V, 3): the
+    unit skin normals at each vertex's nearest skin point, at each frame."""
+
+    def __init__(self, co, edges, normals):
+        key = np.ascontiguousarray(np.asarray(co, np.float32) + 0.0)     # + 0.0: -0.0 and 0.0 are one place
+        _, self.one, place = np.unique(key.view(np.dtype((np.void, 12))).ravel(), return_index=True,
+                                       return_inverse=True)
+        self.place, self.n = place.ravel(), len(self.one)                # each vertex's place; one vertex of each
+        e = self.place[np.asarray(edges, np.int64).reshape(-1, 2)]
+        e = e[e[:, 0] != e[:, 1]]
+        at = np.asarray(co, np.float64)[self.one]
+        if len(e):
+            i, j, _ = near(at, at, float(np.median(np.linalg.norm(at[e[:, 0]] - at[e[:, 1]], axis=1))))
+            piece = pieces(self.n, e)
+            apart = (i < j) & (piece[i] != piece[j])
+            i, j = i[apart], j[apart]
+            for n in normals:
+                same = (n[self.one[i]] * n[self.one[j]]).sum(1) > 0.5
+                i, j = i[same], j[same]
+            e = np.concatenate([e, np.stack([i, j], axis=1)])
+        e = np.unique(np.sort(e, axis=1) @ np.array([self.n, 1]))
+        a, b = e // max(self.n, 1), e % max(self.n, 1)
+        self.a, self.b = np.r_[a, b], np.r_[b, a]
+        self.weight = 1.0 / np.linalg.norm(at[self.a] - at[self.b], axis=1)     # the closer, the more alike
+        self.tied = np.bincount(self.a, minlength=self.n) > 0
+
+    def most(self, values) -> np.ndarray:
+        """(V,) the greatest of the values (V,), none below 0, at each vertex's place."""
+        out = np.zeros(self.n, np.asarray(values).dtype)
+        np.maximum.at(out, self.place, values)
+        return out[self.place]
+
+    def even(self, moves, held, turns: int) -> np.ndarray:
+        """The moves (V, 3) evened out along the ties, `turns` times half way to the mean of the neighbours', over
+        the places that move and aren't `held` (V,); a place takes its longest, its held vertices' first, and one that
+        doesn't move stays."""
+        order = np.lexsort((-np.linalg.norm(moves, axis=1), ~held, self.place))
+        m = moves[order[np.r_[True, np.diff(self.place[order]) > 0]]] if len(order) else moves.copy()
+        free = m.any(1)
+        free[self.place[held]] = False
+        free &= self.tied
+        on, at = free[self.a], np.flatnonzero(free)
+        a, b, w = (np.cumsum(free) - 1)[self.a[on]], self.b[on], self.weight[on]     # a: which of `at`
+        total = np.bincount(a, w, len(at))[:, None]
+        for _ in range(turns if len(at) else 0):
+            mean = np.stack([np.bincount(a, w * m[b, k], len(at)) for k in range(3)], axis=1)
+            m[at] = 0.5 * (m[at] + mean / total)
+        return m[self.place]
+
+
+class Shown:
+    """What `solve` needs of a garment at one frame: its world points (V, 3), their clearance in mm and whether each
+    is ambiguous (V,), the unit skin normals at each one's nearest skin point (V, 3), `query(points)` as in `trail`,
+    `jacobians(ids)` (N, 3, 3) and O, the garment's world matrix."""
+
+    def __init__(self, points, signed_mm, ambiguous, normals, query, jacobians, O):
+        self.points, self.signed, self.ambiguous = points, np.asarray(signed_mm, np.float64), np.asarray(ambiguous)
+        self.normals, self.query, self.jacobians, self.O = normals, query, jacobians, O
+
+    def clearance(self, ids, moves) -> tuple[np.ndarray, np.ndarray]:
+        """(clearance in mm, ambiguous) of vertices `ids` once moved by the mesh moves (N, 3)."""
+        c, amb, _ = self.query(self.points[ids] + np.einsum("nij,nj->ni", self.jacobians(ids), moves))
+        return np.asarray(c, np.float64), np.asarray(amb, bool)
+
+
+def solve(co, edges, shown, seed, seed_frame, fixed, gap_mm: float, radius: float, mm_per_unit: float) -> np.ndarray:
+    """The mesh moves (V, 3), storable in float32, of a garment with mesh coordinates co (V, 3): `shown` is a list of
+    `Shown`, one per frame; seed (V,) bool and seed_frame (V,) come from `seeds`; `fixed` (V,) bool never moves, nor
+    does what shares its place. `radius`: the falloff, in world units; 0 moves the seeds alone."""
+    co = np.asarray(co, np.float64)
+    cloth = Cloth(co, edges, [s.normals for s in shown])
+    fixed = cloth.most(np.asarray(fixed, bool))
+    ids = np.flatnonzero(np.asarray(seed, bool) & ~fixed)
+    at_frame = np.asarray(seed_frame)[ids]
+    own, want = np.zeros((len(ids), 3)), np.zeros(len(ids))
+    size = np.zeros(len(ids))                                    # how far, in mm, its own move takes a seed
+    per_frame = [(shown[f], np.flatnonzero(at_frame == f)) for f in np.unique(at_frame)]
+    for s, at in per_frame:
+        v, J = ids[at], s.jacobians(ids[at])
+        own[at], want[at] = reach(s.points[v], s.query, gap_mm, mm_per_unit, J, s.O, co[v])
+        size[at] = np.linalg.norm(np.einsum("nij,nj->ni", J, own[at]), axis=1) * mm_per_unit
+    slack = np.where(want >= gap_mm - TOL_MM, want - (gap_mm - TOL_MM), TOL_MM)     # what a seed may lack of it
+    before = np.min([s.signed for s in shown], axis=0)           # each vertex's deepest, over the frames
+    was_under = np.any([(s.signed < -UNDER_MM) & ~s.ambiguous for s in shown], axis=0)
+    alone = np.full(len(ids), radius <= 0.0)                     # takes its own move, not the field's
+    field, offered, stands = _offers(per_frame, ids, own, fixed, radius)
+    scale = np.ones(len(ids))                                    # how far each offer has grown
+    while True:
+        moves = _follow(co, cloth, field, offered, stands, scale, ids, own, want, slack, size, alone, fixed, per_frame)
+        moved = np.flatnonzero(moves.any(1))
+        after, under = np.full(len(co), np.inf), np.zeros(len(co), bool)
+        for s in shown if len(moved) else ():
+            c, amb = s.clearance(moved, moves[moved])
+            after[moved] = np.minimum(after[moved], np.where(amb, -np.inf, c))
+            under[moved] |= (c < -UNDER_MM) & ~amb
+        worse = np.flatnonzero(moves[ids].any(1) & ~(after[ids] > before[ids]))
+        back = under & ~was_under                                # a neighbour newly under
+        back[ids[worse[alone[worse]]]] = True                    # a seed no better even on its own move
+        if not back.any() and not len(worse):
+            return moves
+        alone[worse], scale[stands[worse]] = True, 1.0           # (each pass takes a vertex one step further: it ends)
+        fixed |= cloth.most(back)
+        if fixed[ids[offered]].any():                            # another seed offers for those it stood for
+            field, offered, stands = _offers(per_frame, ids, own, fixed, radius)
+            scale[:] = 1.0
+
+
+def _offers(per_frame, ids, own, fixed, radius: float):
+    """What the seeds free to move offer: (the field; the seeds that offer, in its order; the one that offers for each
+    seed). Those close together make one offer, the longest."""
+    field = Field(len(fixed), radius)
+    offered, stands = [np.zeros(0, np.int64)], np.arange(len(ids))
+    for s, at in per_frame if radius > 0.0 else ():
+        at = at[~fixed[ids[at]] & own[at].any(1)]
+        p, n = s.points[ids], s.normals[ids]
+        stands[at] = at[thin(p[at], n[at], np.linalg.norm(own[at], axis=1), radius / THIN)]
+        c = np.unique(stands[at])
+        field.add(s.points, s.normals, p[c], n[c])
+        offered.append(c)
+    return field, np.concatenate(offered), stands
+
+
+def _follow(co, cloth, field, offered, stands, scale, ids, own, want, slack, size, alone, fixed, per_frame):
+    """The field's moves (V, 3), evened out along the cloth, the offers grown until every seed is as clear as its own
+    move makes it (`want`, in mm, less `slack`), and no vertex moved further than the longest own move that reaches
+    it. A seed that can't be joins those `alone`, which take their own move; the cloth evens out around them. `alone`
+    and `scale`, how far each offer has grown, are changed in place."""
+    most = cloth.most(field.longest(own[offered]))
+    free = ~fixed[ids]
+    turn = 0
+    while True:
+        moves = field.moves(own[offered] * scale[offered, None])
+        moves[ids[alone]] = own[alone]
+        moves[fixed] = 0.0
+        held = fixed.copy()
+        held[ids[alone]] = True
+        moves = cloth.even(moves, held, EVEN)
+        length = np.linalg.norm(moves, axis=1)
+        far = (length > most) & ~cloth.most(held)
+        moves[far] *= (most[far] / length[far])[:, None]
+        moves = storable(co, moves)
+        low = np.zeros(len(ids))                                 # how far each seed is under what it wants, in mm
+        for s, at in per_frame:
+            at = at[free[at] & ~alone[at]]
+            if len(at):
+                c, amb = s.clearance(ids[at], moves[ids[at]])
+                low[at] = np.where(amb, np.inf, want[at] - c)
+        short = low > slack
+        if not short.any():
+            return moves
+        grow = np.flatnonzero(short & np.isfinite(low) & (size[stands] > 0.0) & (scale[stands] < MAX_RAISE))
+        if turn < ROUNDS and len(grow):
+            turn += 1
+            more = np.zeros(len(ids))                            # the most that those an offer stands for lack
+            np.maximum.at(more, stands[grow], low[grow] / size[stands[grow]])
+            scale[:] = np.minimum(scale + more, MAX_RAISE)
+        else:
+            alone |= short
+            scale[stands[short]] = 1.0                           # they asked for more in vain; those it did help
+            turn = ROUNDS // 2                                   # ask again, in half as many rounds
 
 
 def after(under_before, under_after, seed, fixed) -> dict:

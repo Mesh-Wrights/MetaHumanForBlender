@@ -134,7 +134,7 @@ the report with **Colours** off.
 ### Move the garment back above the skin: Push Out
 
 **Push Out** (under **Bind to Body**, below the Penetration Report) moves the vertices of your
-meshes that go under the skin back above it, and their neighbours with them, in one step. It
+meshes that go under the skin back above it, and the cloth around with them, in one step. It
 measures them as the Penetration Report does.
 
 1. **Select your meshes**, in **Object Mode**. Each one is either bound to the rig with Bind to Body
@@ -144,54 +144,47 @@ measures them as the Penetration Report does.
    - **Rig**: the character's armature, as for the report.
    - **Frame Range**: push each vertex out at the frame of the range where it is deepest. Off: the
      current frame only, as it shows, changes you haven't keyed included.
-   - **Gap (mm)**: how far above the skin a pushed vertex goes (1 mm by default).
-   - **Falloff (Rings)**: how many rings of neighbours, along the mesh's edges, move with it, less
-     and less (3 by default; 0 moves only the vertices under the skin).
-   - **Protect**: a vertex group whose vertices never move (a waistband, a seam). Blank: none. A
-     vertex with a weight above 0 in it, at the current frame or, over a range, at any frame of the
-     range, is protected; keyed weights are read at each of those frames.
-3. **Click OK.** The status bar says how many vertices moved, the largest move, and what is still
-   under the skin: vertices pushed but still under at another frame, vertices newly under, and
-   protected ones. It warns when a vertex moved more than 10 mm: check the mesh in other poses.
+   - **Gap (mm)**: how far above the skin a pushed vertex goes, at least (1 mm by default).
+   - **Falloff (mm)**: how far around the vertices under the skin the cloth moves with them, less
+     and less (20 mm by default; 0 moves only the vertices under the skin).
+   - **Protect**: a vertex group whose vertices never move (a waistband, a seam): those with a
+     weight above 0 in it. Blank: none. With several meshes, nothing is protected on one that has no
+     such group.
+3. **Click OK.** The status bar says how many vertices were pushed out and how many are still under
+   the skin. The details are in the **Info** editor: the longest move, why a vertex stayed, the
+   meshes left out.
 
-Each vertex is moved along the skin's normal at its nearest point, measured again, up to four times,
-until it is the gap above the skin. Where it can't get there (a fold where the skin faces itself),
-it keeps the best place it found, or stays where it is if none is better. Push Out then measures the
-mesh as Blender shows it: a vertex that ended no better than it started, or a neighbour that went
-under the skin, is given back its place, and the others are moved again. Over a range, a vertex is
-moved for its deepest frame only, so it may still be under the skin at another frame: the status bar
-says so.
+The cloth moves as one smooth bulge, so that folds and creases keep their shape. Vertices at the same
+place move together: a seam split for its UVs or its normals doesn't open, and a separate piece
+over the cloth (a pocket, a button) moves with it. Where the skin faces itself (between two fingers,
+under the arm) a vertex that can't get to the gap keeps the best place found, or stays where it is
+if none is better. No vertex that was above the skin ends under it.
+
+Over a range, each vertex is moved for its deepest frame only, so it may still be under the skin at
+another frame, or even a little deeper there than it was: the Info log counts those apart. A vertex
+that would end deeper, over the whole range, than it started gets its place back.
 
 Push Out changes only your meshes' vertices, in one undo step (**Ctrl+Z** gives them back). It
 rebuilds the report on the armature (`mfb_penetration_report`) from a new measurement, and a mesh
-that carries the report's colour attribute gets it refreshed (red at 5 mm). The skin, the rig, the
-frame, the pose and your other colour attributes are left as they were.
+that carries the report's colour attribute gets it refreshed, with the **Red At** it was made with.
+The skin, the rig, the frame, the pose and your other colour attributes are left as they were.
 
-For now, Push Out supports plain linear skinning. It refuses, and changes nothing, when a mesh has
-another modifier on in the viewport (Subdivision, Smooth…), a second Armature, an Armature on
-another rig (the head rig of a character with separate skeletons included), Preserve Volume, Bone
-Envelopes, bones with B-Bone segments or Multiply Vertex Group by Envelope, shape keys, vertex
-positions that are animated or driven (other keyed attributes and weights are fine), or a mesh
-shared with other objects, or a mesh whose shape a driver reads (its vertices, its dimensions, the
-report's colours; a driver reading only its location or rotation, its weights, a layer Push Out
-doesn't write or a texture space set by hand is fine, as is a muted driver). It also refuses when
-animation holds the report's colour attribute. It refuses too when the skin, the rig or the mesh
-follows a driver that reads the Penetration Report, which it writes again; other readers of the
-report (a material, a light) are fine. Once it has written the report, it shows every sampled frame
-again, and gives everything back if the skin, the rig or the mesh changed there, or at the frame
-shown. It also gives everything back if, once written, the mesh, the skin or the rig doesn't show as
-Push Out expects.
+For now, Push Out supports plain linear skinning. A mesh it can't push is left out, with its name in
+the status bar and the reason in the Info log, and the others are pushed: one with another modifier on
+in the viewport (Subdivision, Smooth…), an Armature on another rig (the head rig of a character with
+separate skeletons included), Preserve Volume or Bone Envelopes, bones with B-Bone segments or
+Multiply Vertex Group by Envelope, shape keys, animated or driven vertex positions or weights, a mesh
+shared with other objects, or a driver that reads its mesh or its dimensions. The character's own meshes
+(any LOD) are left alone even when selected.
 
-What follows your mesh in Blender follows the push, as it follows any edit: an object parented to
-its vertices, another object's Shrinkwrap or constraint on it, Geometry Nodes that take its
-geometry. Push Out asks Blender what follows the mesh, and refuses if the skin or the rig is among
-it, whatever the link does (a bone constrained to an object parented to the mesh's vertices, even at
-another frame only; a modifier on the skin that points at the mesh, even off or for its location
-only: remove the link to push, or make the skin follow the mesh's location with a constraint, which
-is fine), or if a driver reads the shape an object that follows shows. What Blender itself doesn't
-link to the mesh or to the report isn't seen: a driver whose Python expression reaches them by
-itself, or one that reads the mesh through another object (`parent.data`), may still change after
-Push Out. The character's own meshes (any LOD) are left alone even when selected.
+**Subdivision and Solidify**: turn them off in the viewport to push the mesh, then on again. Push Out
+moves the mesh itself. What these modifiers show around it (the rounder surface, the inner side of the
+thickness) can still go under the skin: choose a larger gap, or check it with the Penetration Report.
+
+What follows your mesh in Blender (an object parented to its vertices, another object's Shrinkwrap)
+follows the push, as it follows any edit. Once the meshes and the report are written, Push Out checks
+every frame again, and gives everything back if the skin, the rig or a mesh doesn't show as it should,
+because something on it depends on what was pushed or on the report.
 
 ## If something doesn't work
 
@@ -249,22 +242,28 @@ Push Out. The character's own meshes (any LOD) are left alone even when selected
   other objects (make it single user: **Object → Relations → Make Single User**).
 - **"… may change or reorder its vertices from frame to frame".** Over a range, turn off in the
   viewport the modifiers that aren't deformers, or check one frame at a time.
-- **Push Out: "… on in the viewport: Push Out supports one Armature modifier on the rig and no
-  other".** Turn the other modifiers off in the viewport (their screen icon), or apply them. A
-  modifier that animation turns on within the range counts.
-- **Push Out: "… uses Preserve Volume", "… bones with B-Bone segments…", "… has shape keys".** Push
-  Out supports plain linear skinning for now: turn Preserve Volume off, set the bones' B-Bone
-  segments to 1, or apply the shape keys.
-- **Push Out: "… is bound to the head rig".** A character assembled with separate skeletons: bind
-  the mesh to the body rig, or assemble with **Combine Skeletons**.
-- **Push Out: "… has no Armature modifier on: over a frame range…".** Bind the mesh with Bind to
-  Body, or turn **Frame Range** off to push it out as it shows.
-- **Push Out: "… doesn't show where its skinning puts it".** Something other than its Armature
-  modifier and its object's transform moves the mesh's vertices: Push Out can't carry the move back
-  to the mesh.
-- **Push Out: "… short of the gap" or "… skipped".** The skin faces itself there (between the arm
-  and the body at a bent elbow, between two fingers), or the pose folds the mesh so much that a move
-  can't be carried back. Lower the gap, or fix those vertices by hand in Sculpt Mode.
+- **Push Out: "Left out: …".** That mesh can't be pushed; the others were. The Info log (the **Info**
+  editor, or **Window → Toggle System Console**) says why:
+  - *"… on in the viewport: Push Out supports one Armature modifier on the rig and no other"*: turn
+    the other modifiers off in the viewport (their screen icon), or apply them. A modifier that
+    animation turns on within the range counts.
+  - *"… uses Preserve Volume"*, *"… bones with B-Bone segments…"*, *"… has shape keys"*: Push Out
+    supports plain linear skinning for now. Turn Preserve Volume off, set the bones' B-Bone segments
+    to 1, or apply the shape keys.
+  - *"… is bound to the head rig"*: the character was assembled with separate skeletons. Bind the
+    mesh to the body rig, or assemble with **Combine Skeletons**.
+  - *"… has no Armature modifier on: over a frame range…"*: bind the mesh with Bind to Body, or turn
+    **Frame Range** off to push it out as it shows.
+  - *"… doesn't show where its skinning puts it"*: something other than its Armature modifier and its
+    object's transform moves its vertices. Push Out can't carry the move back to the mesh.
+  - *"… mesh is read by a driver…"*: mute that driver, push, then turn it on again.
+- **Push Out: "the skin or the rig changes…" or "… doesn't show where Push Out put it".** The skin,
+  the rig or a mesh follows the vertices that were pushed, or the report (a driver, a constraint, a
+  parent). Everything was given back: turn that link off, push, then turn it on again.
+- **Push Out: some vertices stay under the skin, or are "short of the … mm gap".** The skin faces
+  itself there (between the arm and the body at a bent elbow, between two fingers), or the pose folds
+  the mesh so much that a move can't be carried back. Lower the gap, or fix those vertices by hand in
+  Sculpt Mode.
 - **"The character has no LOD 0 … mesh".** Assemble the character with LOD 0.
 - **"The character's skin can't be found".** The LOD 0 body or head that the Character Assembler
   built was taken off the rig, moved out of its LOD 0 collection, or deleted. The report never takes

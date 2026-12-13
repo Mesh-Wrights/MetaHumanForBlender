@@ -3,51 +3,41 @@
 blender -b --factory-startup --python-exit-code 1 --python tests/blender_pushout_test.py -- <ArchetypeDNA folder> <out>
 
 Garments are made from the body's mesh (single-user, key-free copies with no character tags), 0.5 mm out along its
-normals, a named group of vertices 2 mm in, and bound with Bind to Body. At the displayed rest pose the dent's
-vertices end the gap above the skin, those beyond the falloff don't move, and the report finds nothing under the
-skin; a protected vertex stays put (all of them protected: nothing moves, and the message says so); one undo gives
-back two garments pushed together and the previous report; a character mesh selected with them is left alone; 1 km
-from the origin, rounding refuses nothing and each seed's status is its new measurement. In centimetres, the rig
-scaled unevenly and the garment's object turned, at an unkeyed bent pose: the seeds clear the skin by the gap; a
-mirrored unbound garment too. Over a frame range, a sleeve over a bending elbow: a seed at its bent frame ends the
-gap above the skin there, and a Penetration Report over the range agrees with what Push Out stored. At an unkeyed
-pose on a subframe, the frame and the pose are given back, on success and on refusal. A collar inside the neck seam
-is pushed out while the seam is closed, and left alone over a range where the seam opens. The refusals (another
-modifier, one switched on by animation, Preserve Volume, two Armatures, B-Bone segments (also keyed on at the
-displayed frame only), envelope multiply, shape keys, animated or driven positions or position attribute (by name or
-as the active attribute), a shared mesh, a missing Protect group, a valid garment with a refused one, the head rig
-of split skeletons, a driver reading the garment's geometry (also through the scene, by index, or an Active Scene
-variable; its position attribute, the report's colours, an undeformed position, its texture space where it is
-automatic at a sampled frame: keyed, or a sampled curve); a copy that shows elsewhere or whose Armature is off)
-change nothing; a driver reading the garment's transform, a mesh custom property, a layer Push Out doesn't write, a
-weight or a removed object, or a muted one, is fine; keyed Protect weights are read at each sampled frame, and other
-keyed attributes are accepted; the candidates and the falloff are tried on copies, never on the garment (neighbours
-put back there never move it); a setting of a modifier off on both is fine. What Blender makes follow the garment
-(another object's Shrinkwrap, an object parented to a vertex, Geometry Nodes taking its geometry) follows the push,
-the report stored being what a fresh one measures; the skin (its location, its visibility) or a bone of the rig
-following such a follower is refused before anything changes, as Blender says it follows (a bone constrained at
-another frame only, too), and were that not asked, once the garment is written, everything as it was on return; a
-driver reading the bound box of an object that follows is refused, muted or reading that object's own mesh datablock
-it is fine. A skin that follows the report's colours is caught once they're written; a skin that follows the report
-(a driver, a speaker's, an Active Scene variable) is refused before anything changes, as Blender says it follows (a
-bone constrained at another frame only to an object the report drives, too); were that not asked, once the report is
-written, a skin that moves with it, a garment it moves at the frame shown or a modifier of the garment it switches
-on, a Protect weight or B-Bone segments it changes, a flat garment it scales at the frame shown, are refused, a
-material reading it is fine; a failure after the meshes are written (refreshing the colours, making or showing the
-message) gives everything back; a crossing-only garment moves nothing; the report's colour layer is refreshed, a
-user's isn't.
+normals, a named group of vertices 2 mm in, and bound with Bind to Body.
+- At the displayed rest pose the dent's vertices end at least the gap above the skin, those beyond the falloff don't
+  move, and the report finds nothing under the skin. A protected vertex stays put. One undo gives back two garments
+  pushed together and the previous report; Adjust Last Operation with another gap pushes again. Two sides of a split
+  seam stay together, and a separate piece follows the cloth under it.
+- A mesh that can't be pushed is left out, by name, and the others are pushed: a mesh of the character, another
+  modifier (one switched on by animation too), Preserve Volume, two Armatures, B-Bone segments, envelope multiply,
+  shape keys, animated or driven positions or weights, a shared mesh, a driver that reads the mesh, the head rig of
+  split skeletons. A Protect group that only some of the garments have protects those; one that none has is refused.
+- What Blender makes follow the garment (another object's Shrinkwrap, an object parented to a vertex, Geometry Nodes
+  taking its geometry) follows the push. The skin, the rig or a garment that follows it is found by the check after
+  the write, at the frame shown or at a sampled one, and everything is given back; so is a skin or a garment that
+  follows the report, and after any failure. A vertex measured under the skin, or no better, after the push gets its
+  place back.
+- 1 km from the origin, rounding refuses nothing. In centimetres, the rig scaled unevenly and the garment's object
+  turned, at an unkeyed bent pose, the seeds clear the skin by the gap; a mirrored unbound garment too.
+- Over a frame range, a sleeve over a bending elbow: a seed ends the gap above the skin at its bent frame, a
+  Penetration Report over the range agrees with what Push Out stored, and a vertex that gets deeper at another frame
+  is counted apart. The frame and an unkeyed pose on a subframe are given back, on success and on refusal. A collar
+  inside the neck seam is pushed out while the seam is closed, and left alone over a range where the seam opens.
+- A full-body garment (30k vertices) over ten frames: the skin is built once per frame.
+- The report's colour layer is refreshed with its own Red At, a user's isn't; a crossing-only garment moves nothing.
 """
 import contextlib
 import io
 import math
 import os
 import sys
+import time
 from pathlib import Path
 
 import bpy
 import bmesh
 import numpy as np
-from mathutils import Euler, Matrix
+from mathutils import Euler, Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "addon"))
@@ -93,13 +83,13 @@ mfb.register()
 scan = scan_folder(folder)
 arm = body = head = scene = None
 build("P")
-last = {"error": "", "message": None, "garments": None}
+last = {"error": "", "message": None, "garments": None, "details": []}
 _message = PO.MFB_OT_push_out._message
 
 
 def spy(self, arm_, garments, *a):
     out_ = _message(self, arm_, garments, *a)
-    last["message"], last["garments"] = out_, {g.name: g for g in garments}
+    last.update(message=out_[:2], details=out_[2], garments={g.name: g for g in garments})
     return out_
 
 
@@ -108,7 +98,7 @@ PO.MFB_OT_push_out._message = spy
 
 def push(objs, armature=None, undo=False, **kw):
     """Run Push Out; undo: push an undo step, as a click in the interface does."""
-    last.update(error="", message=None, garments=None)
+    last.update(error="", message=None, garments=None, details=[])
     with bpy.context.temp_override(selected_objects=list(objs), active_object=objs[0] if objs else None):
         try:
             return bpy.ops.mfb.push_out("EXEC_DEFAULT", undo, armature=arm.name if armature is None else armature,
@@ -204,21 +194,24 @@ def clearance(obj, skins=None):
     return surface.signed(co)
 
 
-def rings_from(obj, seeds, n):
-    """(V,) graph distance along the edges from the vertices `seeds`, capped at n + 1."""
-    adj = U.adjacency(np.array([e.vertices[:] for e in obj.data.edges]), len(obj.data.vertices))
-    dist = np.full(len(adj), n + 1)
-    frontier = list(seeds)
-    dist[frontier] = 0
-    for k in range(1, n + 1):
-        nxt = []
-        for v in frontier:
-            for u in adj[v]:
-                if dist[u] > k:
-                    dist[u] = k
-                    nxt.append(u)
-        frontier = nxt
-    return dist
+def away(obj, seeds):
+    """(V,) how far each vertex is from the nearest of the vertices `seeds`, in the mesh's units."""
+    co = mesh_points(obj)
+    return np.min([np.linalg.norm(co - co[s], axis=1) for s in seeds], axis=0)
+
+
+def ids_of(g):
+    """The vertices that were under the skin and free to move, in the order of their statuses."""
+    return np.flatnonzero(g.seed)
+
+
+def put(obj, co) -> None:
+    obj.data.vertices.foreach_set("co", np.asarray(co, np.float32).ravel())
+    obj.data.update()
+
+
+def said(text) -> bool:
+    return any(text in d for d in last["details"])
 
 
 def bone_world(name: str) -> np.ndarray:
@@ -265,26 +258,29 @@ belt_co = mesh_points(belt).copy()
 report_run([vest], colours=False)
 before_report = stored()
 bpy.ops.ed.undo_push(message="before Push Out")
-ran = push([vest, belt], gap_mm=GAP, falloff=3, undo=True)
+ran = push([vest, belt], gap_mm=GAP, falloff_mm=20.0, undo=True)
 level, msg = last["message"] or ({""}, last["error"])
 print("  ", msg)
 s1, a1 = clearance(vest)
-far = rings_from(vest, dent, 3) > 3
+far = away(vest, dent) > 0.0201
 check("Push Out at the rest pose runs", ran == {"FINISHED"}, last["error"])
 check("every seed is at least the gap above the skin, within 0.05 mm", (s1[dent] >= GAP - 0.05).all(),
       f"lowest {s1[dent].min():.3f} mm")
-check("vertices more than 3 rings from every seed keep their coordinates", np.array_equal(mesh_points(vest)[far],
+check("vertices beyond the falloff (20 mm) keep their coordinates", np.array_equal(mesh_points(vest)[far],
       co0[far]) and far.sum() > 100, f"{far.sum()} far")
-check("the neighbours within 3 rings moved", (np.linalg.norm(mesh_points(vest)[~far] - co0[~far], axis=1) > 1e-6)
-      .sum() > len(dent), f"{(~far).sum()} near")
+moves = np.linalg.norm(mesh_points(vest) - co0, axis=1) * 1000
+ring = (away(vest, dent) > 0) & (away(vest, dent) < 0.012)
+check("the cloth around moved too, less than the seeds", (moves[ring] > 0.5).all() and ring.sum() > 5
+      and moves[ring].max() < moves[dent].max(), f"{moves[ring].min():.2f} to {moves[ring].max():.2f} mm")
 r = stored()
 check("the report on the armature is rebuilt: nothing under the skin", r is not None and r["under"] == 0
       and "worst_vertex" not in r and r["garments"] == "Vest, Belt", str(r))
-check("the status bar says how many moved and the largest move", "Pushed out" in msg and "largest move" in msg
-      and "None is under the skin now" in msg, msg)
+check("the status bar says how many were pushed out and that none is left, in one short line",
+      msg == f"Pushed out {sum(len(ids_of(x)) for x in last['garments'].values())} vertices under the skin, none is "
+      "under it now" and level == {"INFO"}, msg)
 g = last["garments"]["Vest"]
-check("the largest move is the dent's: about 3 mm", 2.8 < float(msg.split("largest move ")[1].split(" mm")[0]) < 3.3,
-      msg)
+check("the Info log gives the largest move, the dent's: 3 mm or a little more", len(last["details"]) == 1
+      and 2.9 < float(last["details"][0].split("by up to ")[1].split(" mm")[0]) < 4.0, str(last["details"]))
 check("each seed cleared the gap", (g.status == U.CLEARED).all(), str(np.bincount(g.status, minlength=4)))
 check("the belt moved too", not np.array_equal(mesh_points(belt), belt_co))
 
@@ -301,23 +297,22 @@ check("... and the previous report", stored() == before_report, f"{stored()} vs 
 
 # --- a protected vertex never moves, neither as a seed nor as a neighbour
 prot = vest.vertex_groups.new(name="Keep")
-held = [int(dent[0]), int(np.flatnonzero(rings_from(vest, dent, 1) == 1)[0])]
+held = [int(dent[0]), int(np.argmin(np.where(np.isin(np.arange(len(co0)), dent), np.inf, away(vest, dent))))]
 prot.add(held, 0.5, "REPLACE")
-push([vest], gap_mm=GAP, falloff=3, protect="Keep")
+push([vest], gap_mm=GAP, protect="Keep")
 moved = np.linalg.norm(mesh_points(vest) - co0, axis=1) > 0
 check("protected: a seed and a neighbour in the Keep group stay put, the others move", not moved[held].any()
       and moved[dent[1:]].all(), last["error"] or str(moved[held]))
 level, msg = last["message"]
-check("... the protected seed is reported still under", "1 still under the skin" in msg and "1 protected" in msg,
-      msg)
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
+check("... the protected seed is reported still under", "1 still under it" in msg and said("1 protected"),
+      f"{msg} {last['details']}")
+put(vest, co0)
 prot.add(dent.tolist(), 1.0, "REPLACE")
-push([vest], gap_mm=GAP, falloff=3, protect="Keep")
+push([vest], gap_mm=GAP, protect="Keep")
 level, msg = last["message"]
 check("every vertex under the skin protected: nothing moves, and the message says why",
-      np.array_equal(mesh_points(vest), co0) and msg.startswith(f"{len(dent)} garment vertices go under the skin")
-      and "nothing pushed" in msg and "No garment vertex" not in msg, msg)
+      np.array_equal(mesh_points(vest), co0) and msg.startswith(
+      f"Nothing pushed: {len(dent)} vertices under the skin, protected"), msg)
 vest.vertex_groups.remove(prot)
 
 # --- a mesh of the character selected with a garment is left alone, the garment pushed
@@ -328,9 +323,8 @@ push([vest, lod1], gap_mm=GAP)
 level, msg = last["message"] or ("", last["error"])
 check(f"a character mesh ({lod1.name}) selected with a garment: left alone, the garment pushed",
       np.array_equal(mesh_points(lod1), lod1_co) and not np.array_equal(mesh_points(vest), co0)
-      and "is a mesh of a character, left alone" in msg, msg)
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
+      and f"Left out: {lod1.name}" in msg and said("is a mesh of a character, left alone"), msg)
+put(vest, co0)
 
 # --- a failure while making the final message: everything given back
 report_run([vest], colours=True)
@@ -351,14 +345,6 @@ P.owned_colours(vest.data).data.foreach_get("color", now_cols)
 check("a failure making the status message: the garment, the report and its colours are given back",
       ran == {"CANCELLED"} and np.array_equal(mesh_points(vest), co0) and stored() == rep
       and np.array_equal(now_cols, cols), last["error"])
-PO.MFB_OT_push_out._message = lambda *a: ({"NOT_A_LEVEL"}, "bad level")
-with contextlib.redirect_stderr(io.StringIO()):
-    ran = push([vest], gap_mm=GAP)
-PO.MFB_OT_push_out._message = spy
-P.owned_colours(vest.data).data.foreach_get("color", now_cols)
-check("a failure showing the status message: everything given back too", ran == {"CANCELLED"}
-      and np.array_equal(mesh_points(vest), co0) and stored() == rep and np.array_equal(now_cols, cols),
-      last["error"])
 report_run([vest], colours=False)
 
 # --- far from the origin (the character 1 km off): rounding doesn't refuse it, and what is said is what is measured
@@ -368,24 +354,85 @@ ran = push([vest], gap_mm=GAP)
 g = last["garments"]["Vest"] if last["garments"] else None
 s, a = clearance(vest)
 if g is not None:
-    measured = np.where(s[g.seed_ids] >= GAP - U.TOL_MM, U.CLEARED, np.where(s[g.seed_ids] >= -P.UNDER_MM, U.SHORT,
-                                                                             U.UNDER))
-    measured[~g.moved[g.seed_ids]] = U.SKIPPED
+    ids = ids_of(g)
+    measured = np.where(s[ids] >= GAP - U.TOL_MM, U.CLEARED, np.where(s[ids] >= -P.UNDER_MM, U.SHORT, U.UNDER))
+    measured[~g.moved[ids]] = U.SKIPPED
 check("1 km from the origin: pushed out, not refused for float rounding", ran == {"FINISHED"}, last["error"])
 check("... no vertex newly under the skin, and each seed's status is its new measurement",
       g is not None and not (P.under(s, a) & ~g.under_before).any() and np.array_equal(measured, g.status),
       str(np.bincount(g.status, minlength=4)) if g is not None else "")
 check("... and every seed that moved is better than where it started", g is not None
-      and (s[g.seed_ids][g.moved[g.seed_ids]] > g.seed_start[g.moved[g.seed_ids]]).all())
+      and (s[ids][g.moved[ids]] > g.frames[0]["signed"][ids][g.moved[ids]]).all())
 arm.location.x -= 1000.0
 bpy.context.view_layer.update()
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
+put(vest, co0)
 check("a rig scaled down uniformly is invertible; a flat one isn't", PO._invertible(np.diag([5e-5] * 3 + [1.0]))
       and not PO._invertible(np.diag([1.0, 1.0, 0.0, 1.0])))
 
 # --- refusals, nothing changed
-refusals = []
+
+# --- the Adjust Last Operation panel: `ed.undo_redo` is what it runs when an option changes there
+for o in bpy.context.selected_objects:
+    o.select_set(False)
+vest.select_set(True)
+bpy.context.view_layer.objects.active = vest
+bpy.ops.ed.undo_push(message="Select")                    # as a click does: the redo starts from there
+ran = push([vest], gap_mm=GAP, falloff_mm=15.0, undo=True)
+once = mesh_points(vest).copy()
+op = bpy.context.window_manager.operators[-1]
+check("the operator is kept for Adjust Last Operation, with its options", op.bl_idname == "MFB_OT_push_out"
+      and op.properties.falloff_mm == 15.0 and op.properties.armature == arm.name)
+op.properties.gap_mm = 2.0
+with bpy.context.temp_override(**window_override()):
+    ran = bpy.ops.ed.undo_redo()
+vest, belt = bpy.data.objects["Vest"], bpy.data.objects["Belt"]
+arm, body, head = (bpy.data.objects[n] for n in names)
+scene = bpy.context.scene
+s, a = clearance(vest)
+moves = np.linalg.norm(mesh_points(vest) - co0, axis=1) * 1000
+check("Gap changed to 2 mm there: undone, and run again from the garment as it was, with the same falloff",
+      ran == {"FINISHED"} and (s[dent] >= 1.95).all() and not np.array_equal(mesh_points(vest), once)
+      and (moves[dent] > 3.9).all() and not moves[away(vest, dent) > 0.0155].any(), f"lowest {s[dent].min():.3f} mm")
+put(vest, co0)
+
+# --- a garment with split seams and a separate piece: no crack, and the piece follows the cloth under it
+shirt = garment("Shirt", near(chest, 0.12), dent=near(chest, 0.03))
+bm = bmesh.new()
+bm.from_mesh(shirt.data)
+bmesh.ops.split_edges(bm, edges=[e for e in bm.edges if not e.is_boundary and (e.verts[0].co.x > chest[0]) !=
+                                 (e.verts[1].co.x > chest[0]) or not e.is_boundary and e.index % 7 == 0])
+patch = [f for f in bm.faces if (f.calc_center_median() - Vector(chest)).length < 0.02]
+made = bmesh.ops.duplicate(bm, geom=patch + list({v for f in patch for v in f.verts})
+                           + list({e for f in patch for e in f.edges}))["geom"]
+pocket = {v for v in made if isinstance(v, bmesh.types.BMVert)}
+for v in pocket:
+    v.co += v.normal * 0.0003                             # 0.3 mm over the cloth
+bm.verts.index_update()
+pocket = np.array(sorted(v.index for v in pocket))
+bm.to_mesh(shirt.data)
+bm.free()
+shirt.data.update()
+bind_to([shirt])
+shirt_co = mesh_points(shirt).copy()
+_, same, n_same = np.unique(shirt_co, axis=0, return_inverse=True, return_counts=True)
+same = same.ravel()
+check("the shirt has split seams and a separate piece over it", (n_same > 1).sum() > 20 and len(pocket) > 10,
+      f"{(n_same > 1).sum()} split places, {len(pocket)} vertices in the piece")
+push([shirt], gap_mm=GAP)
+now = mesh_points(shirt)
+width = max(float(np.ptp(now[same == k], axis=0).max()) for k in np.flatnonzero(n_same > 1))
+check("split seams: vertices at one place stay at one place", width == 0.0 and (now != shirt_co).any(),
+      f"{width * 1000:.4f} mm")
+cloth_ids = np.setdiff1d(np.arange(len(now)), pocket)
+under_it = np.array([cloth_ids[np.argmin(np.linalg.norm(shirt_co[cloth_ids] - shirt_co[v], axis=1))] for v in pocket])
+diff = np.linalg.norm((now - shirt_co)[pocket] - (now - shirt_co)[under_it], axis=1) * 1000
+s, a = clearance(shirt)
+check("a separate piece moves as the cloth under it does, and stays over it", diff.max() < 0.15
+      and (s[pocket] > s[under_it]).all() and not P.under(s, a).any()
+      and np.linalg.norm((now - shirt_co)[pocket], axis=1).min() > 0.001, f"at most {diff.max():.3f} mm apart")
+bpy.data.objects.remove(shirt)
+
+# --- refusals, nothing changed
 
 
 def refused(label, objs, want, **kw):
@@ -399,10 +446,13 @@ def refused(label, objs, want, **kw):
 
 sub = vest.modifiers.new("Sub", "SUBSURF")
 refused("Subdivision after the Armature", [vest], "Sub (Subsurf)")
+check("... saying that, with it off, what is rendered can still go under the skin",
+      "With Subdivision off" in last["error"] and "can still go under" in last["error"], last["error"])
 sub.show_viewport = False
-check("a modifier off in the viewport is ignored", push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
+check("a modifier off in the viewport is ignored, and the Info log says what is rendered isn't what was pushed",
+      push([vest], gap_mm=GAP) == {"FINISHED"} and said("Vest's Subdivision, off in the viewport, shows in renders"),
+      last["error"] or str(last["details"]))
+put(vest, co0)
 sub.keyframe_insert("show_viewport", frame=1)
 sub.show_viewport = True
 sub.keyframe_insert("show_viewport", frame=3)
@@ -455,44 +505,22 @@ check("refused, nothing changed: a driven position attribute", push([vest], gap_
       and "animated or driven" in last["error"] and np.array_equal(mesh_points(vest), driven) and stored() == rep,
       last["error"])
 vest.data.animation_data_clear()
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
+put(vest, co0)
 vest.data.attributes.active = vest.data.attributes["position"]
 vest.data.keyframe_insert("attributes.active.data[0].vector", frame=1)
 refused("an animated position attribute, as the active attribute", [vest], "animated or driven")
 vest.data.animation_data_clear()
-
-# --- animated weights are read at each frame: a vertex protected at one sampled frame never moves
-keep = vest.vertex_groups.new(name="Keep")
-held = int(dent[0])
-keep.add([held], 0.0, "REPLACE")
-slot = next(i for i, ge in enumerate(vest.data.vertices[held].groups) if ge.group == keep.index)
-w = vest.data.vertices[held].groups[slot]
-w.weight = 0.0
-w.keyframe_insert("weight", frame=1)
-w.weight = 1.0
-w.keyframe_insert("weight", frame=2)
+keep = vest.vertex_groups.new(name="Keep")               # protected at frame 2 only
+keep.add([int(dent[0])], 0.0, "REPLACE")
+w = next(g_ for g_ in vest.data.vertices[int(dent[0])].groups if g_.group == keep.index)
+for f, weight in ((1, 0.0), (2, 1.0)):
+    w.weight = weight
+    w.keyframe_insert("weight", frame=f)
 scene.frame_set(1)
-ran = push([vest], gap_mm=GAP, protect="Keep", use_range=True, frame_start=1, frame_end=2)
-moved = np.linalg.norm(mesh_points(vest) - co0, axis=1) > 0
-check("a Protect weight keyed from 0 (frame 1) to 1 (frame 2): over frames 1-2 that vertex never moves",
-      ran == {"FINISHED"} and not moved[held] and moved[dent[1:]].all(), last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-ran = push([vest], gap_mm=GAP, protect="Keep")
-check("... and with Frame Range off (weight 0 at frame 1): keyed weights aren't refused, the vertex moves",
-      ran == {"FINISHED"} and np.linalg.norm(mesh_points(vest)[held] - co0[held]) > 0.002, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-scene.frame_set(2)
-ran = push([vest], gap_mm=GAP, protect="Keep", use_range=True, frame_start=1, frame_end=1)
-check("... and over frames 1-1 shown at frame 2 (weight 1 there): the weight at frame 1 counts, the vertex moves",
-      ran == {"FINISHED"} and np.linalg.norm(mesh_points(vest)[held] - co0[held]) > 0.002, last["error"])
-scene.frame_set(1)
+refused("an animated weight (here of the Protect group)", [vest], "weights are animated or driven", protect="Keep",
+        use_range=True, frame_start=1, frame_end=2)
 vest.data.animation_data_clear()
 vest.vertex_groups.remove(keep)
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
 
 # --- an animated attribute that isn't the positions is left alone: pushed, its animation kept
 heat = vest.data.attributes.new("heat", "FLOAT", "POINT")
@@ -504,60 +532,42 @@ check("a keyed attribute other than the positions: pushed out, its animation kep
       and paths == ['attributes["heat"].data[0].value'], last["error"] or str(paths))
 vest.data.animation_data_clear()
 vest.data.attributes.remove(vest.data.attributes["heat"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-odd = vest.data.attributes.new("heat.data[0]", "FLOAT", "POINT")
-vest.data.keyframe_insert('attributes["heat.data[0]"].data[0].value', frame=1)
-vest.data.attributes.remove(odd)                                 # its F-curve stays, pointing at nothing
-check("a keyed attribute named heat.data[0], then removed (its F-curve left): not positions", push(
-      [vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.animation_data_clear()
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-tint = vest.data.color_attributes.new("Tint", "FLOAT_COLOR", "POINT")
-vest.data.attributes.active_color = tint
-vest.data.keyframe_insert("attributes.active_color.data[0].color", frame=1)
-check("a keyed colour through the active colour attribute: not positions, pushed out", push(
-      [vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.animation_data_clear()
-vest.data.color_attributes.remove(vest.data.color_attributes["Tint"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
+put(vest, co0)
 
-# --- a driver that reads the garment's geometry is refused up front: nothing changes
+# --- a driver with a variable on the garment's mesh is refused up front; one on its object's transform is fine
+report_run([vest], colours=False)
+rep = stored()
+other = bpy.data.objects.new("Reader", None)
+scene.collection.objects.link(other)
+fc = other.driver_add("location", 0)
+fc.driver.expression = "var"
+v = fc.driver.variables.new()
+for label, id_type, target, path, want in (
+        ("the mesh's vertices", "MESH", vest.data, f"vertices[{int(dent[0])}].co[2]", {"CANCELLED"}),
+        ("the object's mesh", "OBJECT", vest, f"data.vertices[{int(dent[0])}].co[2]", {"CANCELLED"}),
+        ("the object's dimensions", "OBJECT", vest, "dimensions[2]", {"CANCELLED"}),
+        ("its mesh through its original", "OBJECT", vest, "original.data.vertices[0].co[2]", {"CANCELLED"}),
+        ("the object's location", "OBJECT", vest, "location[2]", {"FINISHED"}),
+        ("the object's visibility", "OBJECT", vest, "hide_render", {"FINISHED"})):
+    v.targets[0].id_type = id_type
+    v.targets[0].id = target
+    v.targets[0].data_path = path
+    bpy.context.view_layer.update()
+    ran = push([vest], gap_mm=GAP)
+    ok = ran == want and (ran == {"FINISHED"} or "is read by a driver on Reader (location)" in last["error"]
+                          and np.array_equal(mesh_points(vest), co0) and stored() == rep)
+    check(f"a driver reading {label}: {'refused, naming it' if want == {'CANCELLED'} else 'pushed out'}", ok,
+          last["error"])
+    put(vest, co0)
+    report_run([vest], colours=False)
+v.targets[0].data_path = "dimensions[2]"
+fc.mute = True
+check("... a muted one: pushed out", push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
+put(vest, co0)
+bpy.data.objects.remove(other)
 report_run([vest], colours=False)
 rep = stored()
 
-
-def driven_by_dent(owner, path, expression, index=-1):
-    """A driver on owner's `path` (element `index`) that reads the first dent vertex's Z; `expression` in var, z0."""
-    fc = owner.driver_add(path, index)
-    v = fc.driver.variables.new()
-    v.targets[0].id_type = "MESH"
-    v.targets[0].id = vest.data
-    v.targets[0].data_path = f"vertices[{int(dent[0])}].co[2]"
-    fc.driver.expression = expression.replace("z0", repr(float(co0[int(dent[0]), 2])))
-    bpy.context.view_layer.update()
-
-
-def refused_reader(label, words):
-    ran = push([vest], gap_mm=GAP)
-    check(f"read by {label}: refused naming it, the garment and report as they were", ran == {"CANCELLED"}
-          and "are read by" in last["error"] and all(w in last["error"] for w in words)
-          and np.array_equal(mesh_points(vest), co0) and stored() == rep, last["error"])
-
-
-smooth = vest.modifiers.new("Smooth", "SMOOTH")
-smooth.show_viewport = False
-driven_by_dent(vest, 'modifiers["Smooth"].show_viewport', "abs(var - z0) > 0.0001")
-refused_reader("a driver on its own modifier (Smooth switched on as a vertex moves)", ["Smooth"])
-vest.driver_remove('modifiers["Smooth"].show_viewport')
-vest.modifiers.remove(smooth)
-x0 = body.location.x
-driven_by_dent(body, "location", f"{body.location.x!r} + var - z0", 0)
-refused_reader("a driver on the skin's location", [body.name, "location"])
-body.driver_remove("location", 0)
-body.location.x = x0
 # --- what Blender makes follow the garment's vertices follows the push, as it follows any edit of the mesh: nothing
 # is refused for it, and the report stored is what a fresh one measures
 
@@ -572,8 +582,7 @@ def followed(label, where):
     bpy.context.view_layer.update()
     after, pushed = where(), stored()
     fresh = report_run([vest], colours=False)
-    vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-    vest.data.update()
+    put(vest, co0)
     bpy.context.view_layer.update()
     moved = float(np.abs(after - before).max()) * 1000 if after.shape == before.shape else -1.0
     check(f"{label}: pushed out, it follows, the report is what a fresh one measures, and it comes back with the vest",
@@ -607,424 +616,168 @@ gn.node_group = tree
 rep = followed("another object's Geometry Nodes taking its geometry", lambda: PB.evaluated(bpy.context, other)[0])
 other.modifiers.remove(gn)
 bpy.data.node_groups.remove(tree)
-vest.data["stiffness"] = 1.0
-fc = other.driver_add("location", 1)
-v = fc.driver.variables.new()
-v.targets[0].id_type = "SCENE"
-v.targets[0].id = scene
-v.targets[0].data_path = f'objects["{vest.name}"].data["stiffness"]'
-fc.driver.expression = "var"
-check("a driver reading the garment's mesh custom property through the scene: pushed out",
-      push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-report_run([vest], colours=False)
-rep = stored()
-v.targets[0].data_path = f"objects[{list(scene.objects).index(vest)}].data.vertices[0].co[2]"
-refused_reader("a driver reading a vertex through the scene, by index", [other.name, "location"])
-report_run([vest], colours=True)                         # the report's colour layer, which Push Out refreshes
-rep = stored()
-v.targets[0].data_path = (f"objects[{list(scene.objects).index(vest)}].data.color_attributes"
-                          f'["{P.owned_colours(vest.data).name}"].data[0].color[0]')
-refused_reader("a driver reading the report's colours on the garment through the scene, by index",
-               [other.name, "location"])
-heat = vest.data.attributes.new("heat", "FLOAT", "POINT")
-v.targets[0].data_path = f'objects["{vest.name}"].data.attributes["heat"].data[0].value'
-check("a driver reading a layer of the garment Push Out doesn't write (a float attribute): pushed out",
-      push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-v.targets[0].data_path = f'objects["{vest.name}"].data.vertices[0].groups[0].weight'
-check("... or a vertex weight: pushed out", push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-heat.name = 'heat "C"'
-v.targets[0].data_path = f'objects["{vest.name}"].data.attributes["heat \\"C\\""].data[0].value'
-check("... named with quotes (escaped in the path): pushed out", push([vest], gap_mm=GAP) == {"FINISHED"},
-      last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-vest.data.attributes.remove(vest.data.attributes['heat "C"'])
-report_run([vest], colours=False)
-rep = stored()
-v.targets[0].data_path = f'objects["{vest.name}"].data.attributes["position"].data[0].vector[2]'
-refused_reader("a driver reading its position attribute", [other.name, "location"])
-v.targets[0].data_path = f'objects["{vest.name}"].data.texspace_location[2]'
-refused_reader("a driver reading its automatic texture space", [other.name, "location"])
-vest.data.use_auto_texspace = False
-check("... a texture space set by hand: pushed out", push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-for frame in (1, 20):
-    vest.data.keyframe_insert("use_auto_texspace", frame=frame)
-check("... keyed off at every key: pushed out", push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-report_run([vest], colours=False)
-rep = stored()
-vest.data.use_auto_texspace = True
-vest.data.keyframe_insert("use_auto_texspace", frame=40)
-scene.frame_set(1)
-check("... keyed on at frame 40: pushed out at frame 1", push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-report_run([vest], colours=False)
-rep = stored()
-ran = push([vest], gap_mm=GAP, use_range=True, frame_start=1, frame_end=40, frame_step=39)
-check("... and refused over frames 1 and 40, naming the driver at frame 40", ran == {"CANCELLED"}
-      and other.name in last["error"] and "frame 40" in last["error"] and np.array_equal(mesh_points(vest), co0)
-      and stored() == rep, last["error"])
-vest.data.animation_data_clear()
-vest.data.use_auto_texspace = False
-vest.data.keyframe_insert("use_auto_texspace", frame=1)
-vest.data.use_auto_texspace = True
-vest.data.keyframe_insert("use_auto_texspace", frame=2)
-curve = next(c for c in PB._fcurves(vest.data.animation_data.action,
-                                    getattr(vest.data.animation_data, "action_slot", None))
-             if c.data_path == "use_auto_texspace")
-curve.convert_to_samples(1, 3)                           # sampled points, no keys
-scene.frame_set(1)
-ran = push([vest], gap_mm=GAP, use_range=True, frame_start=1, frame_end=2)
-check("... turned on at frame 2 by a sampled curve (no keys): refused over frames 1-2, naming frame 2",
-      ran == {"CANCELLED"} and other.name in last["error"] and "frame 2" in last["error"]
-      and np.array_equal(mesh_points(vest), co0) and stored() == rep, last["error"])
-vest.data.animation_data_clear()
-scene.frame_set(1)
-vest.data.use_auto_texspace = True
-v.targets[0].data_path = f'objects["{vest.name}"].data.vertices[0].undeformed_co[2]'
-refused_reader("a driver reading a vertex's undeformed position", [other.name, "location"])
-v.targets[0].data_path = f'objects["{vest.name}"].data.vertices[0].co[2]'
-fc.mute = True
-check("a muted driver reading a vertex: pushed out", push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-report_run([vest], colours=False)
-rep = stored()
-fc.mute = False
-refused_reader("... once it isn't muted", [other.name, "location"])
-v.targets[0].data_path = 'objects["Removed"].data.vertices[0].co[2]'
-check("a driver reading a removed object's vertices (it names nothing now): pushed out",
-      push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-report_run([vest], colours=False)
-rep = stored()
-v.type = "CONTEXT_PROP"
-v.targets[0].context_property = "ACTIVE_SCENE"
-v.targets[0].data_path = f'objects["{vest.name}"].data.vertices[0].co[2]'
-refused_reader("an Active Scene driver variable reading a vertex", [other.name, "location"])
-other.driver_remove("location", 1)
-del vest.data["stiffness"]
-fc = other.driver_add("location", 0)
-v = fc.driver.variables.new()
-v.targets[0].id = vest
-v.targets[0].data_path = "location[2]"
-fc.driver.expression = "var"
-check("a driver reading only the garment's location (not its vertices): pushed out",
-      push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
 bpy.data.objects.remove(other)
 report_run([vest], colours=False)
 rep = stored()
 
-# --- what reads the report Push Out rewrites: the skin, a rig or a garment that follows a driver reading it (as
-# Blender says when asked what a write of the driver's holder reaches: `_check_report`) is refused before anything
-# changes, whatever route the reader takes (a driver, a speaker's, an Active Scene variable) and at whatever frame it
-# acts. Were that missed: once the report is written, every sampled frame is shown again, and a skin that moves is
-# refused, given back
-ask_report = PO._check_report
+# --- the check after the write: the skin, the rig or a garment that follows what is written doesn't show as it was
+# measured, at the frame shown or at a sampled one, and everything is given back
 
 
-def keyed_on_at_2(con, path):
-    """Key a bone constraint's influence (the rig's `path`) 0 at frame 1 and 1 at frame 2. Returns what undoes it."""
-    had = arm.animation_data.action if arm.animation_data else None
-    con.influence = 0.0
-    arm.keyframe_insert(path, frame=1)
-    con.influence = 1.0
-    arm.keyframe_insert(path, frame=2)
-
-    def undo():
-        arm.keyframe_delete(path, frame=1)
-        arm.keyframe_delete(path, frame=2)
-        made = arm.animation_data.action
-        if made is not None and made != had:
-            arm.animation_data.action = had
-            bpy.data.actions.remove(made)
-    return undo
-
-
-def refused_report_reader(label, **kw):
-    arm.update_tag()                                     # a driver just added reads the report from now on
+def follow(pin_, owner, path, index, scale=1.0):
+    """Drive owner's `path` (element `index`) by how far the object `pin_` is from where it is now."""
+    here = pin_.matrix_world.translation.copy()
+    base = owner.path_resolve(path)[index]
+    fc_ = owner.driver_add(path, index)
+    for axis in "xyz":
+        var = fc_.driver.variables.new()
+        var.name, var.type = f"p{axis}", "TRANSFORMS"
+        var.targets[0].id = pin_
+        var.targets[0].transform_type = f"LOC_{axis.upper()}"
+        var.targets[0].transform_space = "WORLD_SPACE"
+    fc_.driver.expression = (f"{base!r} + {scale} * (abs(px - {here.x!r}) + abs(py - {here.y!r}) "
+                             f"+ abs(pz - {here.z!r}))")
     bpy.context.view_layer.update()
-    loc = body.matrix_world.translation.copy()
-    PO._check_report = ask_report
-    ran = push([vest], gap_mm=GAP, **kw)
-    check(f"the report read by {label}: refused before anything changes, naming the skin and the report",
-          ran == {"CANCELLED"} and body.name in last["error"].split(" follow")[0]
-          and "the Penetration Report on" in last["error"] and np.array_equal(mesh_points(vest), co0)
-          and stored() == rep and (body.matrix_world.translation - loc).length < 1e-9, last["error"])
-    PO._check_report = lambda *a, **k: None               # from here on, the measuring alone
-    ran = push([vest], gap_mm=GAP, **kw)
-    bpy.context.view_layer.update()
-    check("... and were it not asked of Blender: refused once the report is written, the garment, the report and the "
-          "skin as they were", ran == {"CANCELLED"} and "Penetration Report is written" in last["error"]
-          and np.array_equal(mesh_points(vest), co0) and stored() == rep
-          and (body.matrix_world.translation - loc).length < 1e-9, last["error"])
 
 
+def given_back(label, objs, want, as_was, **kw):
+    pts, was = [mesh_points(o).copy() for o in objs], stored()
+    ran_ = push(objs, gap_mm=GAP, **kw)
+    check(f"{label}: refused, all as it was", ran_ == {"CANCELLED"} and want in last["error"]
+          and "Nothing was changed" in last["error"] and stored() == was and as_was()
+          and all(np.array_equal(mesh_points(o), p) for o, p in zip(objs, pts)), last["error"])
+
+
+pin = bpy.data.objects.new("Pin", None)                   # an empty parented to a vertex of the dent
+scene.collection.objects.link(pin)
+pin.parent, pin.parent_type = vest, "VERTEX"
+pin.parent_vertices[0] = int(dent[0])
+bpy.context.view_layer.update()
+loc = body.matrix_world.translation.copy()
+still = lambda: (body.matrix_world.translation - loc).length < 1e-9      # noqa: E731
 x0 = body.location.x
-fc = body.driver_add("location", 0)
+follow(pin, body, "location", 0)
+given_back("the skin following a vertex of the garment", [vest], "the skin or the rig changes", still)
+given_back("... over frames 2-3, shown at frame 1", [vest], "the skin or the rig changes at frame 2", still,
+           use_range=True, frame_start=2, frame_end=3)
+body.driver_remove("location", 0)
+body.location.x = x0
+loose = garment("Loose", near(chest, 0.08), dent=near(chest, 0.02))      # unbound: the rig can follow it
+ldent = np.flatnonzero([len(v.groups) > 0 for v in loose.data.vertices])
+pin.parent = loose
+pin.parent_vertices[0] = int(ldent[0])
+bpy.context.view_layer.update()
+pose = np.array(arm.pose.bones["spine_04"].matrix)
+follow(pin, arm, 'pose.bones["spine_04"].location', 0)
+given_back("a bone of the rig following it", [loose], "the skin or the rig changes",
+           lambda: np.allclose(np.array(arm.pose.bones["spine_04"].matrix), pose, atol=1e-9))
+arm.driver_remove('pose.bones["spine_04"].location', 0)
+arm.pose.bones["spine_04"].location = (0, 0, 0)
+bpy.context.view_layer.update()
+follow(pin, vest, "location", 0)                           # one garment moves as the other is pushed
+given_back("a garment following another one's vertex", [vest, loose], "Vest doesn't show where Push Out put it",
+           lambda: abs(vest.location.x) < 1e-9)
+vest.driver_remove("location", 0)
+vest.location.x = 0.0
+bpy.data.objects.remove(pin)
+bpy.data.objects.remove(loose)
+fc = body.driver_add("location", 0)                       # the skin following the report Push Out writes
 v = fc.driver.variables.new()
 v.targets[0].id = arm
 v.targets[0].data_path = f'["{PB.PROP_REPORT}"]["under"]'
 fc.driver.expression = f"{x0!r} + var * 0.0001"
+arm.update_tag()
 bpy.context.view_layer.update()
-refused_report_reader("a driver on the skin")
-v.type = "CONTEXT_PROP"
-v.targets[0].context_property = "ACTIVE_SCENE"
-v.targets[0].data_path = f'objects["{arm.name}"].original["{PB.PROP_REPORT}"]["under"]'
+loc = body.matrix_world.translation.copy()
+given_back("the skin following the Penetration Report", [vest], "the skin or the rig changes", still)
+fc.driver.expression = f"{x0!r} + (var * 0.0001 if frame == 3 else 0.0)"
 bpy.context.view_layer.update()
-scene.frame_set(2)
-refused_report_reader("an Active Scene variable, over frame 1 from frame 2", use_range=True, frame_start=1,
-                      frame_end=1)
-scene.frame_set(1)
+loc = body.matrix_world.translation.copy()
+given_back("... at frame 3 only, pushed over frames 2-3 from frame 1", [vest], "the skin or the rig changes at frame 3",
+           still, use_range=True, frame_start=2, frame_end=3)
 body.driver_remove("location", 0)
-spk = bpy.data.objects.new("Spk", bpy.data.speakers.new("Spk"))
-scene.collection.objects.link(spk)
-fc = spk.data.driver_add("volume")
-v = fc.driver.variables.new()
-v.targets[0].id = arm
-v.targets[0].data_path = f'["{PB.PROP_REPORT}"]["under"]'
-fc.driver.expression = "min(1.0, var * 0.01)"
-fc = body.driver_add("location", 0)
-v = fc.driver.variables.new()
-v.targets[0].id_type = "SPEAKER"
-v.targets[0].id = spk.data
-v.targets[0].data_path = "volume"
-fc.driver.expression = f"{x0!r} + var * 0.01"
-bpy.context.view_layer.update()
-refused_report_reader("a speaker's driver the skin reads")
-body.driver_remove("location", 0)
-bpy.data.objects.remove(spk)
-bpy.data.speakers.remove(bpy.data.speakers["Spk"])
 body.location.x = x0
-bpy.context.view_layer.update()
-mat = bpy.data.materials.new("Reads")
-mat.use_nodes = True
-value = mat.node_tree.nodes.new("ShaderNodeValue")
-fc = mat.node_tree.driver_add(f'nodes["{value.name}"].outputs[0].default_value')
-v = fc.driver.variables.new()
-v.targets[0].id = arm
-v.targets[0].data_path = f'original["{PB.PROP_REPORT}"]["under"]'
-fc.driver.expression = "var"
-auto = bpy.context.preferences.filepaths.use_scripts_auto_execute
-bpy.context.preferences.filepaths.use_scripts_auto_execute = True    # `frame` in the expression below
-z0 = vest.location.z
-fc = vest.driver_add("location", 2)
+fc = vest.driver_add("location", 0)                       # the garment following it
 v = fc.driver.variables.new()
 v.targets[0].id = arm
 v.targets[0].data_path = f'["{PB.PROP_REPORT}"]["under"]'
-fc.driver.expression = f"{z0!r} - 0.004 * (1 - min(var, 1)) * (frame > 1.5)"
+fc.driver.expression = "var * 0.0001"
 arm.update_tag()
 bpy.context.view_layer.update()
+at_first = float(vest.matrix_world.translation.x)
+stays = lambda: abs(vest.matrix_world.translation.x - at_first) < 1e-9      # noqa: E731
+given_back("the garment following it", [vest], "Vest moves as the Penetration Report is written", stays)
+fc.driver.expression = "var * 0.0001 if frame == 2 else 0.0"
 scene.frame_set(2)
-ran = push([vest], gap_mm=GAP, use_range=True, frame_start=1, frame_end=1)
-bpy.context.view_layer.update()
-check("the garment's location read from the report at the frame shown only (frame 2, frames 1-1): refused, "
-      "the garment, its location and the report as they were", ran == {"CANCELLED"}
-      and "at the frame shown once the Penetration Report is written" in last["error"]
-      and np.array_equal(mesh_points(vest), co0) and stored() == rep
-      and abs(vest.matrix_world.translation.z - z0) < 1e-9, last["error"])
-vest.driver_remove("location", 2)
-vest.location.z = z0
+at_first = float(vest.matrix_world.translation.x)
+given_back("... at the frame shown only (frame 2, pushed over frames 1-1)", [vest],
+           "Vest moves as the Penetration Report is written", stays, use_range=True, frame_start=1, frame_end=1)
+check("... the frame shown is given back", scene.frame_current == 2)
 scene.frame_set(1)
-off = vest.modifiers.new("Del", "NODES")
-fc = off.driver_add("show_viewport")
+vest.driver_remove("location", 0)
+vest.location.x = 0.0
+fc = body.driver_add("hide_render")                       # the skin hidden in renders by it
 v = fc.driver.variables.new()
 v.targets[0].id = arm
 v.targets[0].data_path = f'["{PB.PROP_REPORT}"]["under"]'
-fc.driver.expression = "1 - min(var, 1)"
+fc.driver.expression = "var == 0"
 arm.update_tag()
 bpy.context.view_layer.update()
+given_back("the skin hidden in renders by the report", [vest], "the skin or the rig changes",
+           lambda: not body.hide_render)
+body.driver_remove("hide_render")
+body.hide_render = False
+bpy.context.view_layer.update()
+
+# --- what `solve` promises is held to what is measured (far from the origin, rounding can tell them apart)
+real_solve, passes = U.solve, []
+near_dent = int(np.argmin(np.where(np.isin(np.arange(len(co0)), dent), np.inf, away(vest, dent))))
+
+
+def wrong_once(co, edges, shown_, seed_, frame_, fixed, *a_):
+    """The moves, the first time with a neighbour of the dent pushed 2 mm into the skin."""
+    m_ = real_solve(co, edges, shown_, seed_, frame_, fixed, *a_)
+    passes.append(bool(fixed[near_dent]))
+    if len(passes) == 1:
+        m_[near_dent] = -0.002 * shown_[0].normals[near_dent]
+        m_ = U.storable(co, m_)
+    return m_
+
+
+U.solve = wrong_once
 ran = push([vest], gap_mm=GAP)
-check("a modifier of the garment switched on by the report: refused naming it, garment and report as they were",
-      ran == {"CANCELLED"} and "Del" in last["error"] and np.array_equal(mesh_points(vest), co0) and stored() == rep,
-      last["error"])
-vest.modifiers.remove(off)
-shield = vest.vertex_groups.new(name="Shield")
-d = int(dent[0])
-shield.add([d], 0.0, "REPLACE")
-k = next(i for i, e in enumerate(vest.data.vertices[d].groups) if e.group == shield.index)
-fc = vest.data.driver_add(f"vertices[{d}].groups[{k}].weight")
-v = fc.driver.variables.new()
-v.targets[0].id = arm
-v.targets[0].data_path = f'["{PB.PROP_REPORT}"]["under"]'
-fc.driver.expression = "1 - min(var, 1)"
-arm.update_tag()
-bpy.context.view_layer.update()
-ran = push([vest], gap_mm=GAP, protect="Shield")
-check("a moved vertex's Protect weight raised by the report: refused, garment and report as they were",
-      ran == {"CANCELLED"} and np.array_equal(mesh_points(vest), co0) and stored() == rep, last["error"])
-vest.data.driver_remove(f"vertices[{d}].groups[{k}].weight")
-vest.vertex_groups.remove(shield)
-bone = next(vg.name for vg in vest.vertex_groups if vg.name in arm.data.bones)
-fc = arm.data.driver_add(f'bones["{bone}"].bbone_segments')
-v = fc.driver.variables.new()
-v.targets[0].id = arm
-v.targets[0].data_path = f'["{PB.PROP_REPORT}"]["under"]'
-fc.driver.expression = "1 + 3 * (1 - min(var, 1))"
-arm.update_tag()
-bpy.context.view_layer.update()
-ran = push([vest], gap_mm=GAP)
-check("a bone of the garment given B-Bone segments by the report: refused, garment and report as they were",
-      ran == {"CANCELLED"} and np.array_equal(mesh_points(vest), co0) and stored() == rep, last["error"])
-arm.data.driver_remove(f'bones["{bone}"].bbone_segments')
-arm.data.bones[bone].bbone_segments = 1
-panel = bpy.data.objects.new("Panel", bpy.data.meshes.new("Panel"))
-panel.data.from_pydata([(0, 0, 0), (0, 0.1, 0), (0, 0, 0.1)], [], [(0, 1, 2)])
-panel.location = (3.0, 0.0, 1.0)
-scene.collection.objects.link(panel)
-panel.modifiers.new("Armature", "ARMATURE").object = arm
-fc = panel.driver_add("scale", 0)
-v = fc.driver.variables.new()
-v.targets[0].id = arm
-v.targets[0].data_path = f'["{PB.PROP_REPORT}"]["under"]'
-fc.driver.expression = "1 + (1 - min(var, 1)) * (frame > 1.5)"
-arm.update_tag()
-bpy.context.view_layer.update()
-scene.frame_set(2)
-ran = push([panel], gap_mm=GAP, use_range=True, frame_start=1, frame_end=1)
-bpy.context.view_layer.update()
-check("a flat garment scaled by the report at the frame shown only (its points unchanged): refused, its scale and "
-      "the report as they were", ran == {"CANCELLED"} and "at the frame shown" in last["error"]
-      and stored() == rep and abs(panel.matrix_world[0][0] - 1.0) < 1e-9, last["error"])
-scene.frame_set(1)
-bpy.data.objects.remove(panel)
-bpy.context.preferences.filepaths.use_scripts_auto_execute = auto
-bpy.context.view_layer.update()
-PO._check_report = ask_report
-relay = bpy.data.objects.new("Relay", None)               # a bone follows it at frame 2 only, it follows the report
-scene.collection.objects.link(relay)
-to_relay = arm.pose.bones["spine_04"].constraints.new("COPY_LOCATION")
-to_relay.target = relay
-undo_keys = keyed_on_at_2(to_relay, f'pose.bones["spine_04"].constraints["{to_relay.name}"].influence')
-fc = relay.driver_add("color", 0)                         # its colour only: the bone doesn't follow that
-v = fc.driver.variables.new()
-v.targets[0].id = arm
-v.targets[0].data_path = f'["{PB.PROP_REPORT}"]["under"]'
-fc.driver.expression = "min(1.0, var * 0.1)"
-arm.update_tag()
-scene.frame_set(2)
-pose_2 = np.array(arm.pose.bones["spine_04"].matrix)
-scene.frame_set(1)
-ran = push([vest], gap_mm=GAP)
-scene.frame_set(2)
-same_2 = np.array_equal(np.array(arm.pose.bones["spine_04"].matrix), pose_2)
-scene.frame_set(1)
-check("a bone constrained at frame 2 only to an object whose colour a driver sets by the report (the bone follows "
-      "its location): pushed out, the pose at frame 2 as it was", ran == {"FINISHED"} and same_2
-      and stored()["under"] == 0, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-relay.driver_remove("color", 0)
+U.solve = real_solve
+check("a neighbour measured under the skin after the push gets its place back, and the rest is made again",
+      ran == {"FINISHED"} and passes == [False, True] and np.array_equal(mesh_points(vest)[near_dent], co0[near_dent])
+      and not P.under(*clearance(vest)).any() and (clearance(vest)[0][dent] >= GAP - 0.05).all(),
+      f"{passes} {last['error']}")
+put(vest, co0)
+
+
+class Built:
+    """A stand-in for a SkinSurface that counts how often it is made."""
+    made, ready = 0, False
+
+    def use(self):
+        self.made, self.ready = self.made + (not self.ready), True
+
+    def forget(self):
+        self.ready = False
+
+
+skin = PO._Skin(None, None, [], list(range(PO.KEEP_BUILT + 8)))
+skin.surfaces = [Built() for _ in skin.frames]
+most = 0
+for _ in range(3):
+    for fi in range(len(skin.frames)):
+        skin[fi].use()
+        most = max(most, sum(b.ready for b in skin.surfaces))
+check(f"over more than {PO.KEEP_BUILT} frames: the first {PO.KEEP_BUILT} skins are made once, the others at each "
+      "pass, and no more than one of those is held", [b.made for b in skin.surfaces] == [1] * PO.KEEP_BUILT + [3] * 8
+      and most == PO.KEEP_BUILT + 1, f"{most} at once")
 report_run([vest], colours=False)
 rep = stored()
-fc = relay.driver_add("location", 2)
-v = fc.driver.variables.new()
-v.targets[0].id = arm
-v.targets[0].data_path = f'["{PB.PROP_REPORT}"]["under"]'
-fc.driver.expression = "var * 0.005"
-arm.update_tag()
-scene.frame_set(2)
-pose_2 = np.array(arm.pose.bones["spine_04"].matrix)
-scene.frame_set(1)
-ran = push([vest], gap_mm=GAP)
-scene.frame_set(2)
-same_2 = np.array_equal(np.array(arm.pose.bones["spine_04"].matrix), pose_2)
-scene.frame_set(1)
-check("a bone constrained at frame 2 only to an object a driver moves by the report, pushed at frame 1: refused "
-      "naming the rig and the driver, the garment, the report and the pose at frame 2 as they were",
-      ran == {"CANCELLED"} and arm.name in last["error"].split(" follow")[0] and "Relay (location)" in last["error"]
-      and "Reads" not in last["error"] and np.array_equal(mesh_points(vest), co0) and stored() == rep and same_2,
-      last["error"])
-undo_keys()
-arm.pose.bones["spine_04"].constraints.remove(to_relay)
-named = bpy.data.objects.new(PB.PROP_REPORT, None)       # an object named as the report's key, on the way to the rig
-scene.collection.objects.link(named)
-named.parent = arm
-v.type = "CONTEXT_PROP"
-v.targets[0].context_property = "ACTIVE_SCENE"
-v.targets[0].data_path = f'objects["{named.name}"].parent["{PB.PROP_REPORT}"]["under"]'
-check("a driver reaching the report through an object named as its key is seen to read it",
-      relay in [idb for idb, _ in PO._report_readers(arm)])
-v.targets[0].data_path = f'objects["{named.name}"]["{PB.PROP_REPORT}"]'
-check("... not one reading that object's own property of that name", PO._report_readers(arm)
-      and relay not in [idb for idb, _ in PO._report_readers(arm)])
-fc.driver.variables.remove(v)
-fc.driver.use_self = True
-fc.driver.expression = f'self.parent["{PB.PROP_REPORT}"]["under"] * 0.005'
-check("... and one whose expression names the report's key (no variable) counts as reading it",
-      relay in [idb for idb, _ in PO._report_readers(arm)])
-fc.driver.type = "AVERAGE"                               # the expression is kept, and no longer evaluated
-check("... not once the driver isn't scripted", fc.driver.expression.startswith("self.parent")
-      and relay not in [idb for idb, _ in PO._report_readers(arm)])
-given = [f.as_pointer() for _, f in PO._drivers()]
-check("each driver of the file is looked at once", len(given) == len(set(given)) and len(given) >= 2,
-      f"{len(given)} for {len(set(given))}")
-bpy.data.objects.remove(named)
-relay.driver_remove("location", 2)
-relay.parent = arm
-relay.matrix_parent_inverse = Matrix.Translation((3.0, 4.0, 5.0))
-bpy.context.view_layer.update()
-inverse = [tuple(row) for row in relay.matrix_parent_inverse]
-fc = relay.driver_add("matrix_parent_inverse", 3)        # an element of a matrix: never written back
-fc.driver.expression = "3.0"
-bpy.context.view_layer.update()
-inverse = [tuple(row) for row in relay.matrix_parent_inverse]
-touched = PO._touch(fc)
-check("a driven element of an object's matrix isn't written back to ask what follows it, the matrix as it was",
-      not touched and [tuple(row) for row in relay.matrix_parent_inverse] == inverse, str(touched))
-relay.driver_remove("matrix_parent_inverse", 3)
-fc = relay.driver_add("location", 2)
-fc.driver.expression = "0.25"
-bpy.context.view_layer.update()
-place = tuple(relay.location)
-check("... an element of its location is, as it was", PO._touch(fc) and tuple(relay.location) == place
-      and abs(place[2] - 0.25) < 1e-6, str(place))
-bpy.data.objects.remove(relay)
-for flag in ("hide_viewport", "hide_render"):            # the skin's own visibility, by the report
-    fc = body.driver_add(flag)
-    v = fc.driver.variables.new()
-    v.targets[0].id = arm
-    v.targets[0].data_path = f'["{PB.PROP_REPORT}"]["under"]'
-    fc.driver.expression = "var < 0"
-    arm.update_tag()
-    bpy.context.view_layer.update()
-    ran = push([vest], gap_mm=GAP)
-    check(f"the skin's {flag} driven by the report: refused before anything changes, naming the skin, which shows "
-          "as it did", ran == {"CANCELLED"} and body.name in last["error"].split(" follow")[0]
-          and "the Penetration Report on" in last["error"] and np.array_equal(mesh_points(vest), co0)
-          and stored() == rep and not getattr(body, flag), last["error"])
-    body.driver_remove(flag)
-    setattr(body, flag, False)
-bpy.context.view_layer.update()
-fc = vest.driver_add("color", 0)                          # the garment showing the count by its viewport colour
-v = fc.driver.variables.new()
-v.targets[0].id = arm
-v.targets[0].data_path = f'["{PB.PROP_REPORT}"]["under"]'
-fc.driver.expression = "min(1.0, var * 0.1)"
-arm.update_tag()
-bpy.context.view_layer.update()
-ran = push([vest], gap_mm=GAP)
-pushed = stored()
-check("the garment's own viewport colour driven by the report: pushed out, the report what a fresh one measures",
-      ran == {"FINISHED"} and pushed["under"] == 0 and report_run([vest], colours=False) == pushed, last["error"])
-vest.driver_remove("color", 0)
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-report_run([vest], colours=False)
-rep = stored()
+
 keyed = bpy.data.objects.new("Keyed", None)               # a keyed matrix element, changed without a key since
 scene.collection.objects.link(keyed)
 keyed.parent = arm
@@ -1046,376 +799,53 @@ check("an unkeyed change of a keyed matrix element (a parent inverse's X) at the
       f"{held} {keyed.matrix_parent_inverse[0][3]:.4f} {last['error']}")
 scene.frame_set(1)
 bpy.data.objects.remove(keyed)
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-report_run([vest], colours=False)
-rep = stored()
-bpy.context.view_layer.update()
-check("a material node's driver reading the report (nothing measured moves): pushed out",
-      push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-bpy.data.materials.remove(mat)
+put(vest, co0)
 
-report_run([vest], colours=True)
-rep = stored()
-owned = P.owned_colours(vest.data)
-cols = np.empty(len(owned.data) * 4, np.float32)
-owned.data.foreach_get("color", cols)
-vest.data.keyframe_insert(f'color_attributes["{owned.name}"].data[{int(dent[0])}].color', frame=1)
-scene.frame_set(2)
-ran = push([vest], gap_mm=GAP, use_range=True, frame_start=1, frame_end=1)
-now_cols = np.empty_like(cols)
-P.owned_colours(vest.data).data.foreach_get("color", now_cols)
-check("the report's colours keyed (animation puts them back): refused naming the layer, all given back",
-      ran == {"CANCELLED"} and owned.name in last["error"] and np.array_equal(mesh_points(vest), co0)
-      and stored() == rep and np.array_equal(now_cols, cols), last["error"])
-vest.data.animation_data_clear()
-scene.frame_set(1)
-report_run([vest], colours=False)
-rep = stored()
-# --- the skin or the rig following something that follows the garment: Blender says so when asked what a write of
-# the garment's mesh reaches (`_check_followers`), at whatever frame the link acts: refused before anything changes.
-# Were that missed, the copies, tried first, aren't followed, so it shows once the garments are written: refused
-# then, and everything is as it was when the operator returns
-
-
-def follow(pin_, owner, path, index):
-    """Drive owner's `path` (element `index`) by how far the object `pin_` is from where it is now."""
-    here = pin_.matrix_world.translation.copy()
-    base = owner.path_resolve(path)[index]
-    fc_ = owner.driver_add(path, index)
-    for axis in "xyz":
-        var = fc_.driver.variables.new()
-        var.name, var.type = f"p{axis}", "TRANSFORMS"
-        var.targets[0].id = pin_
-        var.targets[0].transform_type = f"LOC_{axis.upper()}"
-        var.targets[0].transform_space = "WORLD_SPACE"
-    fc_.driver.expression = f"{base!r} + abs(px - {here.x!r}) + abs(py - {here.y!r}) + abs(pz - {here.z!r})"
-    bpy.context.view_layer.update()
-
-
-def pinned(obj, vertex):
-    """An empty parented to a vertex of `obj`."""
-    pin_ = bpy.data.objects.new("Pin", None)
-    scene.collection.objects.link(pin_)
-    pin_.parent, pin_.parent_type = obj, "VERTEX"
-    pin_.parent_vertices[0] = int(vertex)
-    bpy.context.view_layer.update()
-    return pin_
-
-
-def tied(label, obj, co, name, as_was):
-    """Push `obj`, which the skin or the rig follows: refused up front naming `name`; and with the question to Blender
-    left out, refused once the garment is written. Each time the garment, the report and `as_was()` hold on return."""
-    ran_ = push([obj], gap_mm=GAP)
-    check(f"{label}: refused before anything changes, naming it", ran_ == {"CANCELLED"}
-          and name in last["error"].split(" follow")[0] and f"the vertices of {obj.name}" in last["error"]
-          and np.array_equal(mesh_points(obj), co)
-          and stored() == rep and as_was(), last["error"])
-    ask = PO._check_followers
-    PO._check_followers = lambda *a, **kw: None
-    try:
-        ran_ = push([obj], gap_mm=GAP)
-    finally:
-        PO._check_followers = ask
-    check("... and were it not asked of Blender: refused once the garment is written, all as it was on return",
-          ran_ == {"CANCELLED"} and "Nothing was changed" in last["error"] and np.array_equal(mesh_points(obj), co)
-          and stored() == rep and as_was(), last["error"])
-
-
-pin = pinned(vest, dent[0])
-x0 = body.location.x
-follow(pin, body, "location", 0)
-loc = body.matrix_world.translation.copy()
-tied("the skin's location following an object parented to a vertex of the garment", vest, co0, body.name,
-     lambda: (body.matrix_world.translation - loc).length < 1e-9)
-check("... the measuring refusal said the skin or the rig changes", "the skin or the rig changes" in last["error"],
-      last["error"])
-body.driver_remove("location", 0)
-body.location.x = x0
-fc = body.driver_add("hide_viewport")                     # the skin hidden as the garment's vertex moves
-var = fc.driver.variables.new()
-var.name, var.type = "pz", "TRANSFORMS"
-var.targets[0].id = pin
-var.targets[0].transform_type, var.targets[0].transform_space = "LOC_Y", "WORLD_SPACE"
-fc.driver.expression = f"abs(pz - {pin.matrix_world.translation.y!r}) > 0.0001"
-bpy.context.view_layer.update()
-tied("the skin's visibility following it", vest, co0, body.name, lambda: not body.hide_viewport)
-body.driver_remove("hide_viewport")
-body.hide_viewport = False
-bpy.data.objects.remove(pin)
-to_vest = body.constraints.new("COPY_LOCATION")           # the garment's location, not its vertices
-to_vest.target = vest
-bpy.context.view_layer.update()
-check("the skin following the garment's location by a constraint (not its vertices): pushed out",
-      push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-body.constraints.remove(to_vest)
-bpy.context.view_layer.update()
-report_run([vest], colours=False)
-rep = stored()
-flat = bpy.data.meshes.new("Flat")
-flat.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
-flat = bpy.data.objects.new("Flat", flat)
-scene.collection.objects.link(flat)
-bpy.context.view_layer.update()
-print_1 = PO._skin_print(bpy.context, [flat])
-flat.scale.z = 2.0
-bpy.context.view_layer.update()
-check("a flat mesh scaled across its plane (its points where they were) doesn't show as it did",
-      PO._skin_print(bpy.context, [flat]) != print_1)
-seen_as = PO._visibility([flat])
-flat.hide_viewport = True
-check("... and hidden in viewports, it isn't as visible as it was", PO._visibility([flat]) != seen_as)
-bpy.data.meshes.remove(flat.data)
-loose = garment("Loose", near(chest, 0.08), dent=near(chest, 0.02))        # unbound: the rig can follow it
-ldent = np.flatnonzero([len(v.groups) > 0 for v in loose.data.vertices])
-loose_co = mesh_points(loose).copy()
-pin = pinned(loose, ldent[0])
-spine = arm.pose.bones["spine_04"]
-follow(pin, arm, 'pose.bones["spine_04"].location', 0)
-report_run([loose], colours=False)
-rep = stored()
-pose = np.array(spine.matrix)
-tied("a bone of the rig following an object parented to a vertex of an unbound garment", loose, loose_co, arm.name,
-     lambda: np.array_equal(np.array(spine.matrix), pose))
-check("... the measuring refusal said the skin or the rig changes", "the skin or the rig changes" in last["error"],
-      last["error"])
-arm.driver_remove('pose.bones["spine_04"].location', 0)
-spine.location = (0.0, 0.0, 0.0)
-copy_loc = spine.constraints.new("COPY_LOCATION")          # on at frame 2 only: the pose shown doesn't follow
-copy_loc.target = pin
-undo_keys = keyed_on_at_2(copy_loc, f'pose.bones["spine_04"].constraints["{copy_loc.name}"].influence')
-scene.frame_set(2)
-pose_2 = np.array(spine.matrix)
-scene.frame_set(1)
-ran = push([loose], gap_mm=GAP)
-scene.frame_set(2)
-same_2 = np.array_equal(np.array(spine.matrix), pose_2)
-scene.frame_set(1)
-check("a bone constrained to that object at frame 2 only, pushed at frame 1: refused naming the rig, its pose at "
-      "frame 2 as it was", ran == {"CANCELLED"} and f"{arm.name} follow the vertices of Loose" in last["error"]
-      and np.array_equal(mesh_points(loose), loose_co) and stored() == rep and same_2
-      and not np.array_equal(pose_2, pose), last["error"])
-undo_keys()
-spine.constraints.remove(copy_loc)
-bpy.data.objects.remove(pin)
-bpy.data.meshes.remove(loose.data)
-bpy.context.view_layer.update()
-report_run([vest], colours=False)
-rep = stored()
-
-# --- a driver reading the shape of an object that follows the garment (its bound box: Blender doesn't evaluate the
-# driver again when the garment is written): refused naming it; muted, the follower just follows
-tree = bpy.data.node_groups.new("Takes", "GeometryNodeTree")
-tree.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
-info, group_out = tree.nodes.new("GeometryNodeObjectInfo"), tree.nodes.new("NodeGroupOutput")
-info.inputs["Object"].default_value = vest
-tree.links.new(info.outputs["Geometry"], group_out.inputs[0])
-taker = bpy.data.objects.new("Taker", bpy.data.meshes.new("Taker"))
-taker.data.from_pydata([(0.0, 0.0, 0.0)], [], [])
-taker.data.attributes.new("heat", "FLOAT", "POINT").data[0].value = 2.0
-scene.collection.objects.link(taker)
-taker.modifiers.new("Nodes", "NODES").node_group = tree
-helper = bpy.data.objects.new("Helper", None)
-scene.collection.objects.link(helper)
-fc = helper.driver_add("location", 2)
-var = fc.driver.variables.new()
-var.targets[0].id = taker
-var.targets[0].data_path = "bound_box[0][1]"
-fc.driver.expression = "var"
-bpy.context.view_layer.update()
-ran = push([vest], gap_mm=GAP)
-check("a driver reading the bound box of an object that takes the garment's geometry: refused naming the driver, "
-      "nothing changed", ran == {"CANCELLED"} and "Helper (location)" in last["error"]
-      and "follows the vertices of Vest" in last["error"] and np.array_equal(mesh_points(vest), co0)
-      and stored() == rep, last["error"])
-fc.mute = True
-check("... muted: pushed out", push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-fc.mute = False
-var.targets[0].id_type = "MESH"
-var.targets[0].id = taker.data
-var.targets[0].data_path = 'attributes["heat"].data[0].value'
-bpy.context.view_layer.update()
-check("... reading that object's own mesh datablock instead (not what it shows: nothing changes it): pushed out",
-      push([vest], gap_mm=GAP) == {"FINISHED"} and helper.location.z == 2.0, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-var.targets[0].id_type = "OBJECT"
-var.targets[0].id = taker
-var.targets[0].data_path = 'original.data.attributes["heat"].data[0].value'
-bpy.context.view_layer.update()
-check("... or through the object's original: pushed out", push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-taker.data.use_auto_texspace = False
-reads = {}
-taker.name = "Taker.original.high"                       # a name can hold anything, a step's name too
-by_name = f'objects["{taker.name}"]'
-for id_type, idb, path in (("OBJECT", taker, "bound_box[0][1]"), ("OBJECT", taker, "data.vertices[0].co[2]"),
-                           ("OBJECT", taker, "dimensions[0]"), ("OBJECT", taker, "original.bound_box[0][1]"),
-                           ("SCENE", scene, f"{by_name}.bound_box[0][2]"),
-                           ("SCENE", scene, f"{by_name}.data.vertices[0].co[2]"),
-                           ("OBJECT", taker, "data.texspace_size[0]"),
-                           ("MESH", taker.data, "texspace_size[0]"), ("MESH", taker.data, "vertices[0].co[2]"),
-                           ("OBJECT", taker, "original.data.vertices[0].co[2]"),
-                           ("SCENE", scene, f"{by_name}.original.data.vertices[0].co[2]"),
-                           ("OBJECT", taker, "location[2]")):
-    var.targets[0].id_type = id_type
-    var.targets[0].id = idb
-    var.targets[0].data_path = path
-    reads[f"{id_type} {path}"] = PO._reads_geometry(taker, var, True, True)
-check("of an object that follows, a driver reads what it shows (its bound box and dimensions, its original's too; "
-      "data.; whatever its name holds), not its mesh datablock, its original's, a texture space set by hand or its "
-      "location", [on for on in reads.values()] == [True] * 6 + [False] * 6, str(reads))
-var.targets[0].id_type = "OBJECT"
-var.targets[0].id = taker
-var.targets[0].data_path = "original.bound_box[0][1]"
-bpy.context.view_layer.update()
-report_run([vest], colours=False)
-rep = stored()
-ran = push([vest], gap_mm=GAP)
-check("a driver reading the bound box of that object's original (it follows what the object shows): refused, "
-      "nothing changed", ran == {"CANCELLED"} and "Helper (location)" in last["error"]
-      and np.array_equal(mesh_points(vest), co0) and stored() == rep, last["error"])
-bpy.data.objects.remove(helper)
-bpy.data.objects.remove(taker)
-bpy.data.node_groups.remove(tree)
-bpy.context.view_layer.update()
-report_run([vest], colours=False)
-rep = stored()
-
-# --- a copy that doesn't show where the garment does (a driver on the object's own name): refused, nothing changes
-auto_exec = bpy.context.preferences.filepaths.use_scripts_auto_execute
-bpy.context.preferences.filepaths.use_scripts_auto_execute = True   # a driver's Python expression runs
-fc = vest.driver_add("location", 2)
-fc.driver.use_self = True
-fc.driver.expression = f"{vest.location.z!r} - (0.02 if self.name.startswith('mfb') else 0.0)"
-bpy.context.view_layer.update()
-ran = push([vest], gap_mm=GAP)
-check("a copy that shows elsewhere (a driver on the object's name): refused, nothing changed", ran == {"CANCELLED"}
-      and "a copy of Vest" in last["error"] and np.array_equal(mesh_points(vest), co0) and stored() == rep,
-      last["error"])
-vest.driver_remove("location", 2)
-real_enter = PO._Trial.__enter__
-
-
-def armature_off(self):
-    """A copy whose Armature is off, its starting points and transform the garment's (at its rest pose)."""
-    out = real_enter(self)
-    self.tmp.modifiers["Armature"].show_viewport = False
-    return out
-
-
-PO._Trial.__enter__ = armature_off
-ran = push([vest], gap_mm=GAP)
-PO._Trial.__enter__ = real_enter
-check("a copy whose Armature is off: refused, nothing changed", ran == {"CANCELLED"}
-      and "a copy of Vest" in last["error"] and np.array_equal(mesh_points(vest), co0) and stored() == rep,
-      last["error"])
-off = vest.modifiers.new("Smooth", "SMOOTH")
-off.show_viewport = False
-
-
-def other_setting(self):
-    """A copy whose modifier that is off in the viewport (on both) has another setting."""
-    out = real_enter(self)
-    self.tmp.modifiers["Smooth"].invert_vertex_group = True
-    return out
-
-
-PO._Trial.__enter__ = other_setting
-ran = push([vest], gap_mm=GAP)
-PO._Trial.__enter__ = real_enter
-check("a setting of a modifier off on both the garment and its copy: pushed out", ran == {"FINISHED"}, last["error"])
-vest.modifiers.remove(off)
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-report_run([vest], colours=False)
-rep = stored()
-bpy.context.preferences.filepaths.use_scripts_auto_execute = auto_exec
-bpy.context.view_layer.update()
-
-# --- a failure while making the copy: given back, no copy left
-counts = (len(bpy.data.objects), len(bpy.data.meshes))
-real_link = PO._link
-
-
-def broken_link(*a):
-    raise RuntimeError("link broke")
-
-
-PO._link = broken_link
-with contextlib.redirect_stderr(io.StringIO()):
-    ran = push([vest], gap_mm=GAP)
-PO._link = real_link
-check("a failure linking the copy: cancelled, nothing changed, no object or mesh left behind", ran == {"CANCELLED"}
-      and (len(bpy.data.objects), len(bpy.data.meshes)) == counts and np.array_equal(mesh_points(vest), co0)
-      and stored() == rep, f"{counts} -> {(len(bpy.data.objects), len(bpy.data.meshes))} {last['error']}")
-
-# --- the candidates are tried on a copy: the garment holds no other coordinates than its own and the pushed ones
-held_at = []
-
-
-def watch(scene_, depsgraph):
-    held_at.append(mesh_points(vest).astype(np.float32))
-
-
-n_meshes = len(bpy.data.meshes)
-real_put_back, refused_first = U.put_back, []
-
-
-def put_back_first(moved, seed, before, after_):
-    """The first time, every moved neighbour counts as newly under: put back, its falloff never written."""
-    if not refused_first:
-        refused_first.append(np.asarray(moved, bool) & ~np.asarray(seed, bool))
-        return refused_first[0].copy()
-    return real_put_back(moved, seed, before, after_)
-
-
-U.put_back = put_back_first
-bpy.app.handlers.depsgraph_update_post.append(watch)
-ran = push([vest], gap_mm=GAP)
-bpy.app.handlers.depsgraph_update_post.remove(watch)
-U.put_back = real_put_back
-final = mesh_points(vest).astype(np.float32)
-start = co0.astype(np.float32)
-put = refused_first[0] if refused_first else np.zeros(len(start), bool)
-check("tried on a copy: each vertex of the garment holds only its own or its pushed place, the neighbours put back "
-      "on the copies never move, and no copy is left", ran == {"FINISHED"} and len(held_at) > 0 and put.any()
-      and (final != start).any(1).any() and (final[put] == start[put]).all()
-      and all(((h == start).all(1) | (h == final).all(1)).all() for h in held_at)
-      and not any(n.startswith("mfb_push_out_trial") for n in bpy.data.objects.keys())
-      and len(bpy.data.meshes) == n_meshes,
-      f"{len(held_at)} updates")
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
-bpy.context.view_layer.update()
-try:
-    vest.data.attributes.new("heat", "FLOAT", "POINT")
-    vest.data.keyframe_insert('attributes["heat"].domain', frame=1)
-    check("a key on an attribute's domain (not an element's value): pushed out",
-          push([vest], gap_mm=GAP) == {"FINISHED"}, last["error"])
-except (TypeError, RuntimeError) as e:
-    print(f"(an attribute's domain can't be keyed here: {e})")
-vest.data.animation_data_clear()
-if "heat" in vest.data.attributes:
-    vest.data.attributes.remove(vest.data.attributes["heat"])
-vest.data.vertices.foreach_set("co", co0.astype(np.float32).ravel())
-vest.data.update()
+# --- several garments: one that can't be pushed is left out, by name, and the others are pushed
 twin = bpy.data.objects.new("Twin", vest.data)
 scene.collection.objects.link(twin)
 refused("a mesh shared with another object", [vest], "shares its mesh")
 bpy.data.objects.remove(twin)
-refused("a missing Protect group", [vest], "no Nope vertex group", protect="Nope")
+refused("a Protect group no garment has", [vest, belt], "no Nope vertex group", protect="Nope")
+keep = vest.vertex_groups.new(name="Keep")
+keep.add([int(dent[0])], 1.0, "REPLACE")
+put(belt, belt_co)
+ran = push([vest, belt], gap_mm=GAP, protect="Keep")
+level, msg = last["message"] or ("", last["error"])
+check("a Protect group only one of two garments has: it holds its vertices there, the other is pushed whole",
+      ran == {"FINISHED"} and np.array_equal(mesh_points(vest)[dent[0]], co0[dent[0]])
+      and (mesh_points(vest)[dent[1:]] != co0[dent[1:]]).any(1).all() and not P.under(*clearance(belt)).any()
+      and said("Belt: no Keep vertex group"), f"{msg} {last['details']}")
+put(vest, co0)
+put(belt, belt_co)
+mod = vest.modifiers.new("Solid", "SOLIDIFY")
+ran = push([vest, belt], gap_mm=GAP, protect="Keep")
+check("... and when the one that has it can't be pushed, the other still is", ran == {"FINISHED"}
+      and "Left out: Vest" in last["message"][1] and np.array_equal(mesh_points(vest), co0)
+      and not P.under(*clearance(belt)).any(), last["error"])
+vest.modifiers.remove(mod)
+vest.vertex_groups.remove(keep)
+put(belt, belt_co)
 loose = garment("Loose", near(chest + np.array([0, 0, -0.3]), 0.05), dent=near(chest + np.array([0, 0, -0.3]), 0.01))
 loose.modifiers.new("Smooth", "SMOOTH")
-refused("a valid garment selected with a refused one", [vest, loose], "Smooth")
+loose_co = mesh_points(loose).copy()
+ran = push([vest, loose], gap_mm=GAP)
+level, msg = last["message"] or ("", last["error"])
+check("a garment that can't be pushed selected with one that can: left out, named in the status bar and why in the "
+      "Info log, the other pushed", ran == {"FINISHED"} and level == {"WARNING"} and "Left out: Loose" in msg
+      and said("Loose has Smooth (Smooth) on in the viewport") and np.array_equal(mesh_points(loose), loose_co)
+      and not P.under(*clearance(vest)).any() and stored()["garments"] == "Vest", f"{msg} {last['details']}")
+check("... the status bar stays short", len(msg) < 120, f"{len(msg)} characters")
+put(vest, co0)
+loose.modifiers["Smooth"].show_viewport = False
+loose.modifiers["Smooth"].keyframe_insert("show_viewport", frame=1)
+vest.modifiers[0].show_viewport = True
+ran = push([vest, loose], gap_mm=GAP, use_range=True, frame_start=1, frame_end=2)
+check("... over a range where it has no Armature: the same", ran == {"FINISHED"} and "Left out: Loose" in
+      last["message"][1] and said("Loose has no Armature modifier on"), last["error"])
+loose.animation_data_clear()
 loose.modifiers.clear()
+put(vest, co0)
 refused("an unbound garment over a frame range", [loose], "no Armature modifier", use_range=True, frame_start=1,
         frame_end=2)
 check("an unbound garment as it shows: pushed out", push([loose], gap_mm=GAP) == {"FINISHED"}
@@ -1461,11 +891,13 @@ check("... every garment, the report and the colour layers are given back",
       and all(np.array_equal(cols_now[k], cols_before[k]) for k in cols_now))
 
 # --- the report's colour layer is refreshed, a user's of the same name isn't
+put(vest, co0)
 report_run([vest], colours=False)                       # the report's layer gone, a user's takes its name
 user = vest.data.color_attributes.new(P.COLOUR_ATTR, "FLOAT_COLOR", "POINT")
 user_cols = np.random.default_rng(1).random(len(user.data) * 4).astype(np.float32)
 user.data.foreach_set("color", user_cols)
-check("the vest is under the skin again (its dent)", report_run([vest], colours=True)["under"] == len(dent))
+check("the vest is under the skin again (its dent)", report_run([vest], colours=True, full_mm=2.5)["under"]
+      == len(dent))
 ours = P.owned_colours(vest.data)
 check("the report's layer is suffixed beside the user's", ours is not None and ours.name != P.COLOUR_ATTR
       and vest.data.color_attributes[P.COLOUR_ATTR].data_type == "FLOAT_COLOR", ours and ours.name)
@@ -1473,11 +905,58 @@ push([vest], gap_mm=GAP)
 ours = P.owned_colours(vest.data)
 c = np.empty(len(ours.data) * 4, np.float32)
 ours.data.foreach_get("color", c)
-want = P.ramp(*clearance(vest), 5.0)
+want = P.ramp(*clearance(vest), 2.5)
 u = np.empty(len(user_cols), np.float32)
 vest.data.color_attributes[P.COLOUR_ATTR].data.foreach_get("color", u)
 check("the report's layer shows the new measurement", np.allclose(c.reshape(-1, 4), want, atol=1e-4)
       and not (c.reshape(-1, 4)[:, 0] == 1.0).any())
+keep = vest.vertex_groups.new(name="Keep")               # the dent held: it stays 2 mm under, and shows its depth
+keep.add(dent.tolist(), 1.0, "REPLACE")
+put(vest, co0)
+push([vest], gap_mm=GAP, protect="Keep")
+P.owned_colours(vest.data).data.foreach_get("color", c)
+check("... red at the depth the report was made with (2.5 mm), not at 5 mm", np.allclose(
+      c.reshape(-1, 4), P.ramp(*clearance(vest), 2.5), atol=1e-4) and not np.allclose(
+      c.reshape(-1, 4), P.ramp(*clearance(vest), 5.0), atol=1e-2), str(c.reshape(-1, 4)[dent[0]].round(2)))
+vest.vertex_groups.remove(keep)
+owned = P.owned_colours(vest.data)                       # keyed: a change of frame brings the old colours back
+put(vest, co0)
+vest.data.keyframe_insert(f'color_attributes["{owned.name}"].data[{int(dent[0])}].color', frame=1)
+old_colour, order = tuple(owned.data[int(dent[0])].color), []
+real_refresh, real_again = PO._refresh, PO._Skin.again
+PO._refresh = lambda *a_: (order.append("colours"), real_refresh(*a_))[1]
+PO._Skin.again = lambda self, fi: (order.append(fi), real_again(self, fi))[1]
+ran = push([vest], gap_mm=GAP, use_range=True, frame_start=1, frame_end=2)
+PO._refresh, PO._Skin.again = real_refresh, real_again
+P.owned_colours(vest.data).data.foreach_get("color", c)
+check("... keyed colours, over a range: the new ones show on return", ran == {"FINISHED"}
+      and clearance(vest)[0][dent[0]] >= GAP - 0.05 and not np.allclose(c.reshape(-1, 4)[dent[0]], old_colour, atol=0.1)
+      and np.allclose(c.reshape(-1, 4), P.ramp(*clearance(vest), 2.5), atol=1e-4),
+      f"{np.round(old_colour, 2)} -> {c.reshape(-1, 4)[dent[0]].round(2)}")
+check("... every sampled frame is checked again once they are written", order == [0, 1, "colours", 0, 1, "colours"],
+      str(order))
+vest.data.animation_data_clear()
+put(vest, co0)
+layer = P.owned_colours(vest.data)                       # a garment that would follow these colours, at frame 2 only
+layer.data.foreach_set("color", np.full(len(layer.data) * 4, 0.5, np.float32))
+scene.frame_set(2)
+real_evaluated = PB.evaluated
+
+
+def coloured(context, obj):
+    points, *rest = real_evaluated(context, obj)
+    new = obj == vest and scene.frame_current == 2 and P.owned_colours(vest.data).data[0].color[0] != 0.5
+    return (points + 0.004 * new, *rest)
+
+
+PB.evaluated = coloured
+given_back("a garment following the report's colours at the frame shown only", [vest],
+           "Vest moves as the Penetration Report is written",
+           lambda: all(abs(x - 0.5) < 1e-6 for e in P.owned_colours(vest.data).data for x in e.color),
+           use_range=True, frame_start=1, frame_end=1)
+PB.evaluated = real_evaluated
+scene.frame_set(1)
+push([vest], gap_mm=GAP)
 check("the user's layer is unchanged", np.array_equal(u, user_cols))
 check("the report on the armature has no stale worst vertex", stored()["under"] == 0
       and "worst_vertex" not in stored(), str(stored()))
@@ -1542,7 +1021,7 @@ level, msg = last["message"]
 print("  ", msg)
 g = last["garments"]["Sleeve"]
 check("over frames 1-10 the sleeve has seeds deepest at the fully bent frame", known >= 0
-      and known in set(g.seed_ids.tolist()), f"{len(g.seed_ids)} seeds, statuses {np.bincount(g.status, minlength=4)}")
+      and g.seed[known], f"{g.seed.sum()} seeds, statuses {np.bincount(g.status, minlength=4)}")
 scene.frame_set(10)
 s, a = clearance(sleeve)
 check(f"that seed (vertex {known}, {-pre_s[9, known]:.2f} mm deep) ends at least the gap above the skin at frame 10",
@@ -1564,8 +1043,8 @@ push([sleeve], gap_mm=GAP)
 g = last["garments"]["Sleeve"]
 s_after, a_after = clearance(sleeve)
 check("at an unkeyed bent pose on a subframe: the seeds of that pose are pushed out",
-      len(g.seed_ids) == int(P.under(s_before, a_before).sum()) > 0
-      and (s_after[g.seed_ids[g.status == U.CLEARED]] >= GAP - 0.05).all(), f"{len(g.seed_ids)} seeds")
+      g.seed.sum() == int(P.under(s_before, a_before).sum()) > 0
+      and (s_after[ids_of(g)[g.status == U.CLEARED]] >= GAP - 0.05).all(), f"{g.seed.sum()} seeds")
 check("... the frame and the unkeyed pose are given back", scene.frame_current == 3
       and scene.frame_subframe == 0.5 and np.allclose(tuple(pb.rotation_euler), tuple(bent)))
 sleeve.modifiers[0].use_deform_preserve_volume = True
@@ -1576,6 +1055,62 @@ sleeve.modifiers[0].use_deform_preserve_volume = False
 arm.animation_data_clear()
 pb.rotation_euler = Euler((0, 0, 0))
 scene.frame_set(1)
+
+# --- a full-body garment over ten frames: the skin is built once per frame, and what is said is what is measured
+wearing = [bone_world("lowerarm_l"), bone_world("calf_r")]
+suit = garment("Suit", lambda p: p[:, 2] < 1.45, dent=lambda p: near(wearing[0], 0.06)(p) | near(wearing[1], 0.05)(p),
+               out_m=0.001, in_m=-0.0015)
+bind_to([suit])
+pb.rotation_euler = Euler((0, 0, 0))
+pb.keyframe_insert("rotation_euler", frame=1)
+pb.rotation_euler = bent
+pb.keyframe_insert("rotation_euler", frame=10)
+scene.frame_set(1)
+built = [0]
+real_skin = P.Skin
+
+
+class counted(real_skin):
+    def __init__(self, *a):
+        built[0] += 1
+        super().__init__(*a)
+
+
+P.Skin = counted
+start = time.time()
+report_run([suit], use_range=True, frame_start=1, frame_end=10, colours=False)
+took, per_report = [time.time() - start], built[0]
+start, built[0] = time.time(), 0
+ran = push([suit], gap_mm=GAP, use_range=True, frame_start=1, frame_end=10)
+took.append(time.time() - start)
+P.Skin = real_skin
+g = last["garments"]["Suit"] if last["garments"] else None
+check(f"a full-body garment ({len(suit.data.vertices)} vertices) over frames 1-10: the skin is built once per frame",
+      ran == {"FINISHED"} and len(suit.data.vertices) > 30000 and per_report == built[0] == 10,
+      f"{built[0]} skins built; {took[1]:.1f} s, the report {took[0]:.1f} s")
+print("  ", last["message"], *last["details"], sep="\n     ")
+pushed_report = stored()
+fresh = report_run([suit], use_range=True, frame_start=1, frame_end=10, colours=False)
+check("... and a Penetration Report over the same range agrees with what Push Out stored", fresh == pushed_report,
+      f"{pushed_report}")
+s_all, deeper = [], np.zeros(len(g.seed), bool)
+for f in range(1, 11):
+    scene.frame_set(f)
+    s, a = clearance(suit)
+    s_all.append(s)
+    deeper |= g.moved & g.seed & P.under(s, a) & (s < g.frames[f - 1]["signed"] - P.UNDER_MM)
+worst_now, worst_then = np.min(s_all, axis=0), np.min([x["signed"] for x in g.frames], axis=0)
+check("... a vertex deeper at another frame than it was there is counted apart",
+      deeper.any() and said("Pushed at their deepest frame, but deeper than before at another one: "
+                           f"{deeper.sum()} vert"),
+      f"{deeper.sum()} of {g.seed.sum()}")
+check("... and none that moved ends deeper, over the frames, than it started",
+      (worst_now[g.moved & g.seed] > worst_then[g.moved & g.seed]).all(),
+      f"{(g.seed & ~g.moved).sum()} given back their place")
+arm.animation_data_clear()
+pb.rotation_euler = Euler((0, 0, 0))
+scene.frame_set(1)
+bpy.data.objects.remove(suit)
 
 # --- the neck seam: a collar inside it moves while the seam is closed, not where it opens
 quads = [p.vertices[:] for p in body.data.polygons]
@@ -1593,15 +1128,15 @@ head.location.z -= 0.001
 scene.frame_set(2)
 open_at_2 = clearance(collar)[1]
 scene.frame_set(1)
-push([collar], gap_mm=GAP, falloff=0, use_range=True, frame_start=1, frame_end=2)
+push([collar], gap_mm=GAP, falloff_mm=0.0, use_range=True, frame_start=1, frame_end=2)
 level, msg = last["message"]
 check("over a range where the head moves 1 mm off the body: the collar vertices ambiguous there don't move",
       open_at_2.sum() > len(open_at_2) // 2 and np.array_equal(mesh_points(collar)[open_at_2],
-                                                                collar_co[open_at_2]) and "open edge" in msg,
+                                                                collar_co[open_at_2]) and said("open edge"),
       f"{open_at_2.sum()} ambiguous at frame 2; {msg}")
 head.animation_data_clear()
 scene.frame_set(1)
-push([collar], gap_mm=GAP, falloff=0)
+push([collar], gap_mm=GAP, falloff_mm=0.0)
 s, a = clearance(collar)
 check("with the seam closed: the collar's vertices are seeds and move out", not a.any()
       and (s >= GAP - 0.05).mean() > 0.9 and not P.under(s, a).any(), f"lowest {s.min():.3f} mm")
@@ -1648,8 +1183,8 @@ push([cm_sleeve], gap_mm=GAP)
 s, a = clearance(cm_sleeve)
 g = last["garments"]["CmSleeve"]
 check("centimetres, uneven rig scale, turned garment, bent elbow: the seeds clear the skin by the gap",
-      len(g.seed_ids) and (s[g.seed_ids] >= GAP - 0.05).all() and (g.status == U.CLEARED).all(),
-      f"{len(g.seed_ids)} seeds, lowest {s[g.seed_ids].min():.3f} mm" if len(g.seed_ids) else last["error"])
+      g.seed.any() and (s[g.seed] >= GAP - 0.05).all() and (g.status == U.CLEARED).all(),
+      f"{g.seed.sum()} seeds, lowest {s[g.seed].min():.3f} mm" if g.seed.any() else last["error"])
 
 # --- split skeletons: a garment bound to the head rig is refused
 mfb.unregister()

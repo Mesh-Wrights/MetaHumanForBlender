@@ -38,11 +38,13 @@ the meshes at the worst frame (`MFB Penetration`, left out of Export to Unreal).
 diagnostic: it stays the report's even painted over, so paint in an attribute of your own under another
 name; running the report with Colours off removes it. The frame and the pose are given back.
 **Push Out** (under Bind to Body): moves the selected meshes' vertices that go under the skin back
-above it, by **Gap (mm)** (1 mm), their neighbours along with them over **Falloff (Rings)** (3), never
-those of the **Protect** vertex group; at the current frame, or each vertex at its deepest frame of a
-**Frame Range**. One undo step; the report on the armature and its colour attribute are refreshed.
-For meshes bound with Bind to Body (one Armature modifier, plain linear skinning) or not bound at all
-(current frame only); anything else is refused, by name.
+above it, by at least **Gap (mm)** (1 mm), and the cloth around with them over **Falloff (mm)** (20 mm), as
+one smooth bulge: split seams stay closed and separate pieces follow. Never those of the **Protect**
+vertex group. At the current frame, or each vertex at its deepest frame of a **Frame Range**. One undo
+step; the report on the armature and its colour attribute are refreshed. For meshes bound with Bind to
+Body (one Armature modifier, plain linear skinning) or not bound at all (current frame only); any other
+is left out, by name, and the rest are pushed (the reasons are in the Info log). With Subdivision or
+Solidify off in the viewport, the mesh itself is pushed: what they render around it can still go under.
 
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on
