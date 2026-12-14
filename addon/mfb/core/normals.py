@@ -15,6 +15,9 @@ Blender's custom normals do), so it keeps its offset from the surface. A normal 
 exactly as it was. On the head's skin, a normal on the open edge whose vertex didn't move stays too (the neck still
 matches the body), and one the head doesn't show (over KEEP_DEGREES from the surface) becomes the new surface's
 normal where the edit reshapes it: the DNA then holds what Blender shows there.
+
+Two meshes that meet (the head and the body at the neck) each see half of the surface there, so their normals turn
+apart. join() gives them one normal again, where the files they come from gave them one (agree).
 """
 from __future__ import annotations
 
@@ -290,6 +293,47 @@ def follow(normals, layout_positions, layout_normals, faces, old_positions, new_
     if extra:
         out = np.concatenate([out, np.asarray(extra, normals.dtype)])
     return out, out_layout
+
+
+def one_normal(mesh, verts) -> np.ndarray:
+    """The index of the normal of each vertex of `verts` in a DNA mesh, or -1 for a vertex that has several, or that
+    shares its own with another vertex (neither happens in a MetaHuman)."""
+    out = np.full(len(mesh.positions), -1, np.int64)
+    if len(mesh.normals) and len(mesh.layout_normals) == len(mesh.layout_positions):
+        pairs = np.unique(np.stack([np.asarray(mesh.layout_positions, np.int64),
+                                    np.asarray(mesh.layout_normals, np.int64)], axis=1), axis=0)
+        alone = ((np.bincount(pairs[:, 0], minlength=len(out))[pairs[:, 0]] == 1)
+                 & (np.bincount(pairs[:, 1], minlength=len(mesh.normals))[pairs[:, 1]] == 1))
+        out[pairs[alone, 0]] = pairs[alone, 1]
+    return out[verts]
+
+
+def agree(mesh_a, verts_a, axes_a, mesh_b, verts_b, axes_b) -> np.ndarray:
+    """Whether two meshes that meet, vertex on vertex, have the same normal there (within SPLIT_DEGREES), row by row.
+    `axes`: each DNA's axes (core.space.Space.C). False where a vertex has no normal of its own (one_normal)."""
+    i, j = one_normal(mesh_a, verts_a), one_normal(mesh_b, verts_b)
+    out = (i >= 0) & (j >= 0)
+    out[out] = angles(mesh_a.normals[i[out]] @ axes_a.T, mesh_b.normals[j[out]] @ axes_b.T) <= SPLIT_DEGREES
+    return out
+
+
+def join(old, mesh, axes, others) -> None:
+    """Give meshes that meet one normal at each vertex they share, after an edit their own normals followed
+    (follow_mesh). `mesh` is the one the others meet (the body; `old`: it before the edit, the same object when the
+    edit left it alone, and it is not written then), `axes` its DNA's axes; `others` (the head's LODs, the most
+    detailed first) are (mesh, its vertices, the vertices of `mesh` they meet, its DNA's axes, which rows to join:
+    see agree). Where the vertex of `mesh` didn't move, its normal stays and the others take it; where it moved, it
+    gets the mean of its normal and the first other's, and they all take that."""
+    for n, (other, verts, partners, other_axes, rows) in enumerate(others):
+        i, j, was = one_normal(other, verts), one_normal(mesh, partners), one_normal(old, partners)
+        rows = np.asarray(rows, bool) & (i >= 0) & (j >= 0) & (was >= 0)
+        i, j, was, partners = i[rows], j[rows], was[rows], np.asarray(partners)[rows]
+        if n == 0 and mesh is not old:
+            still = np.all(old.positions[partners] == mesh.positions[partners], axis=1)
+            mean = _unit(_unit(mesh.normals[j] @ axes.T) + _unit(other.normals[i] @ other_axes.T)) @ axes
+            mesh.normals[j] = np.where(still[:, None], old.normals[was],
+                                       np.where(mean.any(axis=1)[:, None], mean, mesh.normals[j]))
+        other.normals[i] = mesh.normals[j] @ axes.T @ other_axes
 
 
 def follow_mesh(mesh, new_positions, *, skin: bool = False) -> None:
