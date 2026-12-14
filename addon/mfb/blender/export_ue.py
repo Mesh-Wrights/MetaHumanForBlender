@@ -457,6 +457,17 @@ class MFB_OT_export_unreal(bpy.types.Operator):
             p = out / f"{name}.fbx"
             lost = export_character_fbx(p, arm, meshes, joints, strict=True)
             written.append(p.name)
+            from . import hidden_skin
+            mask = out / f"{name}{hidden_skin.SUFFIX}"
+            masked, why = hidden_skin.export_mask(arm, meshes, joints, mask, hidden_skin.PB.mm_per_unit(context))
+            if masked:
+                written.append(masked)
+                if why:
+                    self.report({"WARNING"}, why)
+            elif why or mask.exists():
+                self.report({"WARNING"}, f"No body mask written: {why or 'no skin is marked as covered'}"
+                            + (f". {mask.name} there is from an earlier export: don't use it with this one"
+                               if mask.exists() else ""))
         if curves:
             data = bake_face_curves(arm, fs, fe)
             p = out / f"{name}_face_curves.json"

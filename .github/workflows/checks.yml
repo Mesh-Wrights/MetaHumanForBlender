@@ -68,6 +68,9 @@ jobs:
       - name: Push Out maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/pushout_core_test.py
+      - name: Hidden Skin maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hidden_skin_core_test.py
       - name: Unreal face curves script
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/face_curves_script_test.py
@@ -152,3 +155,6 @@ jobs:
       - name: Updates
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_updates_test.py
+      - name: Hidden Skin
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_hidden_skin_test.py

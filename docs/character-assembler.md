@@ -219,6 +219,53 @@ follows the push, as it follows any edit. Once the meshes and the report are wri
 every frame again, and gives everything back if the skin, the rig or a mesh doesn't show as it should,
 because something on it depends on what was pushed or on the report.
 
+### Hide the skin under an outfit: Find Covered Skin
+
+However well an outfit fits, some movement ends up pushing the skin through it. Unreal can remove the
+body's skin where the clothes hide it, and needs a mask to know where. **Find Covered Skin** (under
+**Bind to Body**) marks that skin, and [Export to Unreal](export-to-unreal.md#hide-the-skin-under-the-clothes)
+writes the mask from the mark.
+
+1. **Dress the character in the whole outfit** with [Bind to Body](#dress-the-character-bind-to-body),
+   and put the character in its rest pose.
+2. **Select every garment of the outfit that hides the skin**, in **Object Mode**: skin is marked under
+   the selected garments only. Leave out see-through garments: the tool reads the shape of a mesh, not
+   its material, so the skin that shows through lace, mesh or a cutout texture would be marked too.
+3. **Click Find Covered Skin** and choose the options:
+   - **Rig**: the character's armature.
+   - **Max Distance**: how far from the skin a garment still covers it. Raise it for loose clothes.
+   - **Start Depth**: a tight garment that goes under the skin by less than this still covers it.
+   - **Margin**: the band of skin kept along the garments' edges. The mark fades in across it.
+   - **Replace** (when the body is already marked): delete the vertex group of the earlier mark, with
+     the corrections painted in it. Off: it stays. It is for the character the dialog opened on: if you
+     change **Rig**, the box goes away. To replace the other character's mark, cancel, make its rig the
+     active object and open the dialog again.
+4. **Click OK.** The status bar says how many vertices are marked. The mark is a vertex group of the
+   LOD 0 body, **MFB Hidden Skin**: 1 is hidden, 0 stays.
+5. **Check the mark, and correct it.** Select the body, switch to **Weight Paint** and pick that
+   group. Then pose the character and look at the cuffs, the neckline and the waist: skin that a
+   movement uncovers must not be marked, or Unreal will show a hole there. Neither must skin that shows
+   through a see-through part of a garment. Paint it to 0, or run the tool again with a larger
+   **Margin**.
+
+A spot of skin is covered when a garment stands in front of it and all around it, up to 60° from
+straight out. So the skin just inside an open sleeve stays, and so does the skin under a skirt that
+doesn't close around each leg. The body can close the view on the sides too, in a fold of the skin. A
+garment counts for the skin it is worn on only: a hand resting on the trousers isn't marked.
+
+The tool reads the garments in the current pose, as **Export to Unreal** writes them: the rig moves
+them, their other modifiers (Mirror, Subdivision, Solidify…) are left out, and their shape keys are
+at 0. The status bar names the garments where that makes a difference: apply a modifier to have it
+count. The skin along the body's open neck always stays.
+
+Run the tool again after you move or reshape a garment, or for another outfit: one body holds one
+mark, the latest. Unless you tick **Replace**, the vertex group of the earlier mark stays, with your
+corrections, and the new mark takes the next free name (**MFB Hidden Skin.001**), which the status bar
+gives. Delete the earlier group yourself if you no longer need it. Deleting or renaming the mark's own
+group removes the mark. The export finds the mark by that name, so don't give it to a group of your
+own: it would be used as the mark. When the group isn't as the tool left it, the export says so beside
+the mask's name.
+
 ## If something doesn't work
 
 - **Assemble is greyed out.** Switch to Object Mode, and make sure **Head** or **Body** is ticked
@@ -288,6 +335,17 @@ because something on it depends on what was pushed or on the report.
 - **"… vertices are nearest an open edge of the skin".** The rig has no head mesh (assemble with
   **Combine Skeletons**), or the head's neck no longer meets the body's (an edit of one of them
   alone). Those vertices are left out of the count.
+- **Find Covered Skin refuses.** Nothing is changed. Fix what the status bar names, then run it again:
+  - *isn't skinned to …* or *has no weight on the exported bones*: bind the garment with Bind to Body.
+    It must follow the body in Unreal, or the skin it hid would be a hole;
+  - *isn't in the view layer*: tick its collection in the Outliner;
+  - *isn't evaluated in the view layer*: turn off its **Disable in Viewports** in the Outliner;
+  - *shares its mesh with other objects*: make the body single user (**Object → Relations → Make
+    Single User**);
+  - *its modifiers change or reorder its vertices*: turn those modifiers of the body off.
+- **Find Covered Skin leaves patches of skin under a garment.** The garment is farther than **Max
+  Distance** there, crosses itself, or goes deeper under the skin than **Start Depth**. Raise them, or
+  paint the patches to 1.
 - **"… not coloured"** or **"… its colours aren't changed".** A modifier may change or reorder the
   mesh's vertices (turn it off in the viewport to colour the mesh), or the mesh shares its data with
   other objects (make it single user: **Object → Relations → Make Single User**).
