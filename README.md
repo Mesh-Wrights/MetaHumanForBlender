@@ -41,8 +41,8 @@ it again.
 Pick a character from a gallery of your MetaHumans and click **Assemble**. In moments you have the
 complete character: head and body, skin and eye textures, every level of detail, and a rig that's
 ready to animate. Then dress it in your own clothes and hair: **Bind to Body** skins them to the rig
-with the body's weights, and the **Penetration Report** finds where the skin shows through them, in a
-pose or over a range of frames.
+with the body's weights, the **Penetration Report** finds where the skin shows through them, in a
+pose or over a range of frames, and **Push Out** moves them back above the skin.
 
 ![The Character Assembler: a gallery of MetaHumans by picture, and the assembled character standing in the viewport](docs/images/howto/assembler.jpg)
 

@@ -65,6 +65,9 @@ jobs:
       - name: Penetration maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/penetration_core_test.py
+      - name: Push Out maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/pushout_core_test.py
       - name: Unreal face curves script
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/face_curves_script_test.py

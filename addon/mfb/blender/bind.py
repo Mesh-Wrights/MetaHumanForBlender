@@ -454,6 +454,9 @@ class MFB_PT_bind(bpy.types.Panel):
         row = layout.row()
         row.enabled = bool(rigs) and any(o.type == "MESH" for o in context.selected_objects)
         row.operator("mfb.penetration_report", icon="MOD_PHYSICS")
+        row = layout.row()
+        row.enabled = bool(rigs) and any(o.type == "MESH" for o in context.selected_objects)
+        row.operator("mfb.push_out", icon="MOD_DISPLACE")
 
 
 CLASSES = (MFB_OT_bind_to_body, MFB_PT_bind)
