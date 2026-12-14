@@ -47,7 +47,8 @@ and because the head's DNA has 27 of the body's joints too (the top of the spine
 head, the clavicles, the upper arms and their corrective joints): Unreal needs both files to agree.
 
 **The edge of the neck** stays on the head, at every LOD. A sculpt that reaches it fades out over
-the 2 cm next to it, on the mesh too, so you see what the DNA gets.
+the 2 cm next to it (over more if it moved the edge by over 1 cm), on the mesh too, so you see what
+the DNA gets.
 
 ## Where the joints go
 

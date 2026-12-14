@@ -144,7 +144,7 @@ def _warnings(arm, fit, turned, reach: float, cm_per_unit: float) -> list[str]:
     out = []
     if reach > 0:
         out.append(f"The edge of the neck stays on the head: the sculpt moved it by up to {reach:.2f} cm, and now fades "
-                   f"out over the {XU.SEAM_RADIUS_CM:.0f} cm next to it")
+                   f"out over the {round(XU._fade_cm(reach), 1):g} cm next to it")
     if fit is not None:
         pulled = sorted(((n, d * cm_per_unit) for n, d in fit.pulled if d * cm_per_unit > PULLED_CM),
                         key=lambda t: -t[1])
@@ -180,14 +180,14 @@ def apply_body(op, context, arm) -> set:
     objects = {mi: obj, **{k: _body_mesh(arm, old_dna, k) for k in lower}}
 
     space, cm_per_unit = rig.character_space(arm, old_dna), XU._cm_per_unit(old_dna)
-    cm, radius, still = 1.0 / cm_per_unit, XU.SEAM_RADIUS_CM / cm_per_unit, XU.NEUTRAL_TOL_CM / cm_per_unit
+    cm, still = 1.0 / cm_per_unit, XU.NEUTRAL_TOL_CM / cm_per_unit
     mesh, basis = old_dna.meshes[mi], XU._basis_coords(obj)
     old = mesh.positions.astype(np.float64)
     shown = pose_ui.dna_positions(space, mesh.positions, XU._to_dna(space, basis), basis).astype(np.float64)
     edge = B.neck_edge(old_dna, mesh)
     reach = float(np.linalg.norm(shown[edge] - old[edge], axis=1).max()) if len(edge) else 0.0
     reach = reach * cm_per_unit if reach > still else 0.0
-    new = X.hold_seam(old, shown, edge, old[edge], radius)
+    new = XU._hold(old, shown, edge, old[edge], cm_per_unit)
     moves = new - old
     if np.abs(shown - old).max() < still:
         st.status = f"The shape of {obj.name} has not changed"
@@ -204,7 +204,7 @@ def apply_body(op, context, arm) -> set:
     for k in lower:
         low = old_dna.meshes[k]
         rest, low_edge = low.positions.astype(np.float64), B.neck_edge(old_dna, low)
-        to = X.hold_seam(rest, rest + B.carry_to(mesh, low, moves), low_edge, rest[low_edge], radius)
+        to = XU._hold(rest, rest + B.carry_to(mesh, low, moves), low_edge, rest[low_edge], cm_per_unit)
         N.follow_mesh(dna.meshes[k], to, still=low_edge)
     fit, turned, top = None, [], []
     if st.match_joints:

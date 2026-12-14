@@ -7,7 +7,8 @@ along, or a volume that moves no joint. Checked on the working copy written to d
 sculpt, the joints are at their right place, those of the torso and those the head has too stay bit for bit, nothing
 else of the DNA changes, and the edited scene is what assembling the written file gives, at rest and posed.
 - one skeleton: two edits in a row, undo and redo, the file reopened, Match Joints and Update Lower LODs off;
-- a sculpt across the edge of the neck, a longer torso, a limb that turns, clothes bound to the body;
+- a sculpt across the edge of the neck, a neck raised by 2 cm (no face turns over), a longer torso, a limb that turns,
+  clothes bound to the body;
 - a failure before the working copy is written gives everything back; what can't be applied is refused;
 - a body alone, split skeletons, centimetres, a twist setup deleted.
 """
@@ -160,6 +161,14 @@ def normals_at(mesh, verts):
     return mesh.normals[mesh.layout_normals[np.isin(mesh.layout_positions, verts)]]
 
 
+def folded(old, new):
+    """How many faces of a DNA mesh an edit turned over."""
+    def normals(mesh):
+        corners = [mesh.positions[mesh.layout_positions[f]].astype(float) for f in mesh.faces]
+        return np.array([np.cross(q, np.roll(q, -1, axis=0)).sum(0) for q in corners])
+    return int(((normals(old) * normals(new)).sum(1) < 0).sum())
+
+
 def same_but_shape(arm, source):
     """Whether the written DNA is `source`'s but for its meshes' positions and normals and its joints' places."""
     got, src = written(arm), read_dna(source)
@@ -303,6 +312,19 @@ def main():
     check("the sculpt is whole 2 cm further, and the mesh shows what the DNA has",
           np.abs(dna.meshes[0].positions - p).max() > .5
           and np.abs(to_dna(arm, dna, XU._basis_coords(meshes(arm)[0])) - dna.meshes[0].positions).max() < 1e-4)
+    arm = build("raised")
+    raised = np.zeros_like(p)
+    raised[:, up] = np.clip(1 - np.linalg.norm(p - neck, axis=1) / 25, 0, 1)
+    raised *= 2 / raised[edges[0]].max()
+    sculpt(arm, raised)
+    done, said = apply()
+    dna = written(arm)
+    over = [folded(a, b) for a, b in zip(source.meshes, dna.meshes)]
+    check("a neck raised by 2 cm: its edge stays and no face turns over, at any LOD", done == {"FINISHED"}
+          and not any(over) and all(np.array_equal(a.positions[e], b.positions[e])
+                                    for a, b, e in zip(dna.meshes, source.meshes, edges)), f"{over} faces turned over")
+    check("and the report says it fades out over twice that", any("by up to 2.00 cm" in t and "over the 4 cm" in t
+                                                                  for t in said), said)
     arm = build("torso")
     chest = rest[ix["spine_03"]]
     above = p[:, up] - chest[up]
@@ -311,7 +333,17 @@ def main():
     sculpt(arm, tall)
     done, said = apply()
     dna = written(arm)
-    check("a longer torso: its joints stay bit for bit, and the report says the shape moved around them",
+    over = [folded(a, b) for a, b in zip(source.meshes, dna.meshes)]
+    check("a torso longer upwards: its joints stay bit for bit, and no face turns over under the neck's edge",
+          done == {"FINISHED"} and not any(over) and np.array_equal(dna.definition.neutral_translations[stays],
+                                                                    source.definition.neutral_translations[stays]),
+          f"{over} faces turned over, {said}")
+    arm = build("torso_down")
+    tall[:, up] = .3 * np.clip(above, rest[ix["pelvis"]][up] - chest[up], 0)
+    sculpt(arm, tall)
+    done, said = apply()
+    dna = written(arm)
+    check("a torso longer downwards: its joints stay bit for bit, and the report says the shape moved around them",
           done == {"FINISHED"} and np.array_equal(dna.definition.neutral_translations[stays],
                                                   source.definition.neutral_translations[stays])
           and any("stay, and the shape moved around them" in t for t in said), said)

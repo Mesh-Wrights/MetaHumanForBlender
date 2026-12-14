@@ -1447,12 +1447,17 @@ def _cm_per_unit(dna) -> float:
     return UNIT_TO_METRES.get(dna.descriptor.translation_unit, 0.01) * 100.0
 
 
+def _fade_cm(move: float) -> float:
+    """How far (cm) from the neck seam a move of it by up to `move` (cm) fades into the mesh: over SEAM_RADIUS_CM, or
+    over twice the move if that is more. The mesh is squeezed or stretched there, never folded over."""
+    return max(SEAM_RADIUS_CM, 2.0 * move)
+
+
 def _hold(rest, points, verts, at, cm: float) -> np.ndarray:
     """`points` with the seam vertices `verts` put at `at`, the move fading into the mesh next to them (X.hold_seam)
-    over SEAM_RADIUS_CM, or over twice the largest move if that is more: the mesh is squeezed or stretched there,
-    never folded over. `cm`: centimetres per unit of the points."""
+    over _fade_cm. `cm`: centimetres per unit of the points."""
     most = float(np.linalg.norm(np.asarray(points)[verts] - at, axis=1).max(initial=0.0))
-    return X.hold_seam(rest, points, verts, at, max(SEAM_RADIUS_CM / cm, 2.0 * most))
+    return X.hold_seam(rest, points, verts, at, _fade_cm(most * cm) / cm)
 
 
 def _seam_gap(dna, seam) -> float:

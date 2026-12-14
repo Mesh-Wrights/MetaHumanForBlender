@@ -121,7 +121,8 @@ Resculpt the body's LOD 0 mesh (its Basis; same vertices), go back to Object Mod
 Body**: the body DNA gets the shape.
 - **Match Joints**: the joints of the arms, hands, legs and feet move with it, so limbs can get
   longer or shorter. The joints of the torso, shoulders, hips, neck and head stay, as does the
-  edge of the neck, which meets the head (a sculpt that reaches it fades out over 2 cm).
+  edge of the neck, which meets the head (a sculpt that reaches it fades out over 2 cm, or more if
+  it moved the edge by over 1 cm).
 - **Update Lower LODs**: they get the same change.
 - Warnings tell when the shape moved around joints that stay, when a limb turned (its joints keep
   their orientation), and which bound clothes to fit again.
