@@ -146,6 +146,9 @@ jobs:
       - name: Preferences
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_prefs_test.py
+      - name: Bind to Garment
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_garment_test.py
       - name: Updates
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_updates_test.py

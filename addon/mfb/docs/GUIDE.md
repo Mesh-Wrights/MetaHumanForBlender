@@ -30,6 +30,11 @@ jewellery) to the rig with the body's weights, from the nearest point on the bod
 meshes) handed over to the `head` joint along a band from `neck_01` (0) to `head` (1),
 **Influences per Vertex** (0: the body DNA's limit) and **Hide Body** (still exported). The meshes
 get an Armature modifier on the rig; the character's own meshes are left alone.
+**Bind to Garment** (under Bind to Body): gives buttons, pockets and belts the weights of the garment
+they sit on, so they follow the cloth. Select the pieces, then the garment last. **Same Weights per
+Part** (on) is for hard pieces: each separate part takes the weights of one point. Turn it off for soft
+pieces. **Update** copies the weights again after the garment's are painted, for the selected pieces and
+every piece of the selected garments, with each one's options.
 **Penetration Report** (under Bind to Body): counts the selected meshes' vertices under the skin
 (the LOD 0 body and head meshes, hidden or not), at the current frame or over a frame range, and names the
 deepest one, its depth in mm and its frame. Vertices nearest an open edge of the skin are counted

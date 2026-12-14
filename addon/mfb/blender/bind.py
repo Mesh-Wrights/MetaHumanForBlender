@@ -7,7 +7,8 @@ the meshes are parented to the rig with an Armature modifier. The character's ow
 the body can be hidden under the clothes, and stays in the rig.
 
 Every selected mesh is checked and weighted before any is changed, so a refusal leaves them all as they were.
-Bound meshes carry `rig.PROP_BOUND`: the face rig leaves their shape keys alone.
+Bound meshes carry `rig.PROP_BOUND`: the face rig leaves their shape keys alone. Small pieces can take their weights
+from a garment instead (garment.py); Bind to Body removes that link.
 """
 from __future__ import annotations
 
@@ -25,6 +26,9 @@ from .ctx import window_override
 
 DEFAULT_INFLUENCES = 8          # when the body DNA gives no limit (the same default as Apply Skin Weights)
 NECK_JOINT, HEAD_JOINT = "neck_01", "head"
+# On a piece bound with Bind to Garment (garment.py): {"garment": the object whose weights it took, "same_per_part",
+# "influences": the options used}
+PROP_GARMENT = "mfb_garment"
 
 
 def _is_character_mesh(obj) -> bool:
@@ -62,21 +66,21 @@ def _pick_rig(context, name: str):
     return rigs[0] if len(rigs) == 1 else None
 
 
-def _targets(context) -> tuple[list, list[str]]:
-    """The selected meshes to bind, and why others were left out."""
-    keep, skipped = [], []
-    for obj in context.selected_objects:
-        if obj.type != "MESH":
-            continue
-        if _is_character_mesh(obj):
-            skipped.append(f"{obj.name} is a mesh of a character")
-        elif obj.library or obj.data.library:
-            skipped.append(f"{obj.name} is linked from another file")
-        elif not len(obj.data.vertices):
-            skipped.append(f"{obj.name} has no vertices")
-        else:
-            keep.append(obj)
-    return keep, skipped
+def _left_out(obj) -> str:
+    """Why the mesh `obj` is never bound, or "" when it can be."""
+    if _is_character_mesh(obj):
+        return f"{obj.name} is a mesh of a character"
+    if obj.library or obj.data.library:
+        return f"{obj.name} is linked from another file"
+    if not len(obj.data.vertices):
+        return f"{obj.name} has no vertices"
+    return ""
+
+
+def _targets(objects) -> tuple[list, list[str]]:
+    """The meshes of `objects` to bind, and why others were left out."""
+    meshes = [(obj, _left_out(obj)) for obj in objects if obj.type == "MESH"]
+    return [obj for obj, why in meshes if not why], [why for _, why in meshes if why]
 
 
 def _key_points(kb) -> np.ndarray:
@@ -134,25 +138,38 @@ def _source_weights(obj, joint_index: dict[str, int]) -> tuple[np.ndarray, np.nd
     return joints, weights
 
 
-def _triangles(obj) -> np.ndarray:
-    me = obj.data
-    me.calc_loop_triangles()
-    tris = np.empty(len(me.loop_triangles) * 3, np.int64)
-    me.loop_triangles.foreach_get("vertices", tris)
+def _triangles(obj, points: np.ndarray | None = None) -> np.ndarray:
+    """(T, 3) the vertices of the mesh's triangles. `points`: the local positions to cut its faces at, when they
+    aren't the mesh's own: which diagonal splits a quad depends on its shape."""
+    me = obj.data if points is None else obj.data.copy()
+    try:
+        if points is not None:
+            me.vertices.foreach_set("co", points.ravel())
+            me.update()
+        me.calc_loop_triangles()
+        tris = np.empty(len(me.loop_triangles) * 3, np.int64)
+        me.loop_triangles.foreach_get("vertices", tris)
+    finally:
+        if points is not None:
+            bpy.data.meshes.remove(me)
     return tris.reshape(-1, 3)
 
 
 class Surface:
-    """The meshes weights are copied from, joined: points in world space, triangles and per-vertex weights."""
+    """The meshes weights are copied from, joined: points in world space (with `shaped`, as their shape keys put
+    them), triangles and per-vertex weights. `held`: the (V, K) joints and weights of each source, to use in place
+    of those in its vertex groups. The nearest points are looked up around the middle of the surface, since the tree
+    holds float32 positions: far from the world's origin, they would lose their precision. `rounding`: more than the
+    distance by which a nearest point can be off."""
 
-    def __init__(self, sources: list, joint_index: dict[str, int]):
+    def __init__(self, sources: list, joint_index: dict[str, int], shaped: bool = False, held: list | None = None):
         points, tris, joints, weights = [], [], [], []
         offset = 0
-        for obj in sources:
-            p = _world_points(obj)
-            j, w = _source_weights(obj, joint_index)
+        for i, obj in enumerate(sources):
+            p = _world_points(obj, shaped)
+            j, w = _source_weights(obj, joint_index) if held is None else held[i]
             points.append(p)
-            tris.append(_triangles(obj) + offset)
+            tris.append(_triangles(obj, _shaped_points(obj) if shaped and obj.data.shape_keys else None) + offset)
             joints.append(j)
             weights.append(w)
             offset += len(p)
@@ -161,24 +178,31 @@ class Surface:
         self.tris = np.concatenate(tris)
         self.joints = np.concatenate([np.pad(j, ((0, 0), (0, k - j.shape[1]))) for j in joints])
         self.weights = np.concatenate([np.pad(w, ((0, 0), (0, k - w.shape[1]))) for w in weights])
-        self.tree = BVHTree.FromPolygons(self.points.tolist(), self.tris.tolist(), all_triangles=True)
+        self.middle = (self.points.min(axis=0) + self.points.max(axis=0)) / 2.0
+        around = self.points - self.middle
+        self.rounding = 8.0 * float(np.finfo(np.float32).eps) * float(np.abs(around).max())
+        self.tree = BVHTree.FromPolygons(around.tolist(), self.tris.tolist(), all_triangles=True)
 
     def nearest(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """The nearest point on the surface to each of `points`, and the triangle it lies in."""
         loc = np.empty((len(points), 3), np.float64)
         tri = np.empty(len(points), np.int64)
         find = self.tree.find_nearest
-        for i, p in enumerate(points.tolist()):
+        for i, p in enumerate((points - self.middle).tolist()):
             hit, _, index, _ = find(p)
             loc[i], tri[i] = hit, index
-        return loc, tri
+        return loc + self.middle, tri
 
-    def weights_at(self, points: np.ndarray, joint_count: int):
+    def corners_at(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """(T, 3) the corners of the triangle that holds the nearest point on the surface to each of `points`, and
+        that point's barycentric weights."""
         loc, tri = self.nearest(points)
         corners = self.tris[tri]
-        bary = B.barycentric(loc, self.points[corners[:, 0]], self.points[corners[:, 1]],
-                             self.points[corners[:, 2]])
-        return B.interpolate(corners, bary, self.joints, self.weights, joint_count)
+        return corners, B.barycentric(loc, self.points[corners[:, 0]], self.points[corners[:, 1]],
+                                      self.points[corners[:, 2]])
+
+    def weights_at(self, points: np.ndarray, joint_count: int):
+        return B.interpolate(*self.corners_at(points), self.joints, self.weights, joint_count)
 
 
 def dna_influences(body) -> int:
@@ -222,19 +246,25 @@ def _active_armatures(obj) -> list:
     return [m for m in obj.modifiers if m.type == "ARMATURE" and (m.show_viewport or m.show_render)]
 
 
-def _attach(obj, arm, arm_inverse: Matrix) -> None:
+def _own_armature(obj, arm):
+    """The Armature modifier of `obj` that `_attach` sets to `arm`: its active one, else one already on `arm`, else
+    its first; None when it has none."""
+    mods = [m for m in obj.modifiers if m.type == "ARMATURE"]
+    active = _active_armatures(obj)
+    return active[0] if active else next((m for m in mods if m.object == arm), mods[0] if mods else None)
+
+
+def _attach(obj, arm, arm_inverse: Matrix):
     """Parent `obj` to `arm` where it stands, deformed by an Armature modifier on `arm`: the one it has (the
     active one, where it is in its stack, set to deform the whole mesh by its vertex groups), else a new one first
     in its stack. The parent inverse keeps the whole world transform, so a rig's non-uniform scale can't shear
-    the mesh out of place."""
+    the mesh out of place. Returns the modifier."""
     world = obj.matrix_world.copy()
     basis = obj.matrix_basis.copy()
     obj.parent = arm
     obj.parent_type = "OBJECT"
     obj.matrix_parent_inverse = arm_inverse @ world @ basis.inverted()
-    mods = [m for m in obj.modifiers if m.type == "ARMATURE"]
-    active = _active_armatures(obj)
-    mod = active[0] if active else next((m for m in mods if m.object == arm), mods[0] if mods else None)
+    mod = _own_armature(obj, arm)
     if mod is None:
         mod = obj.modifiers.new("Armature", "ARMATURE")
         if obj.modifiers[0] != mod:
@@ -248,14 +278,12 @@ def _attach(obj, arm, arm_inverse: Matrix) -> None:
     mod.vertex_group = ""
     mod.invert_vertex_group = False
     obj[rig.PROP_BOUND] = True
+    return mod
 
 
-def _refusal(obj, bone_names: set[str]) -> str:
-    """Why `obj` can't be bound as it is, or "" when it can."""
-    others = [o.name for o in bpy.data.objects if o.data == obj.data and o != obj]
-    if others:                                       # the weights live in the mesh: they'd change there too
-        return (f"{obj.name} shares its mesh with {', '.join(others)}: make it single user "
-                "(Object > Relations > Make Single User)")
+def _unfit(obj) -> str:
+    """Why `obj`, a mesh to bind or a garment to copy weights from, isn't where its vertices and its one Armature
+    modifier put it, or "" when it is."""
     if any(m.type == "MIRROR" and (m.show_viewport or m.show_render) for m in obj.modifiers):
         return f"{obj.name} has a Mirror modifier: apply it first, so each side takes the weights of its own side"
     active = _active_armatures(obj)
@@ -271,7 +299,20 @@ def _refusal(obj, bone_names: set[str]) -> str:
         return f"{obj.name} has a scale of zero: fix its transform first"
     keys = obj.data.shape_keys
     if keys is not None and not keys.use_relative:
-        return f"{obj.name} has absolute shape keys: Bind to Body reads relative shape keys only"
+        return f"{obj.name} has absolute shape keys: only relative shape keys can be read"
+    return ""
+
+
+def _refusal(obj, bone_names: set[str]) -> str:
+    """Why `obj` can't be bound as it is, or "" when it can."""
+    others = [o.name for o in bpy.data.objects if o.data == obj.data and o != obj]
+    if others:                                       # the weights live in the mesh: they'd change there too
+        return (f"{obj.name} shares its mesh with {', '.join(others)}: make it single user "
+                "(Object > Relations > Make Single User)")
+    why = _unfit(obj)
+    if why:
+        return why
+    keys = obj.data.shape_keys
     masked = [kb.name for kb in (keys.key_blocks if keys else ()) if kb.vertex_group in bone_names]
     if masked:                                       # binding replaces that group, and the key's shape with it
         return (f"{obj.name}'s shape keys {', '.join(masked)} are masked by vertex groups named after joints: "
@@ -358,7 +399,7 @@ class MFB_OT_bind_to_body(bpy.types.Operator):
                                        "from the head, assemble the head and the body with Combine Skeletons")
                 return {"CANCELLED"}
             sources.append(head)
-        targets, skipped = _targets(context)
+        targets, skipped = _targets(context.selected_objects)
         if not targets:
             self.report({"ERROR"}, "Select the meshes to bind" + (f" ({'; '.join(skipped)})" if skipped else ""))
             return {"CANCELLED"}
@@ -412,6 +453,8 @@ class MFB_OT_bind_to_body(bpy.types.Operator):
         for obj, rows, joints, weights in results:
             _write_groups(obj, names, rows, joints, weights)
             _attach(obj, arm, arm_inverse)
+            if PROP_GARMENT in obj:                      # it follows the body now, not a garment
+                del obj[PROP_GARMENT]
         if self.hide_body:
             for o in arm.children:
                 if o.type == "MESH" and o.get(PROP_ROLE) == "body" and rig.PROP_PREVIEW_MESH not in o:
@@ -451,6 +494,8 @@ class MFB_PT_bind(bpy.types.Panel):
         row = layout.row()
         row.enabled = bool(rigs and n)
         row.operator(MFB_OT_bind_to_body.bl_idname, icon="MOD_ARMATURE")
+        from . import garment                            # it imports this module
+        garment.draw_panel(layout, context)
         row = layout.row()
         row.enabled = bool(rigs) and any(o.type == "MESH" for o in context.selected_objects)
         row.operator("mfb.penetration_report", icon="MOD_PHYSICS")

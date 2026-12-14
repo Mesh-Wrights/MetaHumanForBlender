@@ -44,6 +44,8 @@ ready to animate. Then dress it in your own clothes and hair: **Bind to Body** s
 with the body's weights, the **Penetration Report** finds where the skin shows through them, in a
 pose or over a range of frames, and **Push Out** moves them back above the skin.
 
+**Bind to Garment** keeps buttons, pockets and belts on the cloth they sit on.
+
 ![The Character Assembler: a gallery of MetaHumans by picture, and the assembled character standing in the viewport](docs/images/howto/assembler.jpg)
 
 [Character Assembler →](docs/character-assembler.md)

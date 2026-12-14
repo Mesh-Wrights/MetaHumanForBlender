@@ -81,6 +81,39 @@ keys of bound meshes alone.
 The character's own meshes are never changed, and a hidden body stays in the rig:
 **Export to Unreal** still writes it. Run Bind to Body again after you move or reshape a mesh.
 
+### Buttons, pockets and belts: Bind to Garment
+
+Bind to Body gives a button the weights of the skin under it. Once you paint or smooth the shirt's
+own weights, the two disagree, and the button floats off the cloth or sinks into it as the arm
+bends. **Bind to Garment** (under **Bind to Body**) gives small pieces the weights of the garment
+they sit on.
+
+1. **Bind the garment** with Bind to Body, and paint its weights as you like.
+2. **Place the pieces on it**, with the character at rest.
+3. **Select the pieces, then the garment last**, so that it is the active object. Work in **Object
+   Mode**.
+4. **Click Bind to Garment** and choose the options:
+   - **Same Weights per Part** (on by default) is for buttons and buckles: each separate part of a
+     piece takes the weights of one point, the garment's nearest to the part's middle, so it no
+     longer bends with the cloth. Several buttons can be in one mesh. Turn it off for soft pieces
+     (pockets, patches, belts): each vertex then takes the weights of the garment's nearest point.
+     For both kinds, bind them in two goes.
+   - **Influences per Vertex**: as in Bind to Body.
+5. **After you change the garment's weights, click Update.** It copies them again, with the options
+   each piece was bound with: for the selected pieces, and for every piece of the selected
+   garments.
+
+Each piece remembers its garment, even renamed; the panel shows it for the active piece. A piece can
+be the garment of another one, such as a buckle on a belt: Update then does the belt first, and the
+buckle takes the belt's new weights. With the belt selected, Update replaces the belt's own weights
+too: if you painted them by hand, select the buckle instead. Bind to Body on a piece removes the link.
+
+Only the weights are copied. A piece follows the cloth closely, not exactly: where the weights change
+across a large face, the two can part a little. Near a joint, a button can still flatten, since its
+weights blend the rotations of the bones. A piece doesn't follow the garment's shape keys, its other
+modifiers (Cloth, Corrective Smooth) or a later edit of its shape: move the piece yourself, then click
+Update.
+
 ### Check where the skin shows through: Penetration Report
 
 **Penetration Report** (under **Bind to Body**) finds the vertices of your meshes that go under
@@ -224,6 +257,24 @@ because something on it depends on what was pushed or on the report.
   - *shape keys … are masked by vertex groups named after joints*: rename those groups, since
     binding replaces the groups named after joints;
   - *has a scale of zero*: fix the mesh's or the rig's scale.
+- **Bind to Garment is greyed out.** Select the pieces, then the garment last, in Object Mode.
+  **Update** needs a piece, or a garment that has pieces, in the selection.
+- **Bind to Garment or Update refuses the garment.** Nothing is changed until every piece can be
+  bound. Fix what the status bar names, then try again:
+  - *isn't bound to a character's rig*: run Bind to Body on the garment first;
+  - *uses Preserve Volume*, *Bone Envelopes*, *Multi Modifier* or a *vertex group as a mask*: turn
+    it off in the garment's Armature modifier, since the pieces couldn't deform the same way;
+  - *is off in renders* or *off in the viewport*: turn the garment's Armature modifier on in both, as
+    it will be on the pieces;
+  - *has modifiers that change its weights*: apply or remove the Data Transfer or Vertex Weight
+    modifier placed before the Armature modifier, on the garment or on the piece;
+  - *has no weight on the rig's bones*: paint the garment there; the message gives the first vertices;
+  - *follow each other in a loop*: bind one of the pieces named to another garment or to the body;
+  - *isn't in the view layer* or *isn't evaluated in the view layer*: show the garment's collection, or
+    turn off its **Disable in Viewports**. Blender doesn't keep the place of an object it doesn't show.
+    Update leaves a piece in that state as it is, names it, and updates the others.
+- **"… 's garment was deleted".** The piece keeps its weights. Bind it to another garment, or to the
+  body.
 - **A glove or a shoe moves with the wrong finger or toe.** A vertex between two fingers or toes
   can be nearer the next one, and takes its weights (the body's toes touch). Paint those vertices
   by hand in Weight Paint.

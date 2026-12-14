@@ -1,4 +1,4 @@
-"""Bind to Body maths (core/bind.py), in plain Python: no Blender, no Epic data.
+"""Bind to Body and Bind to Garment maths (core/bind.py), in plain Python: no Blender, no Epic data.
 
 python tests/bind_core_test.py
 """
@@ -89,3 +89,53 @@ try:
     check("limit refuses a cap of 0", False)
 except ValueError:
     check("limit refuses a cap of 0", True)
+
+# normalized: each vertex's weights sum to 1, or are 0 where Blender's Armature modifier leaves the vertex alone
+n = B.normalized(np.array([[0.5, 0.5], [0.05, 0.05], [0.3, 0.0], [1e-4, 0.0], [0.0, 0.0]]))
+check("normalized: rows that don't add up are scaled to 1", np.allclose(n[:3], [[0.5, 0.5], [0.5, 0.5], [1.0, 0.0]]),
+      str(n[:3].tolist()))
+check("normalized: too little weight to move a vertex counts as none", not n[3:].any(), str(n[3:].tolist()))
+
+# dense: back from entries to one row of slots per vertex
+r, j, w = np.array([0, 0, 2]), np.array([3, 5, 1]), np.array([0.25, 0.75, 1.0])
+dj, dw = B.dense(r, j, w, 4)
+check("dense: each row's entries in slots, 0 elsewhere", dj.tolist() == [[3, 5], [0, 0], [1, 0], [0, 0]]
+      and dw.tolist() == [[0.25, 0.75], [0, 0], [1, 0], [0, 0]], f"{dj.tolist()} {dw.tolist()}")
+check("dense: no entries", B.dense(r[:0], j[:0], w[:0], 2)[1].tolist() == [[0.0], [0.0]])
+
+# parts: joined by edges or at the same place, whatever the order of the vertices
+pts = np.array([[0.0, 0, 0], [5, 0, 0], [1, 0, 0], [6, 0, 0], [1, 1, 0], [9, 9, 9]])
+got = B.parts(pts, np.array([[0, 2], [4, 2], [3, 1]]))
+check("parts: one number per separate part, a lone vertex apart", got[0] == got[2] == got[4] and got[1] == got[3]
+      and set(got.tolist()) == {0, 1, 2}, str(got.tolist()))
+split = np.array([[0.0, 0, 0], [1, 0, 0], [1, 0, 0], [2, 0, 0], [1 + 1e-6, 0, 0]])      # a seam at x = 1
+got = B.parts(split, np.array([[0, 1], [2, 3]]))
+check("parts: a mesh split along a seam is one part, a vertex merely close isn't in it",
+      len(set(got[:4].tolist())) == 1 and got[4] != got[0], str(got.tolist()))
+got = B.parts(np.array([[0.0, 0, 0], [-0.0, 0, 0]]), np.zeros((0, 2), int))
+check("parts: 0 and -0 are the same place", got.tolist() == [0, 0], str(got.tolist()))
+chain = np.random.default_rng(1).permutation(20000)
+got = B.parts(np.arange(60000.0).reshape(-1, 3), np.stack([chain[:-1], chain[1:]], axis=1))
+check("parts: a long chain in any order is one part", len(got) == 20000 and not got.any())
+
+# middles: the bounding box's, not the mean of the vertices
+got = B.middles(np.array([[0.0, 0, 0], [2, 0, 0], [0.1, 0, 0], [0.2, 0, 0], [5, 5, 5]]), np.array([0, 0, 0, 0, 1]))
+check("middles: detail on one side doesn't move it", np.allclose(got, [[1, 0, 0], [5, 5, 5]]), str(got.tolist()))
+
+# needed: a corner counts when the point is further from the opposite edge than the rounding of the points
+tri = [np.repeat([p], 5, axis=0) for p in ((0.0, 0, 0), (0.02, 0, 0), (0, 0.02, 0))]
+got = B.needed(np.array([[0.5, 0.5, 0.0], [0.5, 0.49999, 0.00001], [0.4996, 0.4996, 0.0008], [1.0, 0, 0],
+                         [1 / 3, 1 / 3, 1 / 3]]), *tri, 2e-6)
+check("needed: on an edge, or off it by a rounding, the opposite corner doesn't count; further, it does",
+      got.tolist() == [[True, True, False], [True, True, False], [True, True, True], [True, False, False],
+                       [True, True, True]], str(got.tolist()))
+point = np.zeros((1, 3))
+check("needed: every corner of a triangle without area counts", B.needed(np.full((1, 3), 1 / 3), point, point, point,
+                                                                         2e-6).all())
+
+# spread: targets take whole rows, in any order
+r, j, w = np.array([0, 0, 1, 2, 2]), np.array([3, 5, 1, 0, 9]), np.array([0.25, 0.75, 1.0, 0.4, 0.6])
+sr, sj, sw = B.spread(r, j, w, np.array([2, 0, 0, 1]))
+check("spread: each target gets its source row's entries", sr.tolist() == [0, 0, 1, 1, 2, 2, 3]
+      and sj.tolist() == [0, 9, 3, 5, 3, 5, 1] and sw.tolist() == [0.4, 0.6, 0.25, 0.75, 0.25, 0.75, 1.0],
+      f"{sr.tolist()} {sj.tolist()}")

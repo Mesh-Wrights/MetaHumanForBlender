@@ -115,11 +115,12 @@ def export_meshes(armature, scene, selected=None) -> tuple[list, list]:
     The rig's mesh children, and the meshes of the scene that an Armature modifier (on in the viewport or in
     renders) deforms with the rig (clothes bound to it but parented elsewhere, or not at all), whatever the
     objects' visibility; never the meshes
-    the Game LOD preview builds. With selected (a list of objects), only those of them; the selected meshes
-    the rig doesn't deform are returned second, so the caller can name them.
+    the Game LOD preview builds, nor a child in no scene (deleted, but still in the file: something points at it, such
+    as a piece bound to it with Bind to Garment). With selected (a list of objects), only those of them; the selected
+    meshes the rig doesn't deform are returned second, so the caller can name them.
     """
     def eligible(o):
-        return o.type == "MESH" and not o.get(game_lod.PROP_BUILT)
+        return o.type == "MESH" and not o.get(game_lod.PROP_BUILT) and bool(o.users_scene)
     meshes = [o for o in armature.children if eligible(o)]
     seen = set(meshes)
     for o in scene.objects:
