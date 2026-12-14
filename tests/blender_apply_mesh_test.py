@@ -1,6 +1,6 @@
 """Headless test: expression shapes and the neutral taken from meshes the Expression Editor didn't make.
 
-blender -b --factory-startup --python tests/blender_apply_mesh_test.py -- <head.dna> <out_dir>
+blender -b --factory-startup --python tests/blender_apply_mesh_test.py -- <head.dna> <out_dir> [<body.dna>]
 
 Six copies of the same head, assembled in one file at the same place:
 - A: Sculpt Expression and Apply Sculpt on jawOpen; B: Apply From Mesh with a copy of A's sculpt mesh. B's DNA must
@@ -12,6 +12,10 @@ Six copies of the same head, assembled in one file at the same place:
   way leave everything as it was; locked, unnamed and joint-posed expressions are skipped and reported.
 - D, moved, turned and scaled: an exact copy of the posed head, alone or parented to the armature, and Sculpt
   Expression then Apply Sculpt with no edit, all add nothing.
+- Vertex order (#73): each tool refuses a mesh with the head's vertex count in another order (the source, the sculpt
+  mesh, the head, a lower LOD; stored that way, or by a modifier), and nothing changes, a running game LOD preview
+  and the pose of G, a head without a face board, included, nor that of H, with a body (given <body.dna>). A
+  triangulated source is taken as the original; a mesh with points only is taken too, with a warning.
 """
 import sys
 import traceback
@@ -25,11 +29,11 @@ sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import expression_ui as XU, pose_ui, rig  # noqa: E402
+from mfb.blender import expression_ui as XU, game_lod as G, pose_ui, rig  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble  # noqa: E402
-from mfb.core import expression as X  # noqa: E402
+from mfb.core import expression as X, topology as T  # noqa: E402
 
-head_path, out = sys.argv[sys.argv.index("--") + 1:][:2]
+head_path, out, *body_path = sys.argv[sys.argv.index("--") + 1:][:3]
 Path(out).mkdir(parents=True, exist_ok=True)
 out = Path(__import__("tempfile").mkdtemp(dir=out, prefix="run_"))    # the .blend and working copies: this run's
 reset_scene()
@@ -116,6 +120,104 @@ def mesh_like(arm, name, coords, coll=None):
     obj.data.update()
     (coll or ctx.scene.collection).objects.link(obj)
     return obj
+
+
+def reordered(me, order):
+    """A copy of a mesh, without shape keys, with the same shape: vertex i is now number order[i]."""
+    co = np.zeros(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", co)
+    new = np.empty((len(order), 3), np.float32)
+    new[order] = co.reshape(-1, 3)
+    out = bpy.data.meshes.new(me.name)
+    out.from_pydata(new.tolist(), [], [order[list(p.vertices)].tolist() for p in me.polygons])
+    return out
+
+
+def swapped(me):
+    """The order in which two vertices of a mesh, far apart, are exchanged."""
+    order = np.arange(len(me.vertices))
+    order[[0, len(order) // 2]] = order[[len(order) // 2, 0]]
+    return order
+
+
+def points_only(me):
+    out = bpy.data.meshes.new(me.name)
+    out.from_pydata([tuple(v.co) for v in me.vertices], [], [])
+    return out
+
+
+def nodes_modifier(obj, name):
+    """(a Geometry Nodes modifier with an empty group, the group, its input socket, its output socket)"""
+    g = bpy.data.node_groups.new(name, "GeometryNodeTree")
+    for way in ("INPUT", "OUTPUT"):
+        g.interface.new_socket("Geometry", in_out=way, socket_type="NodeSocketGeometry")
+    mod = obj.modifiers.new(name, "NODES")
+    mod.node_group = g
+    return mod, g, g.nodes.new("NodeGroupInput").outputs[0], g.nodes.new("NodeGroupOutput").inputs[0]
+
+
+def points_modifier(obj):
+    """A modifier that leaves the vertices alone, without edges or faces."""
+    mod, g, start, end = nodes_modifier(obj, "Points")
+    delete = g.nodes.new("GeometryNodeDeleteGeometry")
+    delete.domain, delete.mode = "EDGE", "EDGE_FACE"
+    g.links.new(start, delete.inputs["Geometry"])
+    g.links.new(delete.outputs[0], end)
+    return mod
+
+
+def only_when(mod, attr, sign):
+    """Show a modifier only when the raw attribute is above (">") or below ("<") 0.5."""
+    arm = mod.id_data.parent
+    curve = mod.id_data.driver_add(f'modifiers["{mod.name}"].show_viewport')
+    var = curve.driver.variables.new()
+    var.name = "v"
+    var.targets[0].id = arm
+    var.targets[0].data_path = f'pose.bones["{rig.FACE_ROOT}"]["{attr}"]'
+    curve.driver.expression = f"v {sign} 0.5"
+    return mod
+
+
+def shown(arm):
+    """What the character's face shows: every bone's transforms and every mesh's shape weights and wrinkle values."""
+    return ([np.array(b.matrix_basis).tolist() for b in arm.pose.bones],
+            {o.name: [k.value for k in o.data.shape_keys.key_blocks] for o in arm.children
+             if o.type == "MESH" and o.data.shape_keys},
+            [{k: o[k] for k in o.keys() if k.startswith("wm_")} for o in arm.children if o.type == "MESH"],
+            {k: v for k, v in arm.pose.bones[rig.FACE_ROOT].items() if isinstance(v, (int, float))})
+
+
+def coords(me):
+    co = np.zeros(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", co)
+    return co
+
+
+def reverse_modifier(obj):
+    """A modifier that numbers the vertices from the last to the first."""
+    mod, g, start, end = nodes_modifier(obj, "Reverse")
+    sort, index, minus = (g.nodes.new(t) for t in (
+        "GeometryNodeSortElements", "GeometryNodeInputIndex", "ShaderNodeMath"))
+    sort.domain, minus.operation = "POINT", "MULTIPLY"
+    minus.inputs[1].default_value = -1.0
+    g.links.new(index.outputs[0], minus.inputs[0])
+    g.links.new(minus.outputs[0], sort.inputs["Sort Weight"])
+    g.links.new(start, sort.inputs["Geometry"])
+    g.links.new(sort.outputs[0], end)
+    return mod
+
+
+class Op:
+    """Stands in for an operator, to read the warnings of one that finishes."""
+    def __init__(self, cls):
+        self.cls, self.reports = cls, []
+
+    def report(self, kind, text):
+        self.reports.append((set(kind), text))
+
+    def run(self):
+        done = self.cls.execute(self, ctx)
+        return done, [t for k, t in self.reports if "WARNING" in k]
 
 
 def nudged(coords, mm):
@@ -226,8 +328,10 @@ try:
     check("Apply Sculpt on A", err is None, err or "")
     select(arms["B"], "jawOpen")
     st.source_mesh = scan
+    tri = scan.modifiers.new("Triangulate", "TRIANGULATE")      # as it shows: other faces, the same vertex order
     err = run(bpy.ops.mfb.expr_apply_mesh)
-    check("Apply From Mesh on B", err is None, err or "")
+    scan.modifiers.remove(tri)
+    check("Apply From Mesh on B, with the mesh triangulated", err is None, err or "")
     a, b = shapes(arms["A"], watched), shapes(arms["B"], watched)
     check("B's DNA is A's: same deltas, same propagated channels",
           same(a, b) and any(np.abs(x).max() > 0 for x in a[jaw]), f"{sum(len(v) for v in b.values())} channels")
@@ -235,13 +339,27 @@ try:
 
     # --- what B can't use: nothing changes
     before, n_channels = shapes(arms["B"], watched), channel_count(arms["B"])
-    keys_before = keys_of(head_of(arms["B"]))
+    keys_before, commits = keys_of(head_of(arms["B"])), pose_ui.commits
+    copy_b = Path(arms["B"]["mfb_head_dna"])
+    bytes_b = copy_b.read_bytes()
     small = bpy.data.objects.new("small", bpy.data.meshes.new("small"))
     small.data.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
     ctx.scene.collection.objects.link(small)
     st.source_mesh = small
     err = run(bpy.ops.mfb.expr_apply_mesh)
     check("a mesh with another vertex count is refused", err is not None and "vertices" in err, err or "ran")
+    mixed = bpy.data.objects.new("mixed", reordered(scan.data, swapped(scan.data)))
+    ctx.scene.collection.objects.link(mixed)
+    st.source_mesh = mixed
+    err = run(bpy.ops.mfb.expr_apply_mesh)
+    check("a mesh with two vertices exchanged is refused, by name", err is not None and "another vertex order" in err
+          and "The faces of mixed" in err, err or "ran")
+    st.source_mesh = scan
+    turn = reverse_modifier(scan)
+    err = run(bpy.ops.mfb.expr_apply_mesh)
+    scan.modifiers.remove(turn)
+    check("one whose modifier reorders its vertices too", err is not None and "another vertex order" in err,
+          err or "ran")
     st.source_mesh = head_of(arms["B"])
     err = run(bpy.ops.mfb.expr_apply_mesh)
     check("the head itself is refused", err is not None and "own head" in err, err or "ran")
@@ -277,8 +395,10 @@ try:
         check("Sculpt Expression refuses it too, the head left shown",
               err is not None and "pose of the joints" in err and not head_of(arms["B"]).hide_get()
               and sculpts == len([o for o in bpy.data.objects if "mfb_sculpt_for" in o]), err or "ran")
-    check("and B's DNA and shape keys are unchanged", same(before, shapes(arms["B"], watched), atol=0)
-          and channel_count(arms["B"]) == n_channels and same_keys(keys_before, keys_of(head_of(arms["B"]))))
+    check("and B's DNA, shape keys and working copy are unchanged", same(before, shapes(arms["B"], watched), atol=0)
+          and channel_count(arms["B"]) == n_channels and same_keys(keys_before, keys_of(head_of(arms["B"])))
+          and pose_ui.commits == commits and Path(arms["B"]["mfb_head_dna"]) == copy_b
+          and copy_b.read_bytes() == bytes_b)
 
     # --- Apply Collection, the meshes in opposite orders: C/D carry, E/F keep
     pose_of = {c: posed(arms["C"], graph[c].name) for c in (jaw, combo, two, three)}
@@ -340,7 +460,14 @@ try:
     err = run(bpy.ops.mfb.expr_apply_collection)
     check("a mesh with another vertex count is refused", err is not None and "Nothing applied" in err, err or "ran")
     bpy.data.objects.remove(small_c)
-    mesh_like(arms["C"], "y", targets[combo], bad)[XU.EXPRESSION_PROP] = graph[combo].name
+    good_y = mesh_like(arms["C"], "y", targets[combo], bad)
+    good_y[XU.EXPRESSION_PROP] = graph[combo].name
+    own_y = good_y.data
+    good_y.data = reordered(own_y, swapped(own_y))
+    err = run(bpy.ops.mfb.expr_apply_collection)
+    good_y.data = own_y
+    check("one mesh in another vertex order among good ones: nothing is applied", err is not None
+          and "Nothing applied: The faces of y" in err and "jawOpen" not in err, err or "ran")
     head_c, evaluated, calls = head_of(arms["C"]), XU._evaluated_coords, []
     XU._set_raw(arms["C"], {next(a for a in rig.runtime(arms["C"], "head").raw_attrs if "_q" not in a): 0.4})
     jaw_attr = next(iter(XU._expression_values(arms["C"], graph, jaw)))
@@ -354,6 +481,12 @@ try:
             calls.append(1)
             return co[:1] if len(calls) >= 2 else co
         return co
+    turn = reverse_modifier(head_c)
+    err = run(bpy.ops.mfb.expr_apply_collection)
+    head_c.modifiers.remove(turn)
+    check("a modifier on the head that reorders its vertices: nothing is applied, the pose given back",
+          err is not None and "changes its vertex order" in err and "Nothing applied" in err
+          and XU._pose_state(arms["C"]) == pose_before, err or "ran")
     XU._evaluated_coords = cut
     try:
         err = run(bpy.ops.mfb.expr_apply_collection)
@@ -443,6 +576,13 @@ try:
     check("on a moved rig, an exact copy of the posed head adds nothing",
           err is None and biggest(before, shapes(d, [jaw])) < 1e-3,
           err or f"{biggest(before, shapes(d, [jaw])):.6f} cm")
+    own_exact = exact.data
+    exact.data = points_only(own_exact)
+    done, warned = Op(XU.MFB_OT_expr_apply_mesh).run()
+    exact.data = own_exact
+    check("its points alone are taken too, with a warning that their order couldn't be checked",
+          done == {"FINISHED"} and biggest(before, shapes(d, [jaw])) < 1e-3
+          and any("exact has no edges" in w for w in warned), str(warned))
     child = mesh_like(d, "exact_child", posed(d, "jawOpen"))
     child.parent = d
     child.matrix_parent_inverse = d.matrix_world.inverted()
@@ -484,6 +624,42 @@ try:
     check("a lower LOD with two meshes is refused, the head given back", err is not None and "meshes for" in err
           and same_keys(keys_b, keys_of(head)) and same_keys(keys_lod1, keys_of(lod1)), err or "ran")
     bpy.data.objects.remove(dup)
+    own_neutral, own_lod1, dna_b, commits = neutral.data, lod1.data, XU._dna(arms["B"]), pose_ui.commits
+    positions_b = [m.positions.copy() for m in dna_b.meshes]
+
+    def b_unchanged():
+        return (same_keys(keys_b, keys_of(head)) and XU._dna(arms["B"]) is dna_b and pose_ui.commits == commits
+                and all(np.array_equal(m.positions, p) for m, p in zip(dna_b.meshes, positions_b)))
+    neutral.data = reordered(own_neutral, swapped(own_neutral))
+    err = run(bpy.ops.mfb.expr_neutral_from_mesh)
+    neutral.data = own_neutral
+    check("Neutral From Mesh: a mesh with two vertices exchanged is refused, nothing changed", err is not None
+          and "The faces of scan_neutral suggest another vertex order" in err and b_unchanged(), err or "ran")
+    wrong = lod1.data = reordered(own_lod1, swapped(own_lod1))
+    wrong_co = coords(wrong)
+    G.start(arms["B"], dna_b, 2)
+    built = [o for o in arms["B"].children if G.PROP_BUILT in o]
+    for label, op in (("Neutral From Mesh", bpy.ops.mfb.expr_neutral_from_mesh),
+                      ("Apply Neutral", bpy.ops.mfb.expr_apply_neutral)):
+        err = run(op)
+        check(f"{label}: a lower LOD in another vertex order is refused, nothing changed, the game LOD preview still on",
+              err is not None and "another vertex order" in err and "turn off Update Lower LODs" in err
+              and b_unchanged() and lod1.data == wrong and np.array_equal(coords(wrong), wrong_co)
+              and G.previewing(arms["B"]) and built
+              and built == [o for o in arms["B"].children if G.PROP_BUILT in o], err or "ran")
+    lod1.data = own_lod1
+    lod2 = next(o for o in built if o.data.name.startswith("head_lod2_mesh"))
+    twin = lod2.copy()                              # the user's, as Shift+D makes it: it stays when the preview ends
+    twin.data = reordered(lod2.data, swapped(lod2.data))
+    ctx.scene.collection.objects.link(twin)
+    for label, op in (("Neutral From Mesh", bpy.ops.mfb.expr_neutral_from_mesh),
+                      ("Apply Neutral", bpy.ops.mfb.expr_apply_neutral)):
+        err = run(op)
+        check(f"{label}: so is a copy of a preview mesh, in another vertex order", err is not None
+              and f"The faces of {twin.name} suggest another vertex order" in err and b_unchanged()
+              and G.previewing(arms["B"]) and twin.get(G.PROP_BUILT) == lod2.get(G.PROP_BUILT), err or "ran")
+    bpy.data.objects.remove(twin)
+    G.stop(arms["B"])
     real_copy = XU.copy
     XU.copy = __import__("types").SimpleNamespace(deepcopy=lambda *a, **k: (_ for _ in ()).throw(MemoryError("nm")))
     try:
@@ -539,8 +715,9 @@ try:
           err is not None and "disk full" in err and same_keys(keys_b, keys_of(head))
           and same_keys(keys_lod1, keys_of(lod1)) and XU._dna(arms["B"]) is dna_b
           and np.abs(np.array([b.head_local for b in arms["B"].data.bones]) - bones_b).max() < 1e-6, err or "ran")
+    neutral.modifiers.new("Triangulate", "TRIANGULATE")
     err = run(bpy.ops.mfb.expr_neutral_from_mesh)
-    check("Neutral From Mesh on B, again", err is None, err or "")
+    check("Neutral From Mesh on B, again, with the mesh triangulated", err is None, err or "")
     check("a body mesh with a head LOD's index is left alone", same_keys(body_keys, keys_of(body)))
     bpy.data.objects.remove(body)
     moved_b = np.abs(np.array([b.head_local for b in arms["B"].data.bones]) - bones_b).max()
@@ -561,6 +738,41 @@ try:
     check("the DNA's neutral is the mesh",
           np.abs(dna.meshes[int(head["mfb_mesh_index"])].positions - XU._to_dna(space, new_basis)).max() < 1e-4,
           st.status)
+
+    neutral.modifiers.clear()
+    neutral.data = points_only(neutral.data)
+    neutral.data.vertices[0].co.y -= 0.001
+    neutral.data.update()
+    lod1.data = points_only(own_lod1)
+    done, warned = Op(XU.MFB_OT_expr_neutral_from_mesh).run()
+
+    def unchecked(warned):
+        return sorted(w.split(" has no edges")[0] for w in warned if "has no edges: its vertex order" in w)
+    check("Neutral From Mesh takes points alone, with a warning that their order couldn't be checked; a lower LOD too",
+          done == {"FINISHED"} and unchecked(warned) == sorted(["scan_neutral", lod1.name])
+          and np.abs(XU._world(head, XU._basis_coords(head))
+                     - XU._world(neutral, XU._basis_coords(neutral))).max() < 1e-6, str(warned))
+    G.start(arms["B"], XU._dna(arms["B"]), 2)
+    lod2 = next(o for o in arms["B"].children if G.PROP_BUILT in o and o.data.name.startswith("head_lod2_mesh"))
+    twin = lod2.copy()
+    twin.data = lod2.data.copy()
+    ctx.scene.collection.objects.link(twin)
+    twin_co = coords(twin.data)
+    XU._set_basis(head, XU._local(head, nudged(XU._world(head, XU._basis_coords(head)), 1)))
+    err = run(bpy.ops.mfb.expr_apply_neutral)
+    dna = XU._dna(arms["B"])
+    off = np.abs(XU._basis_coords(twin) - XU._to_blender(
+        XU._space(arms["B"], dna), dna.meshes[int(twin["mfb_mesh_index"])].positions)).max()
+    check("Apply Neutral ends the game LOD preview, and a copy of a preview mesh moves with the neutral, like a lower "
+          "LOD", err is None and not G.previewing(arms["B"]) and G.PROP_BUILT not in twin and off < 1e-6
+          and np.abs(coords(twin.data) - twin_co).max() > 5e-4, err or f"{off:.2e}")
+    bpy.data.objects.remove(twin)
+    head.data = points_only(head.data)
+    head.data.vertices[0].co.y += 0.001
+    head.data.update()
+    done, warned = Op(XU.MFB_OT_expr_apply_neutral).run()
+    check("Apply Neutral: the same warning for the head and a lower LOD left without edges, once each",
+          done == {"FINISHED"} and unchecked(warned) == sorted([head.name, lod1.name]), str(warned))
 
     # --- A moved: a sculpt made before sculpts stood over the head (head coordinates, at the origin) adds nothing
     st.mode = "EXPRESSION"
@@ -698,6 +910,177 @@ try:
     check("with no head, it is refused", err is not None and "no assembled LOD 0 head" in err, err or "ran")
     head_a.parent = arms["A"]
     check("and A's DNA is unchanged", same(before, shapes(arms["A"], [jaw]), atol=0))
+
+    # --- vertex order on E: the sculpt mesh, a modifier on the head, then the head itself
+    e_arm, head = arms["E"], head_of(arms["E"])
+    select(e_arm, "jawOpen")
+    objects = set(bpy.data.objects)
+    for label, drive, add in (("order", "RAW", reverse_modifier),
+                              ("count", "BOARD", lambda o: o.modifiers.new("Subsurf", "SUBSURF"))):
+        XU._set_raw(e_arm, {jaw_attr: 0.35})
+        e_arm[rig.PROP_DRIVE] = drive
+        rig.update_rig(e_arm, force=True)           # on the board, the raw values follow it
+        ctx.view_layer.update()
+        pose_before = XU._pose_state(e_arm)
+        mod = add(head)
+        err = run(bpy.ops.mfb.expr_sculpt)
+        head.modifiers.remove(mod)
+        check(f"Sculpt Expression: a modifier on the head that changes its vertex {label} is refused; no sculpt mesh, "
+              f"the head shown, its pose and drive mode ({drive}) given back", err is not None
+              and f"changes its vertex {label}" in err and set(bpy.data.objects) == objects and not head.hide_get()
+              and XU._pose_state(e_arm) == pose_before
+              and (drive == "BOARD" or abs(pose_before[1][jaw_attr] - 0.35) < 1e-6), err or "ran")
+    before, n_channels = shapes(e_arm, watched), channel_count(e_arm)
+    keys_before, commits = keys_of(head), pose_ui.commits
+    copy_e = Path(e_arm["mfb_head_dna"])
+    bytes_e = copy_e.read_bytes()
+
+    e_mesh = XU._dna(e_arm).meshes[int(head["mfb_mesh_index"])]
+    layout_e = e_mesh.faces, e_mesh.layout_positions, len(e_mesh.positions)
+
+    def e_unchanged():
+        return (same(before, shapes(e_arm, watched), atol=0) and channel_count(e_arm) == n_channels
+                and same_keys(keys_before, keys_of(head)) and pose_ui.commits == commits
+                and Path(e_arm["mfb_head_dna"]) == copy_e and copy_e.read_bytes() == bytes_e)
+    bpy.ops.mfb.expr_sculpt()
+    head.hide_set(False)
+    sculpt = next(o for o in ctx.scene.objects if o.get("mfb_sculpt_rig") == e_arm)
+    own_sculpt = sculpt.data
+    sculpt.data = reordered(own_sculpt, swapped(own_sculpt))
+    err = run(bpy.ops.mfb.expr_apply_sculpt)
+    check("Apply Sculpt: a sculpt mesh with two vertices exchanged is refused, kept, nothing changed",
+          err is not None and f"The faces of {sculpt.name} suggest another vertex order" in err
+          and sculpt.name in bpy.data.objects and e_unchanged(), err or "ran")
+    sculpt.data = own_sculpt
+    turn = reverse_modifier(head)
+    err = run(bpy.ops.mfb.expr_apply_sculpt)
+    st.source_mesh = scan
+    err2 = run(bpy.ops.mfb.expr_apply_mesh)
+    head.modifiers.remove(turn)
+    check("a modifier on the head that reorders its vertices: Apply Sculpt and Apply From Mesh refuse, nothing changed",
+          all(e is not None and "changes its vertex order" in e for e in (err, err2)) and e_unchanged(),
+          f"{err} / {err2}")
+
+    XU._set_raw(e_arm, {})                          # the face at rest while Apply Sculpt is clicked
+    turn = only_when(reverse_modifier(head), jaw_attr, ">")
+    now = len(T.out_of_place(XU._evaluated_topology(ctx, head)[1], *layout_e))
+    err = run(bpy.ops.mfb.expr_apply_sculpt)
+    head.driver_remove('modifiers["Reverse"].show_viewport')
+    head.modifiers.remove(turn)
+    check("Apply Sculpt: a modifier that reorders the head only in the sculpt's expression is refused, nothing changed",
+          now == 0 and err is not None and "changes its vertex order in jawOpen" in err and e_unchanged(),
+          f"{now} {err or 'ran'}")
+    st.keep_sculpt = True
+    for label, add, sign, names in (
+            ("one that reorders it only outside that expression is accepted", reverse_modifier, "<", []),
+            ("one that leaves it points only there is accepted with a warning", points_modifier, ">", [head.name])):
+        turn = only_when(add(head), jaw_attr, sign)
+        mod_name = turn.name
+        XU._set_raw(e_arm, {})
+        now = len(T.out_of_place(XU._evaluated_topology(ctx, head)[1], *layout_e))
+        done, warned = Op(XU.MFB_OT_expr_apply_sculpt).run()
+        head.driver_remove(f'modifiers["{mod_name}"].show_viewport')
+        head.modifiers.remove(turn)
+        check(f"Apply Sculpt: {label}", done == {"FINISHED"} and unchecked(warned) == names
+              and (now > 0) == (sign == "<"), f"{now} {warned}")
+    sculpt.data = points_only(own_sculpt)
+    points_modifier(head)
+    said = {}
+    one = bpy.data.collections.new("one")
+    ctx.scene.collection.children.link(one)
+    mesh_like(arms["C"], "jawOpen", targets[jaw], one)
+    st.source_mesh, st.source_collection = scan, one
+    for label, cls in (("Apply Sculpt", XU.MFB_OT_expr_apply_sculpt), ("Apply From Mesh", XU.MFB_OT_expr_apply_mesh),
+                       ("Apply Collection", XU.MFB_OT_expr_apply_collection),
+                       ("Sculpt Expression", XU.MFB_OT_expr_sculpt)):
+        done, warned = Op(cls).run()
+        said[label] = (done == {"FINISHED"}, unchecked(warned))
+    head.modifiers.remove(head.modifiers["Points"])
+    head.hide_set(False)
+    check("a head that shows points only: each tool warns once that its order couldn't be checked, and Apply Sculpt "
+          "for a sculpt mesh without edges too", said == {
+              "Apply Sculpt": (True, sorted([sculpt.name, head.name])), "Apply From Mesh": (True, [head.name]),
+              "Apply Collection": (True, [head.name]), "Sculpt Expression": (True, [head.name])}, str(said))
+    for o in G.sculpts(e_arm, ctx.scene.objects):
+        if o != sculpt:
+            bpy.data.objects.remove(o)
+    sculpt.data = own_sculpt
+    st.keep_sculpt = False
+    before, n_channels, commits = shapes(e_arm, watched), channel_count(e_arm), pose_ui.commits
+    copy_e = Path(e_arm["mfb_head_dna"])
+    bytes_e = copy_e.read_bytes()
+
+    bpy.ops.object.select_all(action="DESELECT")
+    ctx.view_layer.objects.active = head
+    head.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.sort_elements(type="REVERSE", elements={"VERT"})
+    bpy.ops.object.mode_set(mode="OBJECT")
+    keys_before = keys_of(head)                     # in the new order: the tools must leave them so
+    ctx.view_layer.objects.active = e_arm
+    neutral_e = mesh_like(arms["C"], "neutral_e", nudged(rest, 1))
+    objects = set(bpy.data.objects)
+    said = {}
+    for label, op, mode in (("Sculpt Expression", bpy.ops.mfb.expr_sculpt, "EXPRESSION"),
+                            ("Apply Sculpt", bpy.ops.mfb.expr_apply_sculpt, "EXPRESSION"),
+                            ("Apply From Mesh", bpy.ops.mfb.expr_apply_mesh, "EXPRESSION"),
+                            ("Apply Collection", bpy.ops.mfb.expr_apply_collection, "EXPRESSION"),
+                            ("Neutral From Mesh", bpy.ops.mfb.expr_neutral_from_mesh, "NEUTRAL"),
+                            ("Apply Neutral", bpy.ops.mfb.expr_apply_neutral, "NEUTRAL")):
+        st.mode = mode
+        st.source_mesh = neutral_e if mode == "NEUTRAL" else scan
+        said[label] = run(op)
+    check("the head after Mesh > Sort Elements: every tool refuses it and says to assemble it again",
+          all(e is not None and f"The faces of {head.name} suggest another vertex order than its DNA mesh" in e
+              for e in said.values()), str({k: e and e[:60] for k, e in said.items()}))
+    check("and nothing changed: the DNA, the shape keys, the working copy, the objects", e_unchanged()
+          and set(bpy.data.objects) == objects)
+
+    # --- G, a head without a face board: its rig doesn't run in Face Board mode, so a refusal has to write back the
+    # pose it showed, set by hand
+    g_arm = assemble(AssembleOptions(head_dna=head_path, name="G", materials=False, lods={0},
+                                     face_board=False))["armatures"]["head"]
+    head = head_of(g_arm)
+    st.mode = "EXPRESSION"
+    select(g_arm, "jawOpen")
+    driven = sorted(rig.driven_bones(rig.runtime(g_arm, "head")))
+    g_arm.pose.bones[driven[3]].rotation_euler = (0.1, 0.02, 0.0)
+    head.data.shape_keys.key_blocks[5].value = 0.6
+    ctx.view_layer.update()
+    for label, op in (("Sculpt Expression", bpy.ops.mfb.expr_sculpt), ("Apply From Mesh", bpy.ops.mfb.expr_apply_mesh),
+                      ("Apply Collection", bpy.ops.mfb.expr_apply_collection)):
+        st.source_mesh = scan
+        turn = reverse_modifier(head)
+        was = shown(g_arm), g_arm.get(rig.PROP_DRIVE)
+        err = run(op)
+        head.modifiers.remove(turn)
+        check(f"{label} refused on a head without a face board: its bones, shape weights and wrinkles are given back",
+              err is not None and "changes its vertex order" in err and was[1] != "RAW"
+              and (shown(g_arm), g_arm.get(rig.PROP_DRIVE)) == was
+              and abs(was[0][1][head.name][5] - 0.6) < 1e-6, err or "ran")
+
+    # --- H, with a body on one skeleton: posing the face runs the body rig, which writes over a bone adjusted by hand
+    if body_path:
+        h_arm = assemble(AssembleOptions(head_dna=head_path, body_dna=body_path[0], name="H", materials=False,
+                                         lods={0}))["armatures"]["head"]
+        head = head_of(h_arm)
+        select(h_arm, "jawOpen")
+        only_body = rig.driven_bones(rig.runtime(h_arm, "body")) - rig.driven_bones(rig.runtime(h_arm, "head"))
+        bone = h_arm.pose.bones[min(only_body)]
+        bone.location, bone.rotation_euler = (0.01, 0.0, 0.02), (0.1, 0.0, 0.2)
+        ctx.view_layer.update()
+        for label, op in (("Sculpt Expression", bpy.ops.mfb.expr_sculpt),
+                          ("Apply From Mesh", bpy.ops.mfb.expr_apply_mesh)):
+            turn = reverse_modifier(head)
+            was = shown(h_arm)
+            err = run(op)
+            head.modifiers.remove(turn)
+            check(f"{label} refused on a character with a body: a body bone adjusted by hand stays so ({bone.name})",
+                  err is not None and "changes its vertex order" in err and shown(h_arm) == was
+                  and abs(bone.location.x - 0.01) < 1e-6, err or "ran")
+    else:
+        print("[INFO] no body DNA given: the character with a body isn't checked")
 except Exception as exc:
     traceback.print_exc()
     check("the suite ran to the end", False, f"{type(exc).__name__}: {exc}")

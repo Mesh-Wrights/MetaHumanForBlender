@@ -71,6 +71,9 @@ jobs:
       - name: Normals maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/normals_core_test.py
+      - name: Vertex order
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/topology_core_test.py
       - name: Fit Report maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/fit_core_test.py
