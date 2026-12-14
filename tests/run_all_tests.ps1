@@ -53,7 +53,8 @@ Run-Suite "Face Rig LOD (Blender)" { & $blender -b --factory-startup --python te
 Run-Suite "Pose Editor (Blender)" { & $blender -b --factory-startup --python tests\blender_pose_test.py -- $arch "$out\pose" }
 Run-Suite "Expression Ed. (Blender)" { & $blender -b --factory-startup --python tests\blender_expression_test.py -- $tmpl "$out\expr" }
 Run-Suite "Sculpt owner (Blender)" { & $blender -b --factory-startup --python tests\blender_sculpt_owner_test.py -- $tmpl "$out\sculpt_owner" }
-Run-Suite "Apply from mesh (Blender)" { & $blender -b --factory-startup --python tests\blender_apply_mesh_test.py -- $tmpl "$out\apply_mesh" }
+Run-Suite "Apply from mesh (Blender)" { & $blender -b --factory-startup --python tests\blender_apply_mesh_test.py -- $tmpl "$out\apply_mesh" "$arch\SKM_Body.dna" }
+Run-Suite "Vertex order" { & $py tests\topology_core_test.py $tmpl "$arch\SKM_Face.dna" }
 Run-Suite "Normals" { & $py tests\normals_core_test.py $tmpl }
 Run-Suite "Head normals (Blender)" { & $blender -b --factory-startup --python tests\blender_normals_test.py -- $tmpl "$out\normals" "$arch\SKM_Body.dna" }
 Run-Suite "Neck seam (Blender)" { & $blender -b --factory-startup --python tests\blender_neck_seam_test.py -- "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" "$out\neck_seam" }
@@ -75,9 +76,12 @@ Run-Suite "Bake Rig Animation (Blender)" { & $blender -b --factory-startup --pyt
 Run-Suite "Updates (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_updates_test.py }
 Run-Suite "Bind maths" { & $py tests\bind_core_test.py }
 Run-Suite "Bind to Body (Blender)" { & $blender -b --factory-startup --python tests\blender_bind_test.py -- $arch "$out\bind" }
+Run-Suite "Bind to Garment (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_garment_test.py -- $arch "$out\garment" }
 Run-Suite "Left-handed DNA (Blender)" { & $blender -b --factory-startup --python tests\blender_handedness_test.py -- $arch "$out\handedness" @leftFiles }
 Run-Suite "Penetration maths" { & $py tests\penetration_core_test.py }
 Run-Suite "Penetration Report (Blender)" { & $blender -b --factory-startup --python tests\blender_penetration_test.py -- $arch "$out\penetration" }
+Run-Suite "Push Out maths" { & $py tests\pushout_core_test.py }
+Run-Suite "Push Out (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_pushout_test.py -- $arch "$out\pushout" }
 Run-Suite "Hidden Skin maths" { & $py tests\hidden_skin_core_test.py }
 Run-Suite "Hidden Skin (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_hidden_skin_test.py -- $arch "$out\hidden_skin" }
 Run-Suite "Unreal export (Blender)" { & $blender -b --factory-startup --python tests\blender_export_test.py -- $arch "$out\ue_export" $tmpl }

@@ -15,11 +15,12 @@ the skin meshes' Disable in Viewports (they are enabled for the time of the meas
 from __future__ import annotations
 
 import re
+from functools import cached_property
 
 import bpy
 import numpy as np
 from bpy.props import BoolProperty, FloatProperty, IntProperty, StringProperty
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 from ..core import penetration as P
@@ -224,10 +225,19 @@ def _owner(id_data, base):
     return id_data.path_resolve(base) if base else id_data
 
 
+def _element(v, index):
+    """(what holds it, its key there) of element `index` of an array value, as an F-curve counts it: a matrix's
+    elements column by column."""
+    if isinstance(v, Matrix):
+        return v[index % len(v)], index // len(v)
+    return v, index
+
+
 def _value(owner, kind, key, index):
     v = owner[key] if kind == "item" else getattr(owner, key)
     if hasattr(v, "__len__") and not isinstance(v, str):
-        return v[index], True
+        holder, i = _element(v, index)
+        return holder[i], True
     return v, False
 
 
@@ -265,7 +275,8 @@ def write_back(values) -> None:
             if now == value:
                 continue
             if is_array:
-                (owner[k] if kind == "item" else getattr(owner, k))[index] = value
+                holder, i = _element(owner[k] if kind == "item" else getattr(owner, k), index)
+                holder[i] = value
             elif kind == "item":
                 owner[k] = value
             else:
@@ -407,7 +418,8 @@ def keeps_vertices(obj, shown: int) -> bool:
 
 
 class SkinSurface:
-    """The skin meshes as they show now: core's Skin (welded at the seam), and a BVH tree of its triangles."""
+    """The skin meshes as they show now. Their points are read at once; core's Skin (welded at the seam) and the BVH
+    tree of its triangles are made when first used, and again after `forget`."""
 
     def __init__(self, context, skins, frame=None):
         points, tris, groups, base = [], [], [], 0
@@ -417,37 +429,55 @@ class SkinSurface:
             tris.append(t + base)
             groups.append(np.full(len(co), g))
             base += len(co)
-        tris = np.concatenate(tris)
-        if not len(tris):
+        self.points, self.tris, self.groups = np.concatenate(points), np.concatenate(tris), np.concatenate(groups)
+        if not len(self.tris):
             raise Refused(f"{', '.join(o.name for o in skins)} show no faces"
                           + (f" at frame {frame}" if frame is not None else "") + ": nothing to check against")
         self.mm = mm_per_unit(context)
-        self.skin = P.Skin(np.concatenate(points), tris, np.concatenate(groups), P.WELD_MM / self.mm)
-        self.tree = BVHTree.FromPolygons(self.skin.points.tolist(), self.skin.tris.tolist(), all_triangles=True)
 
-    def signed(self, points):
-        """(signed_mm, ambiguous) of world points."""
+    @cached_property
+    def skin(self):
+        return P.Skin(self.points, self.tris, self.groups, P.WELD_MM / self.mm)
+
+    @cached_property
+    def tree(self):
+        return BVHTree.FromPolygons(self.points.tolist(), self.tris.tolist(), all_triangles=True)
+
+    def forget(self) -> None:
+        """Let go of what is made from the points (some 30 MB for a MetaHuman)."""
+        self.__dict__.pop("skin", None)
+        self.__dict__.pop("tree", None)
+
+    def same(self, other) -> bool:
+        """Whether another reading of the skin shows exactly the same points and triangles."""
+        return np.array_equal(self.points, other.points) and np.array_equal(self.tris, other.tris)
+
+    def signed(self, points, normals: bool = False):
+        """(signed_mm, ambiguous) of world points; with `normals`, also the unit pseudo-normal at each one's nearest
+        skin point (core.penetration.Skin.classify)."""
         n = len(points)
         nearest, index = np.zeros((n, 3)), np.zeros(n, np.int64)
         for i, p in enumerate(points):
             loc, _, idx, _ = self.tree.find_nearest(Vector(p))
             nearest[i], index[i] = loc, idx
-        return self.skin.classify(points, nearest, index, self.mm)
+        return self.skin.classify(points, nearest, index, self.mm, normals=normals)
 
 
-def measure(context, kept, skins, garments, frames, crossing: bool):
+def measure(context, kept, skins, garments, frames, crossing: bool, seen=None, skin=None):
     """Measure the garments against the skin at each frame of `frames` (None: as the scene shows now, without
     setting the frame). The caller gives the frame back (`kept`). Returns (tally, {name: (signed_mm, ambiguous)} at
     the worst frame, the first if nothing is under the skin, {name: whether it showed its own vertices at every
     frame measured}). Raises Refused, also when over a range a garment doesn't show its own vertices: a vertex
-    number must mean one vertex throughout."""
+    number must mean one vertex throughout. `seen(obj, frame index, world points, signed_mm, ambiguous)`, if given,
+    is called with each garment at each frame; `skin(frame index)`, if given, says the SkinSurface to measure against
+    at a frame, once the scene is there."""
     tally = P.Tally()
     at_worst, own = None, {o.name: True for o in garments}
-    for f in (frames or [None]):
+    for fi, f in enumerate(frames or [None]):
         if f is not None:
             context.scene.frame_set(f)
             kept.enable_skin(context)
-        surface = SkinSurface(context, skins, f)
+        surface = SkinSurface(context, skins, f) if skin is None else skin(fi)
         here = {}
         for obj in garments:
             co, tris, polys = evaluated(context, obj)
@@ -465,9 +495,30 @@ def measure(context, kept, skins, garments, frames, crossing: bool):
                 hits = P.crossing_polygons(tris, polys, clean, [g for _, g in surface.tree.overlap(tree)])
             tally.add(obj.name, f, signed, amb, co, hits)
             here[obj.name] = (signed, amb)
+            if seen is not None:
+                seen(obj, fi, co, signed, amb)
         if at_worst is None or tally.worst["frame"] == f and tally.worst["depth"] > 0.0:
             at_worst = here
     return tally, at_worst, own
+
+
+def summary(arm, skins, garments, frames, kept, tally, crossing: bool) -> dict:
+    """The report stored on the armature (PROP_REPORT), from a measurement."""
+    now = kept.frame[0] + kept.frame[1]
+    worst = tally.worst
+    totals = tally.totals()
+    report = {"rig": arm.name, "skin": ", ".join(o.name for o in skins),
+              "garments": ", ".join(o.name for o in garments),
+              "frames": f"{frames[0]}-{frames[-1]}" if frames else f"{now:g}",
+              "vertices": totals["vertices"], "under": totals["under"], "ambiguous": totals["ambiguous"],
+              "max_depth_mm": worst["depth"]}
+    if worst["vertex"] >= 0:                     # the deepest vertex under the skin; none if none goes under
+        report.update({"worst_mesh": worst["mesh"], "worst_vertex": worst["vertex"],
+                       "worst_frame": worst["frame"] if worst["frame"] is not None else now,
+                       "worst_location": worst["location"]})
+    if crossing:
+        report["crossing_faces"] = totals["crossing_faces"]
+    return report
 
 
 # ---------------------------------------------------------------- colours
@@ -490,7 +541,7 @@ def _paint(obj, signed, ambiguous, full_mm) -> None:
     _unpaint(obj)
     attr = me.color_attributes.new(P.COLOUR_ATTR, "FLOAT_COLOR", "POINT")    # unique: another of the name stays
     attr.data.foreach_set("color", P.ramp(signed, ambiguous, full_mm).ravel())
-    me[P.PROP_COLOURS] = attr.name
+    me[P.PROP_COLOURS], me[P.PROP_RED] = attr.name, float(full_mm)
     me.color_attributes.active_color = attr
     me.update()
 
@@ -502,7 +553,8 @@ def _unpaint(obj) -> None:
     attr = P.owned_colours(me)
     if attr is not None:
         me.color_attributes.remove(attr)
-    del me[P.PROP_COLOURS]
+    for key in (P.PROP_COLOURS, P.PROP_RED):
+        me.pop(key, None)
     me.update()
 
 
@@ -536,7 +588,7 @@ class MFB_OT_penetration_report(bpy.types.Operator):
     colours: BoolProperty(name="Colour the Garments", default=True,
                           description="Show the depth at the worst frame on each garment, in an MFB Penetration "
                                       "colour attribute (Viewport Shading > Color > Attribute)")
-    full_mm: FloatProperty(name="Red At (mm)", default=5.0, min=0.1, soft_max=50.0,
+    full_mm: FloatProperty(name="Red At (mm)", default=P.RED_MM, min=0.1, soft_max=50.0,
                            description="The depth shown in red; yellow is just under the skin")
 
     @classmethod
@@ -604,20 +656,8 @@ class MFB_OT_penetration_report(bpy.types.Operator):
         finally:
             kept.restore(context)
 
-        now = kept.frame[0] + kept.frame[1]
-        span = f"{frames[0]}-{frames[-1]}" if frames else f"{now:g}"
-        worst = tally.worst
-        totals = tally.totals()
-        report = {"rig": arm.name, "skin": ", ".join(o.name for o in skins),
-                  "garments": ", ".join(o.name for o in garments), "frames": span,
-                  "vertices": totals["vertices"], "under": totals["under"], "ambiguous": totals["ambiguous"],
-                  "max_depth_mm": worst["depth"]}
-        if worst["vertex"] >= 0:                 # the deepest vertex under the skin; none if none goes under
-            report.update({"worst_mesh": worst["mesh"], "worst_vertex": worst["vertex"],
-                           "worst_frame": worst["frame"] if worst["frame"] is not None else now,
-                           "worst_location": worst["location"]})
-        if self.crossing:
-            report["crossing_faces"] = totals["crossing_faces"]
+        report = summary(arm, skins, garments, frames, kept, tally, self.crossing)
+        span, worst, totals = report["frames"], tally.worst, tally.totals()
         arm[PROP_REPORT] = report
 
         if len(skins) == 1:

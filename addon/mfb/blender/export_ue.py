@@ -112,11 +112,12 @@ def _rigs_of(obj) -> set:
 def export_meshes(armature, scene, selected=None) -> tuple[list, list]:
     """The meshes Export to Unreal writes with a rig, and the selected meshes it leaves out.
 
-    The rig's mesh children (but those in no scene: deleted objects), and the meshes of the scene that an Armature
-    modifier (on in the viewport or in renders) deforms with the rig (clothes bound to it but parented elsewhere, or
-    not at all), whatever the objects' visibility; never the meshes
-    the Game LOD preview builds. With selected (a list of objects), only those of them; the selected meshes
-    the rig doesn't deform are returned second, so the caller can name them.
+    The rig's mesh children, and the meshes of the scene that an Armature modifier (on in the viewport or in
+    renders) deforms with the rig (clothes bound to it but parented elsewhere, or not at all), whatever the
+    objects' visibility; never the meshes
+    the Game LOD preview builds, nor a child in no scene (deleted, but still in the file: something points at it, such
+    as a piece bound to it with Bind to Garment). With selected (a list of objects), only those of them; the selected
+    meshes the rig doesn't deform are returned second, so the caller can name them.
     """
     def eligible(o):
         return o.type == "MESH" and not o.get(game_lod.PROP_BUILT) and bool(o.users_scene)
