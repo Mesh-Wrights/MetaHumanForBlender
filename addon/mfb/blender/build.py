@@ -267,28 +267,36 @@ def _clear_custom_normals(obj) -> None:
         raise RuntimeError(f"{obj.name}: its custom normals could not be cleared")
 
 
-def refresh_skin_normals(obj, src, space) -> bool:
-    """Set a head mesh's custom normals again from its DNA mesh `src`, as assembling it would, at the shape of its
-    Basis (after the neutral changed): its vertices are put at the Basis first, as leaving Edit Mode would, so the
-    normals are set against that shape. A mesh without custom normals (cleared on purpose) is left without. False,
-    changing nothing, when the mesh's corners aren't the DNA mesh's."""
-    me = obj.data
-    if not me.has_custom_normals:
-        return True
+def same_corners(me, src) -> bool:
+    """Whether a mesh still has its DNA mesh's faces on the same vertices, so that vertex i is vertex i of the DNA."""
     corner_layout = np.concatenate(src.faces) if src.faces else np.zeros(0, np.uint32)
-    if not len(src.normals) or len(corner_layout) != len(me.loops) or len(src.positions) != len(me.vertices):
+    if len(corner_layout) != len(me.loops) or len(src.positions) != len(me.vertices):
         return False
     corner_verts = np.zeros(len(me.loops), np.int32)
     me.loops.foreach_get("vertex_index", corner_verts)
-    if not np.array_equal(corner_verts, src.layout_positions[corner_layout]):
+    return np.array_equal(corner_verts, src.layout_positions[corner_layout])
+
+
+def refresh_normals(obj, src, space, skin: bool) -> bool:
+    """Set a mesh's custom normals again from its DNA mesh `src`, as assembling it would (`skin`: it is the head's,
+    N.head_skin), at the shape of its Basis (after the neutral changed): its vertices are put at the Basis first, as
+    leaving Edit Mode would, so the normals are set against that shape. A mesh without custom normals (cleared on
+    purpose) is left without. False, changing nothing, when the mesh's corners aren't the DNA mesh's."""
+    me = obj.data
+    if not me.has_custom_normals:
+        return True
+    if not len(src.normals) or not same_corners(me, src):
         return False
+    corner_layout = np.concatenate(src.faces) if src.faces else np.zeros(0, np.uint32)
     if me.shape_keys:
         co = np.zeros(len(me.vertices) * 3, np.float32)
         me.shape_keys.key_blocks[0].data.foreach_get("co", co)
         me.vertices.foreach_set("co", co)
     _clear_custom_normals(obj)
     loop_normals = space.directions(src.normals[src.layout_normals[corner_layout]]).astype(np.float32)
-    me.normals_split_custom_set(_skin_normals(src, corner_layout, loop_normals, _corner_normals(me)).tolist())
+    if skin:
+        loop_normals = _skin_normals(src, corner_layout, loop_normals, _corner_normals(me))
+    me.normals_split_custom_set(loop_normals.tolist())
     me.update()
     return True
 

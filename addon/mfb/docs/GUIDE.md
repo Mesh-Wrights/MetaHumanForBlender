@@ -42,6 +42,14 @@ apart (ambiguous), and so are faces crossing the skin with no vertex under it. O
 the meshes at the worst frame (`MFB Penetration`, left out of Export to Unreal). That attribute is a
 diagnostic: it stays the report's even painted over, so paint in an attribute of your own under another
 name; running the report with Colours off removes it. The frame and the pose are given back.
+**Push Out** (under Bind to Body): moves the selected meshes' vertices that go under the skin back
+above it, by at least **Gap (mm)** (1 mm), and the cloth around with them over **Falloff (mm)** (20 mm), as
+one smooth bulge: split seams stay closed and separate pieces follow. Never those of the **Protect**
+vertex group. At the current frame, or each vertex at its deepest frame of a **Frame Range**. One undo
+step; the report on the armature and its colour attribute are refreshed. For meshes bound with Bind to
+Body (one Armature modifier, plain linear skinning) or not bound at all (current frame only); any other
+is left out, by name, and the rest are pushed (the reasons are in the Info log). With Subdivision or
+Solidify off in the viewport, the mesh itself is pushed: what they render around it can still go under.
 
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on
@@ -67,12 +75,15 @@ name; running the report with Colours off removes it. The frame and the pose are
 ## Expression Editor
 - **Neutral Pose**: edit or sculpt the head's Basis, then **Apply Neutral**. Joints follow
   (least-squares matching; the joints the head shares with the body stay) and lower LODs are
-  updated. **Keep Neck Seam** keeps the head's neck seam on the body's, at every LOD. **Neutral From Mesh** takes the neutral
-  from a mesh with the head's LOD 0 topology (a wrapped scan, say). **Fit Report** measures how far
-  the head's neutral lies from a reference mesh of any topology, over the front of the face: median,
-  90th percentile and largest distance in mm, and, with **Colour the Head**, the distances on the
-  head (Solid shading, Color > Attribute). **Region to Vertex Group** makes the measured region a
-  vertex group, `MFB Fit Region`, to paint. **Transfer Texture** bakes the base colour of the
+  updated. **Neck** says what gives way where the head meets the body: on **Keep Seam** the head's neck
+  edge stays on the body's, at every LOD; on **Body Follows**, to reshape the neckline on purpose, the
+  body's goes where the head's is, and both DNAs are written together; on **Free**, neither. **Neutral
+  From Mesh** takes the neutral from a mesh with the head's LOD 0 topology (a wrapped scan, say).
+  **Fit Report** measures how far the head's neutral lies from a reference mesh of any topology, over
+  the front of the face: median, 90th percentile and largest distance in mm, and, with **Colour the
+  Head**, the distances on the head (Solid shading, Color > Attribute). **Region to Vertex Group**
+  makes the measured region a vertex group, `MFB Fit Region`, to paint.
+  **Transfer Texture** bakes the base colour of the
   selected meshes (a painted head conformed onto this one) onto the head's UVs, within the face
   region or an `MFB Texture Region` vertex group, into a new texture the head material shows
   through a few added nodes; where no source lies within the ray distance, the head keeps its own

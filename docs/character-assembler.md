@@ -164,6 +164,61 @@ which the report never touches and which still goes to Unreal. The report keeps 
 point colour attribute you make under that name is the report's too. To give that name back, run
 the report with **Colours** off.
 
+### Move the garment back above the skin: Push Out
+
+**Push Out** (under **Bind to Body**, below the Penetration Report) moves the vertices of your
+meshes that go under the skin back above it, and the cloth around with them, in one step. It
+measures them as the Penetration Report does.
+
+1. **Select your meshes**, in **Object Mode**. Each one is either bound to the rig with Bind to Body
+   (its Armature modifier is the only modifier on in the viewport), or not bound at all (no modifier
+   on, and Frame Range off).
+2. **Click Push Out** and choose the options:
+   - **Rig**: the character's armature, as for the report.
+   - **Frame Range**: push each vertex out at the frame of the range where it is deepest. Off: the
+     current frame only, as it shows, changes you haven't keyed included.
+   - **Gap (mm)**: how far above the skin a pushed vertex goes, at least (1 mm by default).
+   - **Falloff (mm)**: how far around the vertices under the skin the cloth moves with them, less
+     and less (20 mm by default; 0 moves only the vertices under the skin).
+   - **Protect**: a vertex group whose vertices never move (a waistband, a seam): those with a
+     weight above 0 in it. Blank: none. With several meshes, nothing is protected on one that has no
+     such group.
+3. **Click OK.** The status bar says how many vertices were pushed out and how many are still under
+   the skin. The details are in the **Info** editor: the longest move, why a vertex stayed, the
+   meshes left out.
+
+The cloth moves as one smooth bulge, so that folds and creases keep their shape. Vertices at the same
+place move together: a seam split for its UVs or its normals doesn't open, and a separate piece
+over the cloth (a pocket, a button) moves with it. Where the skin faces itself (between two fingers,
+under the arm) a vertex that can't get to the gap keeps the best place found, or stays where it is
+if none is better. No vertex that was above the skin ends under it.
+
+Over a range, each vertex is moved for its deepest frame only, so it may still be under the skin at
+another frame, or even a little deeper there than it was: the Info log counts those apart. A vertex
+that would end deeper, over the whole range, than it started gets its place back.
+
+Push Out changes only your meshes' vertices, in one undo step (**Ctrl+Z** gives them back). It
+rebuilds the report on the armature (`mfb_penetration_report`) from a new measurement, and a mesh
+that carries the report's colour attribute gets it refreshed, with the **Red At** it was made with.
+The skin, the rig, the frame, the pose and your other colour attributes are left as they were.
+
+For now, Push Out supports plain linear skinning. A mesh it can't push is left out, with its name in
+the status bar and the reason in the Info log, and the others are pushed: one with another modifier on
+in the viewport (Subdivision, Smooth…), an Armature on another rig (the head rig of a character with
+separate skeletons included), Preserve Volume or Bone Envelopes, bones with B-Bone segments or
+Multiply Vertex Group by Envelope, shape keys, animated or driven vertex positions or weights, a mesh
+shared with other objects, or a driver that reads its mesh or its dimensions. The character's own meshes
+(any LOD) are left alone even when selected.
+
+**Subdivision and Solidify**: turn them off in the viewport to push the mesh, then on again. Push Out
+moves the mesh itself. What these modifiers show around it (the rounder surface, the inner side of the
+thickness) can still go under the skin: choose a larger gap, or check it with the Penetration Report.
+
+What follows your mesh in Blender (an object parented to its vertices, another object's Shrinkwrap)
+follows the push, as it follows any edit. Once the meshes and the report are written, Push Out checks
+every frame again, and gives everything back if the skin, the rig or a mesh doesn't show as it should,
+because something on it depends on what was pushed or on the report.
+
 ## If something doesn't work
 
 - **Assemble is greyed out.** Switch to Object Mode, and make sure **Head** or **Body** is ticked
@@ -238,6 +293,28 @@ the report with **Colours** off.
   other objects (make it single user: **Object → Relations → Make Single User**).
 - **"… may change or reorder its vertices from frame to frame".** Over a range, turn off in the
   viewport the modifiers that aren't deformers, or check one frame at a time.
+- **Push Out: "Left out: …".** That mesh can't be pushed; the others were. The Info log (the **Info**
+  editor, or **Window → Toggle System Console**) says why:
+  - *"… on in the viewport: Push Out supports one Armature modifier on the rig and no other"*: turn
+    the other modifiers off in the viewport (their screen icon), or apply them. A modifier that
+    animation turns on within the range counts.
+  - *"… uses Preserve Volume"*, *"… bones with B-Bone segments…"*, *"… has shape keys"*: Push Out
+    supports plain linear skinning for now. Turn Preserve Volume off, set the bones' B-Bone segments
+    to 1, or apply the shape keys.
+  - *"… is bound to the head rig"*: the character was assembled with separate skeletons. Bind the
+    mesh to the body rig, or assemble with **Combine Skeletons**.
+  - *"… has no Armature modifier on: over a frame range…"*: bind the mesh with Bind to Body, or turn
+    **Frame Range** off to push it out as it shows.
+  - *"… doesn't show where its skinning puts it"*: something other than its Armature modifier and its
+    object's transform moves its vertices. Push Out can't carry the move back to the mesh.
+  - *"… mesh is read by a driver…"*: mute that driver, push, then turn it on again.
+- **Push Out: "the skin or the rig changes…" or "… doesn't show where Push Out put it".** The skin,
+  the rig or a mesh follows the vertices that were pushed, or the report (a driver, a constraint, a
+  parent). Everything was given back: turn that link off, push, then turn it on again.
+- **Push Out: some vertices stay under the skin, or are "short of the … mm gap".** The skin faces
+  itself there (between the arm and the body at a bent elbow, between two fingers), or the pose folds
+  the mesh so much that a move can't be carried back. Lower the gap, or fix those vertices by hand in
+  Sculpt Mode.
 - **"The character has no LOD 0 … mesh".** Assemble the character with LOD 0.
 - **"The character's skin can't be found".** The LOD 0 body or head that the Character Assembler
   built was taken off the rig, moved out of its LOD 0 collection, or deleted. The report never takes
