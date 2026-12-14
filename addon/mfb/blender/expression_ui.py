@@ -20,6 +20,7 @@ from mathutils import kdtree
 from ..core import dna_edit as E
 from ..core import expression as X
 from ..core import normals as N
+from ..core import topology as T
 from ..core.space import UNIT_TO_METRES, Space
 from ..dna.reader import read_dna
 from ..dna.writer import write_dna
@@ -181,13 +182,44 @@ def _evaluated_coords(context, obj) -> np.ndarray:
     return co.reshape(-1, 3)
 
 
-def _evaluated_count(context, obj) -> int:
-    """How many vertices the object has after its modifiers, in the current pose."""
+def _edges(me) -> np.ndarray:
+    """(E, 2) the vertex numbers of a mesh's edges."""
+    out = np.zeros(len(me.edges) * 2, np.int32)
+    me.edges.foreach_get("vertices", out)
+    return out.reshape(-1, 2)
+
+
+def _evaluated_topology(context, obj) -> tuple[int, np.ndarray]:
+    """(vertex count, edges) of the object after its modifiers, in the current pose: those of _evaluated_coords'
+    points."""
     ev = obj.evaluated_get(context.evaluated_depsgraph_get())
     me = ev.to_mesh()
-    n = len(me.vertices)
+    out = len(me.vertices), _edges(me)
     ev.to_mesh_clear()
-    return n
+    return out
+
+
+def _reordered(name: str, mesh, edges, bare: set | None = None) -> bool:
+    """Whether the mesh `name`, which has the DNA mesh's vertex count, has its vertices in another order, as its edges
+    tell. One without edges can't be told: it isn't refused, and its name goes in `bare` (see _warn_unchecked)."""
+    if bare is not None and not len(edges):
+        bare.add(name)
+    return len(T.out_of_place(edges, mesh.faces, mesh.layout_positions, len(mesh.positions))) > 0
+
+
+def _warn_unchecked(op, bare: set) -> None:
+    """Once their points are used, name the meshes whose vertex order couldn't be checked."""
+    for name in sorted(bare):
+        op.report({"WARNING"}, f"{name} has no edges: its vertex order couldn't be checked")
+
+
+def _modifier_changes(context, head, mesh, bare: set | None = None) -> str:
+    """What a modifier on the head changes, in the current pose, so that its points no longer match its DNA mesh's one
+    by one: "vertex count", "vertex order", or "". `bare`: see _reordered."""
+    n, edges = _evaluated_topology(context, head)
+    if n != len(mesh.positions):
+        return "vertex count"
+    return "vertex order" if _reordered(head.name, mesh, edges, bare) else ""
 
 
 def _basis_coords(obj) -> np.ndarray:
@@ -530,14 +562,21 @@ class MFB_OT_expr_sculpt(_ExprOp):
             self.report({"ERROR"}, why)
             return {"CANCELLED"}
         e = _current(context)
-        head, _, why = _target_head(arm)
+        bare = set()
+        head, mi, why = _target_head(arm, bare=bare)
         if head is not None and not _poseable(arm, _graph(arm), e.control):
             why = _unposeable(e.name)
         if why:
             self.report({"ERROR"}, why)
             return {"CANCELLED"}
         _end_game_preview(self, arm)
+        pose = _pose_state(arm)
         _set_raw(arm, _expression_values(arm, _graph(arm), e.control))
+        changed = _modifier_changes(context, head, _dna(arm).meshes[mi], bare)
+        if changed:
+            _put_pose_state(arm, pose)
+            self.report({"ERROR"}, f"A modifier on {head.name} changes its {changed}: turn it off")
+            return {"CANCELLED"}
         co = _evaluated_coords(context, head)
         me = head.data.copy()
         if me.shape_keys:
@@ -554,6 +593,7 @@ class MFB_OT_expr_sculpt(_ExprOp):
         sculpt[G.SCULPT_RIG] = _arm(context)
         context.scene.collection.objects.link(sculpt)
         head.hide_set(True)
+        _warn_unchecked(self, bare)
         return {"FINISHED"}
 
 
@@ -600,10 +640,14 @@ class MFB_OT_expr_apply_sculpt(_ExprOp):
         if sculpt is None:
             self.report({"ERROR"}, why)
             return {"CANCELLED"}
-        head, _, why = _target_head(arm)
+        bare = set()
+        head, mi, why = _target_head(arm, bare=bare)
         if head is not None and len(sculpt.data.vertices) != len(head.data.vertices):
             why = (f"{sculpt.name} has {len(sculpt.data.vertices)} vertices, the head of {arm.name} "
                    f"{len(head.data.vertices)}: it was made from another head")
+        elif head is not None and _reordered(sculpt.name, _dna(arm).meshes[mi], _edges(sculpt.data), bare):
+            why = (f"The faces of {sculpt.name} suggest another vertex order than the head of {arm.name}: make a new "
+                   f"sculpt mesh with Sculpt Expression")
         why = why or _not_measurable(context, arm)
         if why:
             self.report({"ERROR"}, why)
@@ -613,9 +657,6 @@ class MFB_OT_expr_apply_sculpt(_ExprOp):
             self.report({"ERROR"}, f"{sculpt.name} was made for an expression {arm.name} doesn't have, or its name "
                                    f"may be cut from several: set its {EXPRESSION_PROP} property to the full name")
             return {"CANCELLED"}
-        if _evaluated_count(context, head) != len(head.data.vertices):
-            self.report({"ERROR"}, f"A modifier on {head.name} changes its vertex count: turn it off")
-            return {"CANCELLED"}
         _end_game_preview(self, arm)
         sc = np.zeros(len(sculpt.data.vertices) * 3, np.float32)
         sculpt.data.vertices.foreach_get("co", sc)
@@ -624,10 +665,11 @@ class MFB_OT_expr_apply_sculpt(_ExprOp):
         try:
             _apply_and_commit(context, arm, [control], {control: target},
                               lambda done, changed: f"Applied sculpt to {name}; propagated to {len(changed)} "
-                                                    f"correctives")
+                                                    f"correctives", bare=bare)
         except _Refused as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        _warn_unchecked(self, bare)
         if not st.keep_sculpt:
             bpy.data.objects.remove(sculpt)
         head.hide_set(False)
@@ -667,11 +709,11 @@ def _not_measurable(context, arm) -> str:
     return ""
 
 
-def _target_head(arm, shapes: bool = True):
+def _target_head(arm, shapes: bool = True, bare: set | None = None):
     """(head LOD 0 mesh, its mesh index, "") or (None, -1, why) when shapes can't be written to it: no assembled
-    head, several (a duplicated head), one whose vertex count isn't the DNA's any more, or, for expression `shapes`,
-    one lacking shape keys for the DNA's blend shapes (assembled without Blend Shapes: its posed face would leave
-    them out)."""
+    head, several (a duplicated head), one whose vertex count or order isn't the DNA's any more, or, for expression
+    `shapes`, one lacking shape keys for the DNA's blend shapes (assembled without Blend Shapes: its posed face would
+    leave them out). `bare`: see _reordered."""
     heads = _head_meshes(arm)
     if not heads:
         return None, -1, f"{arm.name} has no assembled LOD 0 head mesh"
@@ -685,6 +727,9 @@ def _target_head(arm, shapes: bool = True):
     if len(head.data.vertices) != n:
         return None, -1, (f"{head.name} has {len(head.data.vertices)} vertices and its DNA mesh {n}: its topology "
                           f"was changed. Assemble the head again")
+    if _reordered(head.name, dna.meshes[mi], _edges(head.data), bare):
+        return None, -1, (f"The faces of {head.name} suggest another vertex order than its DNA mesh: assemble the head "
+                          f"again")
     if not shapes:
         return head, mi, ""
     recorded = dict(head.get("mfb_shape_channels", {}))         # the head's keys, matched as rig.key_map does
@@ -708,13 +753,13 @@ def _poseable(arm, graph, control: int) -> bool:
 
 
 def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozenset(),
-                 journal: _KeyJournal | None = None) -> list[int]:
+                 journal: _KeyJournal | None = None, bare: set | None = None) -> list[int]:
     """Make `target` (world-space points of the head's LOD 0 mesh, in its vertex order) the shape of expression
     `control`: the corrective delta against the head posed in it goes into its channel, propagation (the editor's
     mode, strength and locks, plus `locked`) into the correctives downstream, and both into the head's shape keys
     (recorded in `journal`). Returns the correctives propagation changed. The game LOD preview must be off. Raises
     _Refused, before changing anything, when raw attributes can't pose the expression or the head posed in it
-    doesn't have the target's vertex count."""
+    doesn't have the target's vertex count, or its order."""
     st = _st(context)
     dna = _dna(arm)
     graph = X.expression_graph(dna)
@@ -729,6 +774,8 @@ def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozense
     if len(posed) != len(target):
         raise _Refused(f"{head.name} has {len(posed)} vertices in {graph[control].name}, the shape {len(target)}: "
                        f"a modifier on the head changes its vertex count")
+    if _modifier_changes(context, head, dna.meshes[mi], bare):
+        raise _Refused(f"A modifier on {head.name} changes its vertex order in {graph[control].name}: turn it off")
     rest_b = X.corrective_delta(_local(head, target) - posed, _skin_linear(arm, dna, mi, space))
     rest_dna = _to_dna(space, rest_b)
     ch = X.ensure_channel(dna, control, graph[control].name)
@@ -745,10 +792,11 @@ def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozense
     return changed
 
 
-def _mesh_shape(context, obj, arm, shapes: bool = True) -> tuple[np.ndarray | None, str]:
+def _mesh_shape(context, obj, arm, shapes: bool = True, bare: set | None = None) -> tuple[np.ndarray | None, str]:
     """A mesh's points as it shows them (modifiers and shape keys applied; in a collection excluded from the view
-    layer, without modifiers), in world space, to apply to the head of `arm`; or None and why it can't be."""
-    head, mi, why = _target_head(arm, shapes)
+    layer, without modifiers), in world space, to apply to the head of `arm`; or None and why it can't be. `bare`:
+    see _reordered."""
+    head, mi, why = _target_head(arm, shapes, bare)
     if head is None:
         return None, why
     if obj is None or obj.type != "MESH":
@@ -760,6 +808,9 @@ def _mesh_shape(context, obj, arm, shapes: bool = True) -> tuple[np.ndarray | No
     if len(co) != n:
         return None, (f"{obj.name} has {len(co)} vertices, the head of {arm.name} {n}: "
                       f"it needs the head's LOD 0 topology, in the same vertex order")
+    if _reordered(obj.name, _dna(arm).meshes[mi], _evaluated_topology(context, obj)[1], bare):
+        return None, (f"The faces of {obj.name} suggest another vertex order than the head of {arm.name}: start again "
+                      f"from a copy of the head, and keep its vertex order")
     return _sculpt_world(obj, head, co, arm), ""
 
 
@@ -838,15 +889,23 @@ def _expression_of(obj, by_name: dict[str, int], arm) -> tuple[int | None, str]:
 
 
 def _pose_state(arm) -> tuple:
-    """The face's drive mode and raw attribute values (None for one it doesn't have), to put back with
-    _put_pose_state."""
-    root = arm.pose.bones.get(rig.FACE_ROOT)
-    values = {a: root.get(a) for a in rig.runtime(arm, "head").raw_attrs if "_q" not in a}
-    return arm.get(rig.PROP_DRIVE), values
+    """The face's drive mode, its raw attribute values (None for one it doesn't have) and what the character shows: its
+    bones (posing the face runs the body rig too), the head meshes' shape weights and the wrinkle values. To put back
+    with _put_pose_state."""
+    rt, pbs = rig.runtime(arm, "head"), arm.pose.bones
+    root = pbs.get(rig.FACE_ROOT)
+    values = {a: root.get(a) for a in rt.raw_attrs if "_q" not in a}
+    bones = {pb.name: rig.pose_transforms(pb) for pb in pbs}
+    meshes = [(o, {k.name: k.value for k in o.data.shape_keys.key_blocks} if o.data.shape_keys else {},
+               rig.map_values(o, [f"wm_{a}" for a in rt.map_attrs])) for o in rig.face_meshes(arm)]
+    return arm.get(rig.PROP_DRIVE), values, (bones, meshes, rig.face_maps(arm, rt))
 
 
 def _put_pose_state(arm, state) -> None:
-    drive, values = state
+    """Give the character back what _pose_state read. What it showed is written too: the rigs don't always give it
+    again from their inputs (in Face Board mode without a face board, the face's doesn't run; a bone they drive may
+    have been adjusted by hand)."""
+    drive, values, (bones, meshes, maps) = state
     root = arm.pose.bones.get(rig.FACE_ROOT)
     for a, v in values.items():
         if v is not None:
@@ -857,7 +916,16 @@ def _put_pose_state(arm, state) -> None:
         arm.pop(rig.PROP_DRIVE, None)
     else:
         arm[rig.PROP_DRIVE] = drive
+    rig.runtime(arm, "head").last_key = None        # if the rig doesn't run now, the pose it last wrote is gone
     rig.update_rig(arm, force=True)
+    for name, transforms in bones.items():
+        rig.set_pose_transforms(arm.pose.bones[name], transforms)
+    for o, weights, wrinkles in meshes:
+        for k in o.data.shape_keys.key_blocks if o.data.shape_keys else []:
+            if k.name in weights:
+                k.value = weights[k.name]
+        rig.set_map_values(o, wrinkles)
+    rig.set_face_maps(arm, maps)
     bpy.context.view_layer.update()
 
 
@@ -875,11 +943,12 @@ def _undo(steps) -> None:
         raise first
 
 
-def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarray], message, pose=None) -> None:
+def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarray], message, pose=None,
+                      bare: set | None = None) -> None:
     """Apply each target shape (world-space points) to its expression in `todo`'s order, then write the working
     copy with message(done, changed). All or nothing: if anything fails, writing included, the head's shape keys,
     the working DNA, the live rig and the face's pose and drive mode (`pose`, from _pose_state, else as they are
-    now) are given back, and the error raised."""
+    now) are given back, and the error raised. `bare`: see _reordered."""
     dna = _dna(arm)
     head = _head_mesh(arm)
     pose = pose or _pose_state(arm)
@@ -892,7 +961,7 @@ def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarr
             n = len(_keep_overlaps(arm, c, _st(context), locked=set(done)))
             if n:
                 missed[graph[c].name] = n
-            changed.update(_apply_shape(context, arm, c, targets[c], locked=set(done), journal=journal))
+            changed.update(_apply_shape(context, arm, c, targets[c], locked=set(done), journal=journal, bare=bare))
             done.append(c)
             rig.run_from(arm, "head", dna)          # the next shape is taken against this one's head
         rig.forget(arm, "head")
@@ -920,8 +989,8 @@ class MFB_OT_expr_apply_mesh(_ExprOp):
         if e is None:
             self.report({"ERROR"}, "Select an expression in the list")
             return {"CANCELLED"}
-        why = _not_measurable(context, arm)
-        target, why = (None, why) if why else _mesh_shape(context, st.source_mesh, arm)
+        why, bare = _not_measurable(context, arm), set()
+        target, why = (None, why) if why else _mesh_shape(context, st.source_mesh, arm, bare=bare)
         if target is None:
             self.report({"ERROR"}, why)
             return {"CANCELLED"}
@@ -930,10 +999,11 @@ class MFB_OT_expr_apply_mesh(_ExprOp):
         try:
             _apply_and_commit(context, arm, [e.control], {e.control: target},
                               lambda done, changed: f"Applied {source} to {e.name}; propagated to {len(changed)} "
-                                                    f"correctives")
+                                                    f"correctives", bare=bare)
         except _Refused as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        _warn_unchecked(self, bare)
         return {"FINISHED"}
 
 
@@ -1007,9 +1077,9 @@ class MFB_OT_expr_apply_collection(_ExprOp):
         if not found:
             return refuse(f"No mesh in {coll.name} can be applied")
         todo = X.apply_order(graph, list(found), len(_dna(arm).definition.raw_control_names))
-        targets, bad = {}, []
+        targets, bad, bare = {}, [], set()
         for c in todo:
-            targets[c], why = _mesh_shape(context, found[c][0], arm)
+            targets[c], why = _mesh_shape(context, found[c][0], arm, bare=bare)
             if targets[c] is None:
                 bad.append(why)
         if bad:
@@ -1018,23 +1088,26 @@ class MFB_OT_expr_apply_collection(_ExprOp):
         head = _head_mesh(arm)
         pose = _pose_state(arm)
         try:
-            for c in todo:                              # a modifier whose vertex count depends on the pose
+            mesh = _dna(arm).meshes[int(head["mfb_mesh_index"])]
+            for c in todo:                              # a modifier whose vertex count or order depends on the pose
                 _set_raw(arm, _expression_values(arm, graph, c))
-                if _evaluated_count(context, head) != len(head.data.vertices):
+                changed = _modifier_changes(context, head, mesh, bare)
+                if changed:
                     _put_pose_state(arm, pose)
-                    return refuse(f"A modifier on {head.name} changes its vertex count in {graph[c].name}: turn "
-                                  f"it off. Nothing applied")
+                    return refuse(f"A modifier on {head.name} changes its {changed} in {graph[c].name}: turn it off. "
+                                  f"Nothing applied")
         except BaseException:
             _put_pose_state(arm, pose)
             raise
         try:
             _apply_and_commit(context, arm, todo, targets, lambda done, changed: ". ".join(
                 [f"Applied {len(done)} meshes from {coll.name}; propagated to {len(changed)} correctives", *notes]),
-                pose)
+                pose, bare)
         except _Refused as exc:
             return refuse(f"{exc}. Nothing applied")
         for note in notes:
             self.report({"WARNING"}, note)
+        _warn_unchecked(self, bare)
         return {"FINISHED"}
 
 
@@ -1184,11 +1257,15 @@ class MFB_OT_expr_apply_neutral(_ExprOp):
     bl_label = "Apply Neutral"
 
     def execute(self, context):
+        bare = set()
         try:
-            return _apply_neutral(self, context)
+            done = _apply_neutral(self, context, bare=bare)
         except _Refused as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        if done == {"FINISHED"}:
+            _warn_unchecked(self, bare)
+        return done
 
 
 class MFB_OT_expr_neutral_from_mesh(_ExprOp):
@@ -1200,7 +1277,13 @@ class MFB_OT_expr_neutral_from_mesh(_ExprOp):
     def execute(self, context):
         st = _st(context)
         arm = _arm(context)
-        target, why = _mesh_shape(context, st.source_mesh, arm, shapes=False)
+        bare = set()
+        target, why = _mesh_shape(context, st.source_mesh, arm, shapes=False, bare=bare)
+        if target is not None and st.transfer_lods:     # _apply_neutral asks again, once the head has changed
+            try:
+                _lod_meshes(arm, _dna(arm), int(_head_mesh(arm)["mfb_mesh_index"]))
+            except _Refused as exc:
+                target, why = None, str(exc)
         if target is None:
             self.report({"ERROR"}, why)
             return {"CANCELLED"}
@@ -1214,14 +1297,16 @@ class MFB_OT_expr_neutral_from_mesh(_ExprOp):
             before.restore()
             raise
         try:
-            done = _apply_neutral(self, context, before)
+            done = _apply_neutral(self, context, before, bare)
         except _Refused as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
         if done == {"CANCELLED"} and np.abs(shift).max() > 0:     # the head changed, the DNA had this neutral
             st.status = f"{head.name} has the neutral of {st.source_mesh.name}, which the DNA already had"
             self.report({"INFO"}, st.status)
-            return {"FINISHED"}
+            done = {"FINISHED"}
+        if done == {"FINISHED"}:
+            _warn_unchecked(self, bare)
         return done
 
 
@@ -1380,7 +1465,7 @@ class _Geometry:
             o.data.update()
 
 
-def _apply_neutral(op, context, head_geometry: _Geometry | None = None):
+def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: set | None = None):
     """Store the head's Basis as the DNA's neutral, then match joints and carry it to lower LODs. With Keep Neck
     Seam, the head's seam vertices stay on the body's (see _neck_seam), the edit fading in next to them, and the
     head's Basis is given the same; joints the body has too never move (_shared_joints). All or nothing: if anything
@@ -1393,9 +1478,10 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None):
     old_dna = _dna(arm)
     lower, bones, saved, geometry = None, [], pose_ui.commits, head_geometry
     try:
-        head, mi, why = _target_head(arm, shapes=False)
+        head, mi, why = _target_head(arm, shapes=False, bare=bare)
         if head is None:
             raise _Refused(why)
+        lods = _lod_meshes(arm, old_dna, mi, bare) if st.transfer_lods else {}
         _end_game_preview(op, arm)
         space = _space(arm, old_dna)
         basis = _basis_coords(head)
@@ -1403,7 +1489,6 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None):
         new = pose_ui.dna_positions(space, stored, _to_dna(space, basis), basis).astype(np.float64)
         old = old_dna.meshes[mi].positions.astype(np.float64)
         dna = copy.deepcopy(old_dna)            # the working DNA changes only when the working copy is written
-        lods = _lod_meshes(arm, dna, mi) if st.transfer_lods else {}
         seam, lost = _neck_seam(arm, dna, space, [mi, *lods])
         keep = st.keep_neck_seam and bool(seam)
         if st.keep_neck_seam and lost:
@@ -1474,17 +1559,20 @@ def _refresh_normals(op, dna, space, objects) -> None:
             op.report({"WARNING"}, f"{obj.name}: normals not refreshed ({exc})")
 
 
-def _lod_meshes(arm, dna, mi) -> dict[int, object]:
+def _lod_meshes(arm, dna, mi, bare: set | None = None) -> dict[int, object]:
     """{mesh index: its assembled object, or None when it wasn't assembled} for the lower LODs of the head's DNA mesh
     `mi`. Only head meshes count (a body DNA's meshes have indexes of their own). Raises _Refused, before anything
-    changes, when a lower LOD has several meshes (a duplicate) or one whose vertex count isn't its DNA mesh's."""
+    changes, when a lower LOD has several meshes (a duplicate) or one whose vertex count or order isn't its DNA
+    mesh's. `bare`: see _reordered. While the game LOD preview runs, its own meshes don't count, the user's copies of
+    them do: ending it deletes the first and leaves the others."""
+    kept = G.copies_kept(arm)
     part = dna.definition.mesh_names[mi].split("_lod")[0]
     out = {}
     for k, name in enumerate(dna.definition.mesh_names):
         if k == mi or not name.startswith(part + "_lod") or dna.meshes[k] is None:
             continue
         objs = [o for o in arm.children if o.type == "MESH" and int(o.get("mfb_mesh_index", -1)) == k
-                and G.PROP_BUILT not in o and o.get("mfb_role", "head") == "head"]
+                and (G.PROP_BUILT not in o or o in kept) and o.get("mfb_role", "head") == "head"]
         if len(objs) > 1:
             raise _Refused(f"{arm.name} has {len(objs)} meshes for {name} ({', '.join(o.name for o in objs)}): "
                            f"delete the copies, or unparent them from the armature")
@@ -1492,6 +1580,9 @@ def _lod_meshes(arm, dna, mi) -> dict[int, object]:
         if objs and len(objs[0].data.vertices) != n:
             raise _Refused(f"{objs[0].name} has {len(objs[0].data.vertices)} vertices and its DNA mesh {n}: its "
                            f"topology was changed. Assemble the head again, or turn off Update Lower LODs")
+        if objs and _reordered(objs[0].name, dna.meshes[k], _edges(objs[0].data), bare):
+            raise _Refused(f"The faces of {objs[0].name} suggest another vertex order than its DNA mesh: assemble the "
+                           f"head again, or turn off Update Lower LODs")
         out[k] = objs[0] if objs else None
     return out
 

@@ -53,7 +53,8 @@ Run-Suite "Face Rig LOD (Blender)" { & $blender -b --factory-startup --python te
 Run-Suite "Pose Editor (Blender)" { & $blender -b --factory-startup --python tests\blender_pose_test.py -- $arch "$out\pose" }
 Run-Suite "Expression Ed. (Blender)" { & $blender -b --factory-startup --python tests\blender_expression_test.py -- $tmpl "$out\expr" }
 Run-Suite "Sculpt owner (Blender)" { & $blender -b --factory-startup --python tests\blender_sculpt_owner_test.py -- $tmpl "$out\sculpt_owner" }
-Run-Suite "Apply from mesh (Blender)" { & $blender -b --factory-startup --python tests\blender_apply_mesh_test.py -- $tmpl "$out\apply_mesh" }
+Run-Suite "Apply from mesh (Blender)" { & $blender -b --factory-startup --python tests\blender_apply_mesh_test.py -- $tmpl "$out\apply_mesh" "$arch\SKM_Body.dna" }
+Run-Suite "Vertex order" { & $py tests\topology_core_test.py $tmpl "$arch\SKM_Face.dna" }
 Run-Suite "Normals" { & $py tests\normals_core_test.py $tmpl }
 Run-Suite "Head normals (Blender)" { & $blender -b --factory-startup --python tests\blender_normals_test.py -- $tmpl "$out\normals" "$arch\SKM_Body.dna" }
 Run-Suite "Neck seam (Blender)" { & $blender -b --factory-startup --python tests\blender_neck_seam_test.py -- "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" "$out\neck_seam" }

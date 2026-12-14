@@ -133,6 +133,18 @@ removes the added nodes.
   `head_lod0_mesh`.
 - **"… has N vertices, the head of … M"** (Neutral From Mesh). The mesh doesn't have the head's
   LOD 0 topology. A scan has to be wrapped to the head first, keeping its vertex order.
+- **"The faces of … suggest another vertex order than the head of …"** (Neutral From Mesh). The
+  mesh has the right number of vertices, but its edges join other ones than the head's do, so
+  its points would land on the wrong vertices. Vertices change order with **Mesh > Sort Elements**,
+  after a Separate and Join, or in another app. Start again from a copy of the head, and only move
+  its vertices. Triangulated faces, deleted faces and a filled hole are fine; an area whose faces
+  were rebuilt with other edges is refused too, because it can't be told from another order.
+- **"The faces of … suggest another vertex order than its DNA mesh"**. The character's own head, or
+  one of its lower LODs, was reordered in Blender. Assemble the head again; for a lower LOD, you
+  can also turn off **Update Lower LODs**.
+- **"… has no edges: its vertex order couldn't be checked"** (a warning). The mesh is only points,
+  so nothing tells their order. The neutral was applied: check that the face looks right. To have
+  the order checked, use a mesh that keeps the head's faces.
 - **The expression list is empty.** Click the refresh button next to the rig picker.
 - **"Pick a reference mesh…"**, **"… is the head itself"** or **"… has no faces"** (Fit
   Report). Pick another mesh than `head_lod0_mesh`, one with faces.

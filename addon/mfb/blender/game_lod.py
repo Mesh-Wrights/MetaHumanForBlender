@@ -145,6 +145,24 @@ def _objects(state, kind: str) -> list[bpy.types.Object]:
     return [o for o in group.values() if o is not None]
 
 
+def _running(arm, sid) -> list[bpy.types.Object]:
+    """The other armatures running a preview with this id: a full copy of the scene, or a copy nothing tells apart."""
+    return [a for a in bpy.data.objects if a != arm and a.type == "ARMATURE"
+            and (s := rig.preview_state(a)) is not None and s.get("id") == sid] if sid is not None else []
+
+
+def copies_kept(arm) -> set[bpy.types.Object]:
+    """The user's copies of the meshes this armature's preview built. They carry PROP_BUILT as those do, but ending
+    the preview leaves them, as ordinary meshes (see stop)."""
+    state = rig.preview_state(arm)
+    sid = state.get("id") if state else None
+    if sid is None:
+        return set()
+    built, running = set(_objects(state, "built")), _running(arm, sid)
+    return {o for o in bpy.data.objects if o.get(PROP_BUILT) == sid and o not in built
+            and o.get(rig.PROP_PREVIEW_OWNER) not in running}
+
+
 def _edited(arm, state) -> set[str]:
     """Bones the preview's rig wrote that were posed by hand since its last write (state["out"])."""
     names = list(state.get("out_bones", []))
@@ -316,9 +334,7 @@ def stop(arm) -> None:
     started = scene.get(rig.PROP_PREVIEWS) if scene is not None and sid is not None else None
     if started is not None and sid in started:
         del started[sid]
-    # other armatures running a preview with this id: a full copy of the scene, or a copy nothing tells apart
-    running = [a for a in bpy.data.objects if a != arm and a.type == "ARMATURE"
-               and (s := rig.preview_state(a)) is not None and s.get("id") == sid] if sid is not None else []
+    running = _running(arm, sid)
     for o in built:
         if o.get(rig.PROP_PREVIEW_OWNER) in running:   # another armature's, carrying this state too
             continue
