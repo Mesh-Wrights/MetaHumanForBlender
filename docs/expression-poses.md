@@ -87,8 +87,8 @@ The meshes are never deleted.
   whatever order the collection lists them in, so each mesh shows in its own expression. The status
   line lists what was left out: meshes named after no expression, locked expressions, and
   combination shapes driven by a pose of the neck joints, which the editor can't set. If any mesh
-  can't be applied (two meshes for one expression, another vertex count, a file that can't be
-  written), nothing is, and the face goes back to the pose it had.
+  can't be applied (two meshes for one expression, another vertex count or order, a file that
+  can't be written), nothing is, and the face goes back to the pose it had.
 - **Long names:** Blender 4 cuts object names to 63 characters, and some combination shapes have
   longer names. A name of exactly 63 characters may have been cut: it matches when only one
   expression's name starts with it. Otherwise, add a custom property `mfb_expression` to the mesh,
@@ -196,17 +196,28 @@ To use the new DNA in Unreal, see [Export to Unreal](export-to-unreal.md).
 - **A sculpt object from an earlier version isn't used.** Older sculpt objects don't say which
   character they belong to. With more than one character in the file, make a new one with
   **Sculpt Expression**.
-- **"A modifier on … changes its vertex count".** A modifier on the head (Subdivision Surface,
-  Decimate, Weld…) gives it more or fewer vertices than the shape you apply. Turn it off in the
-  viewport, then apply again.
+- **"A modifier on … changes its vertex count"** or **"… its vertex order".** A modifier on the
+  head (Subdivision Surface, Decimate, Weld, a Geometry Nodes modifier that sorts…) gives it more
+  or fewer vertices than the shape you apply, or puts them in another order. Turn it off in the
+  viewport, then try again.
 - **"… has N vertices, the head of … M".** The picked mesh doesn't have the head's LOD 0
   topology. A scan has to be wrapped to the head first, keeping its vertex order.
+- **"The faces of … suggest another vertex order than the head of …".** The mesh has the right
+  number of vertices, but its edges join other ones than the head's do, so its points would land on
+  the wrong vertices. Vertices change order with **Mesh > Sort Elements**, after a Separate and
+  Join, or in another app. Start again from a copy of the head (or a new **Sculpt Expression**),
+  and only move its vertices. Triangulated faces, deleted faces and a filled hole are fine; an area
+  whose faces were rebuilt with other edges is refused too, because it can't be told from another
+  order.
+- **"… has no edges: its vertex order couldn't be checked"** (a warning). The mesh is only points,
+  so nothing tells their order. The shape was applied: check that the face looks right. To have the
+  order checked, use a mesh that keeps the head's faces.
 - **"… is …'s own head".** Pick a copy of the head, not the head itself.
 - **"Set the Face Rig LOD … to 0 first"** or **"Finish editing the pose in the Pose Editor
   first".** Shapes are measured on the face RigLogic poses at LOD 0: set the **LOD** in the Face
   Rig panel to 0, or finish the edit in the Pose Editor, then apply again.
-- **"… has N vertices and its DNA mesh M".** The head's own topology was changed in Blender.
-  Assemble the character again.
+- **"… has N vertices and its DNA mesh M"** or **"The faces of … suggest another vertex order than
+  its DNA mesh".** The head's own topology was changed in Blender. Assemble the character again.
 - **"The expression list isn't …'s: click Refresh".** You picked another **Head Rig** since the
   list was filled. Click **Refresh**, then select the expression again.
 - **"… has 2 LOD 0 head meshes".** A copy of the head is parented to the armature. Delete it, or

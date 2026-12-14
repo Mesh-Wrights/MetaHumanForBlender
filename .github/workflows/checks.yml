@@ -65,12 +65,21 @@ jobs:
       - name: Penetration maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/penetration_core_test.py
+      - name: Push Out maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/pushout_core_test.py
+      - name: Hidden Skin maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hidden_skin_core_test.py
       - name: Unreal face curves script
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/face_curves_script_test.py
       - name: Normals maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/normals_core_test.py
+      - name: Vertex order
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/topology_core_test.py
       - name: Fit Report maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/fit_core_test.py
@@ -143,6 +152,12 @@ jobs:
       - name: Preferences
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_prefs_test.py
+      - name: Bind to Garment
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_garment_test.py
       - name: Updates
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_updates_test.py
+      - name: Hidden Skin
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_hidden_skin_test.py

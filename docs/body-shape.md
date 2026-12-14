@@ -102,7 +102,8 @@ knees in a few poses, and touch them up in the [Pose Editor](pose-editor.md) if 
   that character picked.
 - **"… Playing baked animation".** Un-bake the character in the [Face Rig](face-rig.md) panel.
 - **"The edge of the neck stays on the head…".** Your sculpt reached the neck's edge. If you want
-  another neck, change the head: its [Neutral Pose](neutral-pose.md) has **Keep Neck Seam**.
+  another neck, reshape it on the head, with **Neck** on **Body Follows**: see
+  [Reshape the neckline](neutral-pose.md#reshape-the-neckline).
 - **"Joints outside the body's skin stay where they are…".** In this DNA those joints aren't inside
   the mesh to start with, so the skin can't place them.
 - **"The joints were left where they are…".** The body DNA doesn't have a MetaHuman's joint names:
