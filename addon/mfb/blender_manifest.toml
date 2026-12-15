@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "mfb"
-version = "1.0.9"
+version = "1.0.10"
 name = "MetaHuman for Blender"
 tagline = "Assemble, rig and animate DNA-based digital humans in Blender"
 maintainer = "Ken van Riel"
