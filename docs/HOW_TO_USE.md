@@ -45,7 +45,7 @@ the copy gets a number (`<name>_edit_2.dna`).
 ## Install
 
 1. Download `MetaHuman-for-Blender-<version>.zip` from the
-   [Releases page](https://github.com/kvriel/MetaHumanForBlender/releases), or the installer
+   [Releases page](https://github.com/Mesh-Wrights/MetaHumanForBlender/releases), or the installer
    for Windows or macOS from the same page.
 2. With the zip: in Blender, go to **Edit → Preferences → Get Extensions**, open the **⌄** menu at
    the top right, choose **Install from Disk** and pick the zip. You can also drag the zip into
@@ -104,4 +104,4 @@ and it tells you about the ones after it.
 **MetaHuman → About**, or the add-on preferences, shows your version and environment checks.
 **Copy Details** copies them to
 the clipboard, ready to paste into a bug report on the
-[issues page](https://github.com/kvriel/MetaHumanForBlender/issues).
+[issues page](https://github.com/Mesh-Wrights/MetaHumanForBlender/issues).

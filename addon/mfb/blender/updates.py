@@ -33,7 +33,7 @@ import bpy
 
 from . import game_lod, menu, rig
 
-RELEASES = "https://github.com/kvriel/MetaHumanForBlender/releases"
+RELEASES = "https://github.com/Mesh-Wrights/MetaHumanForBlender/releases"
 INDEX_URL = f"{RELEASES}/latest/download/index.json"
 DOWNLOAD = RELEASES + "/download/v{version}/"       # a release's own files: where the index's archive_url points
 TIMEOUT = 10.0                                       # seconds, per request

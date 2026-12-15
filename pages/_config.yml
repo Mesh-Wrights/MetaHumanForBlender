@@ -1,4 +1,4 @@
-# GitHub Pages site: https://kvriel.github.io/MetaHumanForBlender/
+# GitHub Pages site: https://mesh-wrights.github.io/MetaHumanForBlender/
 # Built by .github/workflows/pages.yml from this folder plus the guide in docs/ (its *.md pages and
 # images), copied in at build time. index.html is the landing page; every guide page is rendered
 # with _layouts/default.html.
@@ -6,7 +6,7 @@ title: MetaHuman for Blender
 description: >-
   A free Blender add-on that brings MetaHumans into Blender with a live face and body rig:
   animate the face, sculpt expressions, fix body poses, style hair and export back to Unreal Engine 5.
-url: https://kvriel.github.io
+url: https://mesh-wrights.github.io
 baseurl: /MetaHumanForBlender
 lang: en
 image: /images/social.jpg
