@@ -29,6 +29,7 @@ import bpy
 import numpy as np
 from bpy.props import BoolProperty, FloatProperty, IntProperty, StringProperty
 
+from . import meshio as MIO
 from ..core import penetration as P
 from ..core import pushout as U
 from . import bind
@@ -127,12 +128,8 @@ class _Garment:
                           "that only the rig moves")
         self.obj, self.name = obj, obj.name
         n = len(me.vertices)
-        co = np.empty(n * 3, np.float64)
-        me.vertices.foreach_get("co", co)
-        self.co = co.reshape(-1, 3)
-        edges = np.empty(len(me.edges) * 2, np.int64)
-        me.edges.foreach_get("vertices", edges)
-        self.edges = edges.reshape(-1, 2)
+        self.co = MIO.positions(me, np.float64)
+        self.edges = MIO.edges(me)
         self.groups, self.weights = _read_weights(obj)
         group = obj.vertex_groups.get(protect) if protect else None
         self.unprotected = bool(protect) and group is None       # it has no such group: nothing protected on it
@@ -262,7 +259,7 @@ class _Garment:
                           "report, which Push Out can't measure")
 
     def write(self, co) -> None:
-        self.obj.data.vertices.foreach_set("co", co.astype(np.float32).ravel())
+        MIO.set_positions(self.obj.data, co)
         self.obj.data.update()
 
 
@@ -277,9 +274,7 @@ class _Saved:
         for g in garments:
             attr = P.owned_colours(g.obj.data)
             if attr is not None:
-                data = np.empty(len(attr.data) * 4, np.float32)
-                attr.data.foreach_get("color", data)
-                self.colours.append((g.obj.data, data))
+                self.colours.append((g.obj.data, MIO.colours(attr)))
 
     def restore(self, context) -> None:
         for g in self.garments:
@@ -289,7 +284,7 @@ class _Saved:
     def put_report(self, context) -> None:
         """Give the report and its colours back alone; what follows them follows them back."""
         for me, data in self.colours:
-            P.owned_colours(me).data.foreach_set("color", data)
+            MIO.set_colours(P.owned_colours(me), data)
             me.update()
         _store(context, self.arm, self.report)
 
@@ -300,7 +295,7 @@ def _refresh(obj, signed, ambiguous) -> None:
     me = obj.data
     attr = P.owned_colours(me)
     if attr is not None and len(attr.data) == len(signed):
-        attr.data.foreach_set("color", P.ramp(signed, ambiguous, me.get(P.PROP_RED, P.RED_MM)).ravel())
+        MIO.set_colours(attr, P.ramp(signed, ambiguous, me.get(P.PROP_RED, P.RED_MM)))
         me.update()
 
 

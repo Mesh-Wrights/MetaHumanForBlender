@@ -23,6 +23,7 @@ import bpy
 import numpy as np
 from bpy.props import IntProperty, StringProperty
 
+from . import meshio as MIO
 from . import game_lod, rig
 
 PROP_BAKE = rig.PROP_BAKE   # armature: {"start", "end", "strips"} of its bake; its rigs don't run meanwhile
@@ -98,19 +99,12 @@ def read(arm, what: dict) -> tuple[np.ndarray, dict, dict]:
     """What the rigs wrote, now: bone rows (location, Euler rotation, scale), shape-key values per set, wrinkle values
     per object."""
     pbs = arm.pose.bones
-    n = len(pbs)
-    out = []
-    for prop in ("location", "rotation_euler", "scale"):
-        a = np.zeros(n * 3, np.float32)
-        pbs.foreach_get(prop, a)
-        out.append(a.reshape(n, 3))
+    out = [MIO.read(pbs, prop, 3) for prop in ("location", "rotation_euler", "scale")]
     bones = np.concatenate(out, axis=1)[what["bones"]]
     keys = {}
     for key in what["keys"]:
         kbs = key.key_blocks
-        v = np.zeros(len(kbs), np.float32)
-        kbs.foreach_get("value", v)
-        keys[key] = v[[i for i, kb in enumerate(kbs) if kb != key.reference_key]]
+        keys[key] = MIO.key_values(key)[[i for i, kb in enumerate(kbs) if kb != key.reference_key]]
     maps = {obj: np.float32([float(obj.get(a, 0.0)) for a in attrs]) for obj, attrs in what["maps"].items()}
     return bones, keys, maps
 
@@ -161,9 +155,7 @@ def snapshot(arm, scene) -> dict:
     for o in meshes:
         key = o.data.shape_keys
         if key is not None and key not in keys:
-            v = np.zeros(len(key.key_blocks), np.float32)
-            key.key_blocks.foreach_get("value", v)
-            keys[key] = v
+            keys[key] = MIO.key_values(key)
     wrinkles = {o: {k: o[k] for k in o.keys() if k.startswith("wm_")} for o in meshes}
     runs = {}
     for kind in ("body", "head"):
@@ -204,7 +196,7 @@ def restore(arm, scene, saved: dict, shown: dict | None = None) -> None:
                     pb[k] = v
         for key, v in saved["keys"].items():
             if key not in animated and len(key.key_blocks) == len(v):
-                key.key_blocks.foreach_set("value", v)
+                MIO.set_key_values(key, v)
                 key.user.update_tag()
         for obj, values in saved["wrinkles"].items():
             mapped = set(with_maps.get(obj, ()))           # the wrinkle values the new bake keys on it

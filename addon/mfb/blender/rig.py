@@ -12,6 +12,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
+from . import meshio as MIO
 from ..core.riglogic import RigLogic
 from ..core.skeleton import euler_to_matrix
 from ..core.space import Space
@@ -523,7 +524,7 @@ def write_meshes(rt: _Runtime, res, meshes) -> None:
             values = np.zeros(len(kmap), np.float32)
             ok = kmap >= 0
             values[ok] = res.blend_shapes[kmap[ok]]
-            obj.data.shape_keys.key_blocks.foreach_set("value", values)
+            MIO.set_key_values(obj.data.shape_keys, values)
             obj.data.update_tag()
         if obj.get("mfb_wrinkles"):          # materials read wrinkle weights from the mesh object
             for attr, v in zip(rt.map_attrs, res.animated_maps):

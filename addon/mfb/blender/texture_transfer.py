@@ -34,6 +34,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
+from . import meshio as MIO
 from ..core import fit as F
 from ..core import texture as T
 from . import expression_ui as XU
@@ -519,9 +520,9 @@ def _target(state, head) -> bpy.types.Object:
     state.objects.append((obj, me))
     state.context.scene.collection.objects.link(obj)
     obj.shape_key_clear()
-    me.vertices.foreach_set("co", world.astype(np.float32).ravel())
+    MIO.set_positions(me, world)
     me.materials.clear()
-    me.polygons.foreach_set("material_index", np.zeros(len(me.polygons), np.int32))
+    MIO.write(me.polygons, "material_index", np.zeros(len(me.polygons)), np.int32)
     me.update()
     return obj
 
@@ -564,10 +565,8 @@ def _source_copies(state, sources) -> tuple[list, list, BVHTree]:
         for i in used:
             _colour_socket(me.materials[i])
         used_slots.append(used)
-        pts = np.zeros(len(me.vertices) * 3, np.float32)
-        me.vertices.foreach_get("co", pts)
         m = kept
-        pts = pts.reshape(-1, 3).astype(np.float64) @ np.array(m.to_3x3()).T + np.array(m.translation)
+        pts = MIO.positions(me, np.float64) @ np.array(m.to_3x3()).T + np.array(m.translation)
         base = len(co)
         co.extend(pts.tolist())
         polys.extend(tuple(base + v for v in p.vertices) for p in me.polygons)
@@ -575,9 +574,7 @@ def _source_copies(state, sources) -> tuple[list, list, BVHTree]:
 
 
 def _ints(seq, attr) -> np.ndarray:
-    a = np.zeros(len(seq), np.int32)
-    seq.foreach_get(attr, a)
-    return a
+    return MIO.read(seq, attr, dtype=np.int32)
 
 
 def _cage(state, target, tree, reach) -> bpy.types.Object:
@@ -594,12 +591,8 @@ def _cage(state, target, tree, reach) -> bpy.types.Object:
     another part's surface and take that colour instead."""
     me = target.data
     n = len(me.vertices)
-    co = np.zeros(n * 3, np.float32)
-    me.vertices.foreach_get("co", co)
-    co = co.reshape(-1, 3).astype(np.float64)
-    nor = np.zeros(n * 3, np.float32)
-    me.vertices.foreach_get("normal", nor)
-    nor = nor.reshape(-1, 3).astype(np.float64)
+    co = MIO.positions(me, np.float64)
+    nor = MIO.vertex_normals(me, np.float64)
     lift = reach * 1e-3
     out = np.full(n, reach)
     for i in range(n):
@@ -620,7 +613,7 @@ def _cage(state, target, tree, reach) -> bpy.types.Object:
     obj = bpy.data.objects.new("MFB Transfer Cage (temporary)", cm)
     state.objects.append((obj, cm))
     state.context.scene.collection.objects.link(obj)
-    cm.vertices.foreach_set("co", (co + nor * np.maximum(out, lift)[:, None]).astype(np.float32).ravel())
+    MIO.set_positions(cm, co + nor * np.maximum(out, lift)[:, None])
     cm.update()
     return obj
 
@@ -718,9 +711,7 @@ def transfer(context, arm, sources, size: int, distance_mm: float, rings: int) -
     weights, what = region_weights(head, mesh)
     if not weights.any():
         raise Refused(f"The {what} holds no vertex")
-    edges = np.zeros(len(head.data.edges) * 2, np.int64)
-    head.data.edges.foreach_get("vertices", edges)
-    region = T.feather(weights, edges.reshape(-1, 2), rings)
+    region = T.feather(weights, MIO.edges(head.data), rings)
 
     unit = FR.metres_per_unit(context)
     reach = distance_mm / 1000.0 / unit             # Blender units
@@ -762,7 +753,7 @@ def transfer(context, arm, sources, size: int, distance_mm: float, rings: int) -
         colour = _read(state, img, rgb=True)
 
         attr = target.data.color_attributes.new(REGION_ATTR, "FLOAT_COLOR", "POINT")
-        attr.data.foreach_set("color", _rgba(region))
+        MIO.set_colours(attr, _rgba(region))
         img = _new_image(state, "MFB Transfer Region (temporary)", size)
         _bake(state, target, [], img, _emitting(state.made, attribute=attr.name))
         region_px = _read(state, img)
@@ -810,9 +801,7 @@ def _box(objs, reach) -> tuple:
     room to spare: the position bakes' encoding."""
     pts = []
     for o in objs:
-        co = np.zeros(len(o.data.vertices) * 3, np.float32)
-        o.data.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3).astype(np.float64)
+        co = MIO.positions(o.data, np.float64)
         pts.append(co @ np.array(o.matrix_world.to_3x3()).T + np.array(o.matrix_world.translation))
     pts = np.concatenate(pts)
     lo = pts.min(axis=0) - 2 * reach

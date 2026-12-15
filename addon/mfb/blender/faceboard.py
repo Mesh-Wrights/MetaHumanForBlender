@@ -16,6 +16,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
+from . import meshio as MIO
 from .ctx import set_mode
 
 PROP_BOARD = "mfb_faceboard"
@@ -262,7 +263,7 @@ def build_faceboard(name: str, gui_names: list[str], gui_min: np.ndarray, gui_ma
     me.materials.append(_material("MFB_board_yellow", (0.9, 0.7, 0.05, 1.0)))
     me.materials.append(_material("MFB_board_unused", (0.3, 0.3, 0.3, 1.0)))
     if mat_index:
-        me.polygons.foreach_set("material_index", mat_index)
+        MIO.write(me.polygons, "material_index", mat_index, np.int32)
     me.update()
     drawing = bpy.data.objects.new(f"{name}_drawing", me)
     drawing.parent = board
@@ -489,7 +490,7 @@ def build_eye_aim(board: bpy.types.Object, centre: Vector, left: Vector, right: 
         me.from_pydata(verts, [], faces)
         me.materials.append(_material("MFB_board_lines", (0.02, 0.02, 0.02, 1.0)))
         me.materials.append(_material("MFB_board_yellow", (0.9, 0.7, 0.05, 1.0)))
-        me.polygons.foreach_set("material_index", mats)
+        MIO.write(me.polygons, "material_index", mats, np.int32)
         me.update()
         drawing = bpy.data.objects.new(f"{board.name}_convergence", me)
         drawing.parent = board

@@ -21,6 +21,7 @@ import bpy
 import numpy as np
 from bpy.props import BoolProperty, IntProperty
 
+from . import meshio as MIO
 from ..core import bind as B
 from . import bind
 from .bind import PROP_GARMENT
@@ -164,9 +165,7 @@ class _Garment:
         points = bind._world_points(piece, shaped=True)
         part = None
         if same_per_part:
-            edges = np.empty(len(piece.data.edges) * 2, np.int64)
-            piece.data.edges.foreach_get("vertices", edges)
-            part = B.parts(bind._shaped_points(piece), edges)
+            part = B.parts(bind._shaped_points(piece), MIO.edges(piece.data))
         corners, bary = self.surface.corners_at(points if part is None else B.middles(points, part))
         needs = B.needed(bary, *(self.surface.points[corners[:, i]] for i in range(3)), self.surface.rounding)
         bare = np.unique(corners[needs & ~self.weighted[corners]])
