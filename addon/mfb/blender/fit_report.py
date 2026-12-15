@@ -135,6 +135,40 @@ def _unpaint(head) -> None:
         head.data.update()
 
 
+def measure(context, arm, ref, tree: BVHTree | None = None) -> str:
+    """Measure the head of `arm` against the mesh `ref` (its surface already read, when `tree` is given), store the
+    report on the armature and colour the head as the editor's settings say. Returns the status line; raises
+    XU._Refused when it can't be measured."""
+    st = XU._st(context)
+    head, mesh = _head_and_mesh(arm)
+    if head is None:
+        raise XU._Refused(mesh)
+    if ref is None or ref.type != "MESH":
+        raise XU._Refused("Pick a reference mesh in the field next to Fit Report")
+    if ref == head:
+        raise XU._Refused(f"{ref.name} is the head itself; pick another mesh")
+    region, what = _region(head, mesh)
+    if not region.any():
+        raise XU._Refused(f"The {what} holds no vertex")
+    why = not_shown(context, head) or not_shown(context, ref)    # else a stale placement would be measured
+    if why:
+        raise XU._Refused(why)
+    tree = tree or reference_tree(context, ref)
+    if tree is None:
+        raise XU._Refused(f"{ref.name} has no faces to measure against")
+    points = XU._world(head, XU._basis_coords(head))
+    d_all = np.full(len(points), np.nan)
+    d_all[region] = distances_mm(tree, points[region], metres_per_unit(context))
+    s = F.summary(d_all[region])
+    arm[PROP_REPORT] = {"reference": ref.name, "region": what, **s}
+    if st.fit_colours:
+        _paint(head, d_all, st.fit_full_mm)
+    else:
+        _unpaint(head)
+    return (f"Fit to {ref.name}: median {s['median_mm']:.2f} mm, p90 {s['p90_mm']:.2f} mm, "
+            f"max {s['max_mm']:.2f} mm over {s['count']} vertices ({what})")
+
+
 class MFB_OT_fit_report(bpy.types.Operator):
     """Measure how far the head's neutral lies from the reference mesh: the distance from each vertex of the face
     region (or the head's MFB Fit Region vertex group) to the nearest point of the reference's surface, in mm"""
@@ -148,41 +182,11 @@ class MFB_OT_fit_report(bpy.types.Operator):
 
     def execute(self, context):
         st = XU._st(context)
-        arm = XU._arm(context)
-        ref = st.fit_reference
-        head, mesh = _head_and_mesh(arm)
-        if head is None:
-            self.report({"ERROR"}, mesh)
+        try:
+            st.status = measure(context, XU._arm(context), st.fit_reference)
+        except XU._Refused as exc:
+            self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
-        if ref is None or ref.type != "MESH":
-            self.report({"ERROR"}, "Pick a reference mesh in the field next to Fit Report")
-            return {"CANCELLED"}
-        if ref == head:
-            self.report({"ERROR"}, f"{ref.name} is the head itself; pick another mesh")
-            return {"CANCELLED"}
-        region, what = _region(head, mesh)
-        if not region.any():
-            self.report({"ERROR"}, f"The {what} holds no vertex")
-            return {"CANCELLED"}
-        why = not_shown(context, head) or not_shown(context, ref)    # else a stale placement would be measured
-        if why:
-            self.report({"ERROR"}, why)
-            return {"CANCELLED"}
-        tree = reference_tree(context, ref)
-        if tree is None:
-            self.report({"ERROR"}, f"{ref.name} has no faces to measure against")
-            return {"CANCELLED"}
-        points = XU._world(head, XU._basis_coords(head))
-        d_all = np.full(len(points), np.nan)
-        d_all[region] = distances_mm(tree, points[region], metres_per_unit(context))
-        s = F.summary(d_all[region])
-        arm[PROP_REPORT] = {"reference": ref.name, "region": what, **s}
-        if st.fit_colours:
-            _paint(head, d_all, st.fit_full_mm)
-        else:
-            _unpaint(head)
-        st.status = (f"Fit to {ref.name}: median {s['median_mm']:.2f} mm, p90 {s['p90_mm']:.2f} mm, "
-                     f"max {s['max_mm']:.2f} mm over {s['count']} vertices ({what})")
         self.report({"INFO"}, st.status)
         return {"FINISHED"}
 
