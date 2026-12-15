@@ -156,4 +156,5 @@ The add-on doesn't include any characters, DNA files or textures: you bring your
 covered by their own licence from Epic Games.
 
 Found a bug or have an idea? Open an
-[issue](https://github.com/Mesh-Wrights/MetaHumanForBlender/issues).
+[issue](https://github.com/Mesh-Wrights/MetaHumanForBlender/issues). Want to help with the code or the docs? See
+[Contributing](CONTRIBUTING.md).

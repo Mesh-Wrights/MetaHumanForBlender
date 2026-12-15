@@ -1,0 +1,81 @@
+name: Bug report
+description: Something in the add-on doesn't work as it should
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this.
+
+        **Don't attach files exported from MetaHuman Creator** (DNA files, textures, FBX files of your
+        characters): they come under Epic's licence, and this issue is public. Say which preset or kind of
+        character it happens with instead.
+
+        A security problem goes in a [private report](https://github.com/Mesh-Wrights/MetaHumanForBlender/security/advisories/new), not here.
+  - type: textarea
+    id: what-happens
+    attributes:
+      label: What happens
+      description: What goes wrong, and in which tool (Character Assembler, Expression Editor, Pose Editor, Export to Unreal...).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      description: The steps that make it happen, from a new scene if you can.
+      placeholder: |
+        1. Assemble a head with blend shapes.
+        2. In the Expression Editor, ...
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+      description: What you expected to happen instead.
+    validations:
+      required: true
+  - type: input
+    id: addon-version
+    attributes:
+      label: Add-on version
+      description: In Edit > Preferences > Get Extensions (or Add-ons), under MetaHuman for Blender.
+      placeholder: "1.1.0"
+    validations:
+      required: true
+  - type: input
+    id: blender-version
+    attributes:
+      label: Blender version
+      placeholder: "5.3.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: character
+    attributes:
+      label: The character
+      description: Where it comes from, and the Unreal Engine version it was exported with.
+      placeholder: "A MetaHuman Creator preset, exported with Export to DCC from Unreal Engine 5.7"
+  - type: textarea
+    id: log
+    attributes:
+      label: Error message
+      description: The error from Blender's Info editor or system console (Window > Toggle System Console on Windows), if there is one.
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, a workaround you found, or anything else that helps.

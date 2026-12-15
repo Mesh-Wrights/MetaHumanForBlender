@@ -1,0 +1,32 @@
+name: Feature request
+description: An idea for something new the add-on could do
+type: Feature
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. To talk it through first, or for a question, use [Discussions](https://github.com/Mesh-Wrights/MetaHumanForBlender/discussions).
+  - type: textarea
+    id: what
+    attributes:
+      label: What it does
+      description: What you want to be able to do, in a sentence or two.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What you are working on, and why it is hard or slow today. The problem matters more than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How it could work
+      description: The steps you imagine in Blender, if you have them in mind.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Other tools that do it, screenshots, or anything else that helps.

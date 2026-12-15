@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or idea to talk through
+    url: https://github.com/Mesh-Wrights/MetaHumanForBlender/discussions
+    about: Ask how to do something, or share work and ideas, in Discussions.
+  - name: How to use it
+    url: https://github.com/Mesh-Wrights/MetaHumanForBlender/blob/main/docs/HOW_TO_USE.md
+    about: The guide to every tool, step by step.
+  - name: Security problem
+    url: https://github.com/Mesh-Wrights/MetaHumanForBlender/security/advisories/new
+    about: Report a vulnerability privately, not in a public issue.
