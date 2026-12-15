@@ -4,9 +4,6 @@ MetaHuman for Blender is made by people who give their time to it, for people wh
 We want everyone who takes part to feel welcome: in issues, pull requests, discussions and anywhere
 else the project meets.
 
-This code is adapted from the [Contributor Covenant](https://www.contributor-covenant.org/), version
-2.1.
-
 ## What we expect
 
 - Be kind and patient. Many people here are new to Blender, to Unreal or to open source.
@@ -32,12 +29,10 @@ someone speaks for the project.
 
 ## Reporting
 
-If someone breaks this code, or makes you feel unwelcome, tell the maintainers:
-
-- Use **Report content** in the **...** menu of the comment, issue or discussion. With the
-  repository's content reports on, the report goes to the maintainers.
-- Or write to a maintainer directly: [@kvriel](https://github.com/kvriel) or
-  [@redDwarf03](https://github.com/redDwarf03).
+If someone breaks this code, or makes you feel unwelcome, tell the maintainers privately: open the
+**...** menu of the comment, issue, pull request or discussion, and choose **Report content**, then
+**Report to repository admins**. Only the maintainers see the report, and the person you report
+isn't told who sent it.
 
 Reports are read in confidence. Whoever reports in good faith is never held to blame for it.
 
@@ -55,3 +50,14 @@ what happened, that can be:
 
 The maintainers may also edit or remove comments, code, issues and other contributions that break
 this code.
+
+## Attribution
+
+This Code of Conduct is adapted from the [Contributor Covenant][covenant], version 2.1, available at
+<https://www.contributor-covenant.org/version/2/1/code_of_conduct.html>.
+
+The steps the maintainers may take were inspired by
+[Mozilla's code of conduct enforcement ladder][mozilla].
+
+[covenant]: https://www.contributor-covenant.org
+[mozilla]: https://github.com/mozilla/diversity

@@ -62,11 +62,51 @@ Then drag `dist/mfb-<version>.zip` into Blender to install it.
 
 Every pull request runs the [Checks](.github/workflows/checks.yml) workflow: the static checks, the
 plain-Python suites, the extension build and the Blender suites that need no Epic data. A suite
-passes when it prints `[PASS]` and no `[FAIL]` or traceback.
+passes when it exits with code 0, prints at least one `[PASS]`, and prints no `[FAIL]` and no
+traceback.
 
-The full suite also needs Epic's archetype DNA files from a local Unreal Engine install, so it runs
-on your own machine: `tests/run_all_tests.ps1` (set the Blender, Python and Unreal paths at the top
-first). Run it when your change touches DNA reading or writing, the rigs, or the export.
+#### Without Epic's files
+
+You can run the same checks as the workflow on your own machine, with Python 3.11 or newer and
+NumPy (`pip install numpy`), and a Blender for the Blender suites. The commands are in
+[checks.yml](.github/workflows/checks.yml), for example:
+
+```
+python tests/ci_run_suite.py -- python tests/ci_static_checks.py
+python tests/ci_run_suite.py -- python tests/bind_core_test.py
+python tests/ci_run_suite.py -- blender -b --factory-startup --python-exit-code 1 --python tests/blender_prefs_test.py
+```
+
+#### The full suite
+
+`tests/run_all_tests.ps1` runs every suite, and prints one line per suite with its passes and
+failures. Most suites read Epic's files, which can't be in the repository, so it runs on your own
+machine only. It needs:
+
+- **Blender** and **Python** with **NumPy** and **Pillow** (`pip install numpy pillow`).
+- **Unreal Engine** with the MetaHuman plugin (the script points to 5.7), for the archetype DNA files in
+  `Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/ArchetypeDNA` (`SKM_Face.dna`,
+  `SKM_Body.dna`).
+- **MetaHuman for Maya**, unpacked into `_reference/` at the top of the repository (the folder is
+  ignored by git). The suite looks there for the expression editor's `MH.6/template.dna` and the
+  character assembler's `assets/shared/masks` folder, so keep Epic's folder layout as it is.
+
+Set the paths to Blender, Python and Unreal Engine at the top of the script, then run:
+
+```
+powershell -File tests\run_all_tests.ps1
+```
+
+These are optional, and the suites that use them run without them, with fewer checks:
+
+- Left-handed DNA files in `_reference/left_handed/`: the archetype exported from Unreal with the
+  MetaHuman-compatible axes (`SKM_Face_left.dna`, `SKM_Body_left.dna`) and with the default axes
+  (`SKM_Face_default.dna`, `SKM_Body_default.dna`).
+- Unreal's per-region wrinkle masks, from a UE 5.7 *Export to DCC* of any MetaHuman, in
+  `tests/out/doc_metahuman`.
+
+Run the full suite when your change touches DNA reading or writing, the rigs or the export. If you
+can't set it up, say so in the pull request, and a maintainer will run it.
 
 When you fix a bug, add a test that fails without the fix.
 
@@ -78,8 +118,8 @@ When you fix a bug, add a test that fails without the fix.
    words and name the buttons as the add-on shows them.
 4. Make sure the checks pass.
 
-`main` is protected: every change goes in through a pull request and a review. Releases are made by
-the maintainers.
+`main` is protected: every change goes in through a pull request, and a maintainer reviews every
+pull request from a contributor. Releases are made by the maintainers.
 
 ## Licence
 
