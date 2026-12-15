@@ -142,10 +142,13 @@ Body**: the body DNA gets the shape.
 - Find and replace names, **Validate for RigLogic / MetaHuman Creator**, log, **Export DNA**
   (all, selected solver only, with geometry).
 
-Edits are kept in a working copy (`<name>_edit.dna` next to the .blend) that the live rig reads.
-Each character in each .blend file has its own; when that name is taken, it gets a number
-(`<name>_edit_2.dna`). With **Any Topology**, each **Neutral From Mesh** writes a new one, so
-<kbd>Ctrl+Z</kbd> gives back the head and its DNA.
+Each edit writes a new working copy of the DNA next to the .blend (`<name>_edit.dna`, then
+`<name>_edit_2.dna`…), which the live rig reads. A copy is never written again, so <kbd>Ctrl+Z</kbd>
+gives back the DNA with the scene, and **Save Copy** or a `.blend1` backup keeps the DNA it was saved
+with. Copies add up (50 to 65 MB each for a MetaHuman Creator head) and are never deleted. The
+armature's custom properties name the DNA files it still uses: `mfb_head_dna`, `mfb_body_dna`,
+`mfb_dna_path`, those ending in `_original` and `mfb_wrap_from`. With Blender closed, a copy no armature of any of your .blend
+files or backups names can go; if unsure, keep it.
 
 ## Groom Exporter
 Lists hair Curves objects. Set group IDs, names and guides, then **Export** Alembic with

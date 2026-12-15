@@ -68,6 +68,7 @@ Run-Suite "Transfer Texture maths" { & $py tests\texture_core_test.py }
 Run-Suite "Transfer Texture (Blender)" { & $blender -b --factory-startup --python tests\blender_texture_transfer_test.py -- "$arch\SKM_Face.dna" "$out\texture_transfer" }
 Run-Suite "Working DNA (Blender)" { & $blender -b --factory-startup --python tests\blender_working_dna_test.py -- "$arch\SKM_Face.dna" $tmpl "$out\working_dna" }
 Run-Suite "Working copy (Blender)" { & $blender -b --factory-startup --python tests\blender_working_copy_test.py -- "$arch\SKM_Face.dna" $tmpl "$out\working_copy" }
+Run-Suite "Undo and the DNA (Blender)" { & $blender -b --factory-startup --python tests\blender_undo_dna_test.py -- $tmpl "$out\undo_dna" }
 Run-Suite "Centimetres (Blender)" { & $blender -b --factory-startup --python tests\blender_units_test.py -- $tmpl "$out\units" }
 Run-Suite "Metre DNA (Blender)" { & $blender -b --factory-startup --python tests\blender_metre_dna_test.py -- $tmpl "$out\metre_dna" "$arch\SKM_Body.dna" }
 Run-Suite "Face board units (Blender)" { & $blender -b --factory-startup --python tests\blender_faceboard_units_test.py -- $tmpl }

@@ -100,10 +100,9 @@ and **Apply Neutral**, Joints Matching): the next wrap then starts from your new
 the last one left faces turned over.
 
 **Take a wrap back:** press <kbd>Ctrl+Z</kbd>. The head and its DNA go back to what they were,
-because each wrap writes a working copy of its own (`<name>_edit_2.dna`, and so on) and leaves the
-one before as it was. A copy takes about 50 MB with a MetaHuman Creator head. Once you are happy
-with the head, you can delete the others; the armature's `mfb_head_dna` property names the one in
-use.
+because each wrap, like every edit, writes a working copy of its own (`<name>_edit_2.dna`, and so
+on) and leaves the one before as it was. A copy takes 50 to 65 MB with a MetaHuman Creator head:
+[Before you start](HOW_TO_USE.md#before-you-start) says which ones you can delete.
 
 **Hair on your head:** the skull takes the shape of what covers it. Turn on **Face Region Only**,
 and only the face takes your head's shape (the region Fit Report measures, or your `MFB Fit Region`
@@ -207,8 +206,9 @@ removes the added nodes.
 - Move vertices, but don't add or delete them: the DNA keeps a fixed vertex count for every mesh.
 - If you reshaped with **Match Joints** off, run [Joints Matching](joints-matching.md) once
   afterwards.
-- The change goes into the working copy of the DNA next to your .blend file (`<name>_edit.dna`,
-  numbered if that name is taken), which the live rig reads. **Save MetaHuman DNA** (under *Bookmarks, Animation and Files*) writes
+- Each change goes into a working copy of the DNA of its own, next to your .blend file
+  (`<name>_edit.dna`, then `<name>_edit_2.dna`…), which the live rig reads. <kbd>Ctrl</kbd>+<kbd>Z</kbd>
+  gives back the DNA too. **Save MetaHuman DNA** (under *Bookmarks, Animation and Files*) writes
   it to a DNA file of your own, and [Export to Unreal](export-to-unreal.md) takes it to Unreal.
 
 ## If something doesn't work

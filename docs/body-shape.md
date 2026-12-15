@@ -29,8 +29,8 @@ Save your .blend file first: your changes go into a working copy of the body's D
    editor.
 5. **Check it in a pose:** bend the knee or the elbow you changed.
 
-<kbd>Ctrl</kbd>+<kbd>Z</kbd> gives back the body and its DNA as they were: each Apply Body writes a
-working copy of its own (`<name>_edit.dna`, then `<name>_edit_2.dna`…).
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> gives back the body and its DNA as they were: each Apply Body, like every
+edit, writes a working copy of its own (`<name>_edit.dna`, then `<name>_edit_2.dna`…).
 
 ## What can change, and what stays
 

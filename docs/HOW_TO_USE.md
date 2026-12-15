@@ -37,11 +37,19 @@ The add-on comes without any characters, DNA files or textures. You use your own
 MetaHuman licence.
 
 **Save your .blend file before you edit a character.** The Expression Editor, Body Shape and the Pose
-Editor write your changes to a working copy of the DNA next to the .blend file (`<name>_edit.dna`); with
-an unsaved file it goes to Blender's temporary folder, where it can get lost. Each character in
-each .blend file has its own working copy. When the name is already taken, for example by another
-character that also came from a `head.dna`, or by the same .blend file saved under another name,
-the copy gets a number (`<name>_edit_2.dna`).
+Editor write each change to a new working copy of the DNA next to the .blend file: `<name>_edit.dna`,
+then `<name>_edit_2.dna` and so on. With an unsaved file it goes to Blender's temporary folder, where it
+can get lost. A working copy is never written again, so <kbd>Ctrl</kbd>+<kbd>Z</kbd> gives back the DNA
+with the scene, and a .blend file saved with **Save Copy**, or its backup (`.blend1`), keeps the DNA it
+was saved with.
+
+The copies add up: each takes 50 to 65 MB for a MetaHuman Creator head with its blend shapes, 4 MB for
+a body, and the add-on doesn't delete any. An armature names the DNA files it still uses in its custom
+properties (Object Properties → Custom Properties): `mfb_head_dna` and `mfb_body_dna` for the DNA in
+use, `mfb_dna_path` and those ending in `_original` for the DNA it was assembled from, and
+`mfb_wrap_from` for the one the next **Neutral From Mesh** with **Any Topology** starts from. With
+Blender closed, you can delete a copy that no armature names in any of your .blend files or their
+backups (`.blend1`). If you are not sure, keep it.
 
 ## Install
 

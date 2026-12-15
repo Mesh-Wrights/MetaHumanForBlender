@@ -20,11 +20,11 @@ head vertex 1 cm up and 3 % wider, then Apply Neutral:
 - F: a seam that can't be found refuses Apply Neutral on Keep Seam, and applies with a warning on Free.
 - I (Body Follows, one skeleton and split): the head keeps the whole edit, and the body's neck edge goes to the
   head's at every LOD, in both working copies and in Blender, the body away from it unchanged. If either file can't
-  be written or put in place, both DNAs, both files and the meshes are given back; a leftover that can't be deleted
+  be written or put in place, both DNAs, both files and the meshes are given back; a new file that can't be deleted
   afterwards changes nothing. A gap left by an earlier edit closes by applying again (J), a large one without folding
   a mesh over (M). A body LOD no head LOD meets follows too, or is named (O). What can't follow refuses (K): no body,
   no working DNA of it, Update Lower LODs off, a head or body mesh with its vertices reordered, a body mesh in Edit
-  Mode, or a baked body. Ctrl+Z gives the body mesh back in Blender, not the files (P).
+  Mode, or a baked body. Ctrl+Z gives back the body mesh in Blender and both DNAs (P).
 - The settings file keeps the Neck choice, and one from 1.0.9 (Keep Neck Seam on or off) sets it, as a .blend does
   unless Neck was chosen since.
 Where the source files give the head and the body one normal at a seam vertex, they still share one after the edit.
@@ -668,84 +668,57 @@ try:
         files = Path(i["mfb_head_dna"]), Path(owner["mfb_body_dna"])
         bytes0 = [f.read_bytes() for f in files]
         names0 = sorted(p.name for p in out.iterdir())
-        real_write, real_replace = pose_ui.write_dna, pose_ui.os.replace
-        for what, nth, held in (("the body's file can't be written", 1, None),
-                                ("the head's file can't be written", 2, None),
-                                ("the head's file can't be put in place", 0, files[0]),
-                                ("the body's file can't be put in place", 0, files[1])):
-            calls = []
+        real_write, real_replace, real_unlink = pose_ui.write_dna, pose_ui.os.replace, Path.unlink
+        # the body is written, then put in place, first
+        for what, fails, stays in (("the body's file can't be written", ("write", 1), False),
+                                   ("the head's file can't be written", ("write", 2), False),
+                                   ("the body's file can't be put in place", ("replace", 1), False),
+                                   ("the head's file can't be put in place", ("replace", 2), False),
+                                   ("the head's file can't be put in place, nor the body's new one deleted",
+                                    ("replace", 2), True)):
+            calls = {"write": [], "replace": []}
 
             def write(dna, path, *a, **k):
-                calls.append(path)
-                if len(calls) == nth:
+                calls["write"].append(path)
+                if fails == ("write", len(calls["write"])):
                     raise OSError("disk full")
                 return real_write(dna, path, *a, **k)
 
             def replace(src_file, dst):
-                if Path(dst) == held:
+                calls["replace"].append(Path(dst))
+                if fails == ("replace", len(calls["replace"])):
                     raise PermissionError("in use")
                 return real_replace(src_file, dst)
-            pose_ui.write_dna, pose_ui.os.replace = write, replace
+
+            def unlink(self, *a, **k):
+                if stays and self == calls["replace"][0]:
+                    raise PermissionError("a virus scanner has it open")
+                return real_unlink(self, *a, **k)
+            pose_ui.write_dna, pose_ui.os.replace, Path.unlink = write, replace, unlink
             try:
                 err = run(bpy.ops.mfb.expr_apply_neutral)
             finally:
-                pose_ui.write_dna, pose_ui.os.replace = real_write, real_replace
-            check(f"I ({label}): when {what}, both DNAs, both files and the meshes are given back",
+                pose_ui.write_dna, pose_ui.os.replace, Path.unlink = real_write, real_replace, real_unlink
+            left = sorted(set(p.name for p in out.iterdir()) - set(names0))
+            check(f"I ({label}): when {what}, both DNAs, both files and the meshes are given back"
+                  + (", the new body file left, named by nothing" if stays else ", and no new file is left"),
                   err is not None and ("disk full" in err or "in use" in err) and same_geometry(before, geometry_of(i))
                   and dnas == (XU._dna(i), pose_ui.working_dna(owner, "body"))
                   and all(np.array_equal(p, m.positions) for p, m in zip(kept, [m for d in dnas for m in d.meshes]))
                   and files == (Path(i["mfb_head_dna"]), Path(owner["mfb_body_dna"]))
-                  and bytes0 == [f.read_bytes() for f in files] and names0 == sorted(p.name for p in out.iterdir()),
-                  "" if err else "ran")
-        body0 = files[1].read_bytes()
-
-        def replace_once(src_file, dst):
-            if Path(dst) == files[0] or str(src_file).endswith(".bak"):     # the head's, then the body's given back
-                raise PermissionError("in use")
-            return real_replace(src_file, dst)
-        pose_ui.os.replace = replace_once
-        try:
-            err = run(bpy.ops.mfb.expr_apply_neutral) or "ran"
-        finally:
-            pose_ui.os.replace = real_replace
-        backups = list(out.glob("*.bak"))
-        check(f"I ({label}): when the body's file can't be given back either, the error names the copy of what it held",
-              len(backups) == 1 and backups[0].name in err and backups[0].read_bytes() == body0, f"{len(backups)} left")
-        for b in backups:
-            real_replace(b, files[1])
-        real_unlink = Path.unlink
-        files[1].unlink()                           # the working copy deleted meanwhile, its DNA still in memory
-
-        def keep_body(self, *a, **k):
-            if self == files[1]:
-                raise PermissionError("a virus scanner has it open")
-            return real_unlink(self, *a, **k)
-        Path.unlink, pose_ui.os.replace = keep_body, replace_once
-        try:
-            err = run(bpy.ops.mfb.expr_apply_neutral) or "ran"
-        finally:
-            Path.unlink, pose_ui.os.replace = real_unlink, real_replace
-        check(f"I ({label}): nor when a body file made again can't be removed: the error names it",
-              f"{files[1].name} still has the edit" in err and pose_ui.working_dna(owner, "body") is dnas[1], err[-300:])
-        files[1].write_bytes(body0)
-
-        def unlink(self, *a, **k):
-            if self.suffix == ".bak":
-                raise PermissionError("a virus scanner has it open")
-            return real_unlink(self, *a, **k)
-        Path.unlink = unlink
-        try:
-            err = run(bpy.ops.mfb.expr_apply_neutral)
-        finally:
-            Path.unlink = real_unlink
-        for b in out.glob("*.bak"):
-            b.unlink()
+                  and bytes0 == [f.read_bytes() for f in files]
+                  and left == ([calls["replace"][0].name] if stays else []), err or f"ran; {left} left")
+            for name in left:
+                (out / name).unlink()
+        err = run(bpy.ops.mfb.expr_apply_neutral)
         again = seam_off_cm(i, seam)
-        check(f"I ({label}): the same edit then applies, into the same two working copies, even when the copy made "
-              f"meanwhile can't be deleted", err is None
-              and max(again.values()) < TOL_CM and files == (Path(i["mfb_head_dna"]), Path(owner["mfb_body_dna"]))
+        now = Path(i["mfb_head_dna"]), Path(owner["mfb_body_dna"])
+        check(f"I ({label}): the same edit then applies, into two working copies of their own, the ones before as "
+              f"they were", err is None and max(again.values()) < TOL_CM and not set(now) & set(files)
+              and bytes0 == [f.read_bytes() for f in files]
               and XU._dna(i) is not dnas[0] and pose_ui.working_dna(owner, "body") is not dnas[1]
-              and names0 == sorted(p.name for p in out.iterdir()), err or str(again))
+              and sorted(set(p.name for p in out.iterdir()) - set(names0)) == sorted(p.name for p in now),
+              err or str(again))
 
         # ---- a move between the two tolerances still leaves no gap
         edit_head(i, up_cm=5e-4, wider=1.0)
@@ -755,14 +728,15 @@ try:
               and max(tiny.values()) < TOL_CM, err or str(tiny))
 
         # ---- Keep Seam afterwards keeps the new neckline
-        body1 = files[1].read_bytes()
+        body1 = Path(owner["mfb_body_dna"])
+        bytes1 = body1.read_bytes()
         st.neck = "KEEP"
         edit_head(i)
         err = run(bpy.ops.mfb.expr_apply_neutral)
         after = seam_off_cm(i, seam)
         check(f"I ({label}): Keep Seam, afterwards, holds the head on the body's new neckline and leaves the body",
               err is None and max(after.values()) < TOL_CM
-              and files[1].read_bytes() == body1, err or str(after))
+              and Path(owner["mfb_body_dna"]) == body1 and body1.read_bytes() == bytes1, err or str(after))
 
     # ---- a gap an earlier edit left; a body reshaped in Blender only
     j = character("J")
@@ -1005,6 +979,10 @@ try:
     bpy.ops.mfb.expr_refresh()
     st.neck = "BODY"
     edit_head(p)
+    bpy.ops.mfb.expr_apply_neutral()                        # a first edit: both have a working copy of their own
+    files0 = Path(p["mfb_head_dna"]), Path(XU._body_owner(p)["mfb_body_dna"])
+    bytes0 = [f.read_bytes() for f in files0]
+    edit_head(p)
     bpy.ops.ed.undo_push(message="Edit the head")
     shown0 = geometry_of(p)
     bpy.ops.mfb.expr_apply_neutral()
@@ -1020,8 +998,16 @@ try:
           same_geometry(shown0, back)
           and float(np.linalg.norm((shown1[body_lod0] - shown0[body_lod0])[neck_verts], axis=1).min()) > 1e-4,
           f"{len(back)} meshes")
-    check("P: the body's working copy keeps the new neck on disk", file1.read_bytes() == bytes1
-          and not np.array_equal(read_dna(file1, blend_shapes=False).meshes[0].positions, src_body.meshes[0].positions))
+    owner_p = XU._body_owner(p)
+    now = Path(p["mfb_head_dna"]), Path(owner_p["mfb_body_dna"])
+    check("P: and both DNAs: the files from before, as they were, in the editors too",
+          now == files0 and [f.read_bytes() for f in files0] == bytes0
+          and np.array_equal(pose_ui.working_dna(owner_p, "body").meshes[0].positions,
+                             read_dna(files0[1], blend_shapes=False).meshes[0].positions),
+          f"{now[0].name}, {now[1].name}")
+    check("P: the undone edit's body file keeps its new neck, for redo", file1 not in files0
+          and file1.read_bytes() == bytes1 and not np.array_equal(read_dna(file1, blend_shapes=False).meshes[0].positions,
+                                                                  read_dna(files0[1], blend_shapes=False).meshes[0].positions))
 
     blend, states = out / "from_1_0_9.blend", []
     for keep, since in ((False, None), (True, None), (False, "BODY"), (False, "KEEP")):

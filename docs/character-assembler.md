@@ -35,7 +35,7 @@ which opens it as a floating panel. Work in **Object Mode**.
 5. **Click Assemble.** The status bar says *Assembled &lt;name&gt;: &lt;N&gt; meshes in &lt;t&gt;s*.
 
 > **Tip:** save your .blend file before you edit the character with the Expression Editor or the
-> Pose Editor. Their changes go into a working copy of the DNA next to the .blend file; with an
+> Pose Editor. Each change goes into a new working copy of the DNA next to the .blend file; with an
 > unsaved file it lands in Blender's temporary folder.
 
 ## What you get

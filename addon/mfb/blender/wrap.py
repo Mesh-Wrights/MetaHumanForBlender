@@ -10,7 +10,6 @@ place of the last one: it starts from the DNA file that one started from (`mfb_w
 from __future__ import annotations
 
 import hashlib
-from contextlib import nullcontext
 from pathlib import Path
 
 import bpy
@@ -193,22 +192,19 @@ def _wrap_and_apply(op, context):
     else:
         record = {k: s.arm[PROP_FROM][k] for k in ("dna", "was")}
     st, saved, bare = s.options, pose_ui.commits, set()
-    body = XU._body_owner(s.arm) if st.neck == "BODY" else None             # its DNA may change with the head's
-    with pose_ui.new_working_copy(s.arm, "head"), (         # so that undo gives back the DNA as well as the head
-            pose_ui.new_working_copy(body, "body") if body is not None else nullcontext()):
-        try:
-            XU._set_basis(s.head, XU._local(s.head, target))
-        except BaseException:
-            geometry.restore()
-            raise
-        try:
-            done = XU._apply_neutral(op, context, geometry, bare, start=last, pending=pending,
-                                     follow=lambda dna, old, new, fixed, nearest: W.followers(
-                                         dna, mi, s.parts, old, new, fixed, nearest))
-        finally:
-            if pose_ui.commits != saved:                    # saved, even when something failed after that
-                s.arm[PROP_FROM] = {**record, "made": _neutral(XU._dna(s.arm), mi), "lods": st.transfer_lods,
-                                    "joints": st.match_joints}
+    try:
+        XU._set_basis(s.head, XU._local(s.head, target))
+    except BaseException:
+        geometry.restore()
+        raise
+    try:                                                    # a new working copy, so undo gives back the DNA too
+        done = XU._apply_neutral(op, context, geometry, bare, start=last, pending=pending,
+                                 follow=lambda dna, old, new, fixed, nearest: W.followers(
+                                     dna, mi, s.parts, old, new, fixed, nearest))
+    finally:
+        if pose_ui.commits != saved:                        # saved, even when something failed after that
+            s.arm[PROP_FROM] = {**record, "made": _neutral(XU._dna(s.arm), mi), "lods": st.transfer_lods,
+                                "joints": st.match_joints}
     if folds:
         op.report({"WARNING"}, f"{folds}. Check the landmarks there, then click Neutral From Mesh again")
     if done != {"FINISHED"}:
