@@ -3,7 +3,8 @@
     python tests/ci_checks_test.py
 
 Needs git and no Epic data. Builds small repositories in a temporary folder and checks that:
-- an import of bpy (or of the add-on's Blender layer) in core/ or dna/ fails the static check, wherever the
+- an import of bpy, of Blender's other modules (bmesh, mathutils, ...) or of the add-on's Blender layer in
+  core/ or dna/ fails the static check, wherever the
   statement is, and a docstring or comment that mentions bpy doesn't;
 - a tracked .dna / .uasset / .ma / .mb file, in any case, fails it;
 - a suite that exits 0 after a failed check, exits non-zero after a pass, prints no pass at all, or prints a
@@ -70,7 +71,12 @@ for label, line in (("import bpy", "import bpy\n"),
                     ("an import under a renamed guard", "TC = True\nif TC:\n    import bpy\n"),
                     ("from ..blender import rig", "from ..blender import rig\n"),
                     ("from .. import blender", "from .. import blender\n"),
-                    ("from mfb.groom import export", "from mfb.groom import export\n")):
+                    ("from mfb.groom import export", "from mfb.groom import export\n"),
+                    ("import bmesh", "import bmesh\n"),
+                    ("from mathutils import Vector", "from mathutils import Vector\n"),
+                    ("from mathutils.kdtree import KDTree", "from mathutils.kdtree import KDTree\n"),
+                    ("from bpy_extras import io_utils", "from bpy_extras import io_utils\n"),
+                    ("import gpu", "import gpu\n")):
     for where in ("addon/mfb/core/maths.py", "addon/mfb/dna/reader.py"):
         root = repo({**CLEAN, where: CLEAN[where] + line})
         found = ci_static_checks.pure_violations(root)
@@ -81,8 +87,8 @@ check("from ...blender in a sub-package fails the check", len(found) == 1, found
 root = repo({**CLEAN, "addon/mfb/core/bom.py": b"\xef\xbb\xbf" + b'"""Mentions bpy only."""\nX = 1\n'})
 check("a file saved with a byte-order mark is read", ci_static_checks.pure_violations(root) == [],
       ci_static_checks.pure_violations(root))
-root = repo({**CLEAN, "addon/mfb/core/other.py": "import bpy_extras_not\nimport bpyx\nfrom mfb.blenderish import x\n"})
-check("a module whose name only starts like bpy or mfb.blender passes", ci_static_checks.pure_violations(root) == [],
+root = repo({**CLEAN, "addon/mfb/core/other.py": "import bpy_extras_not\nimport bpyx\nimport bmeshtools\nimport gpustat\nfrom mfb.blenderish import x\n"})
+check("a module whose name only starts like a Blender module or mfb.blender passes", ci_static_checks.pure_violations(root) == [],
       ci_static_checks.pure_violations(root))
 root = repo({**CLEAN, "addon/mfb/core/other.py": "from .. import dna\nfrom ..dna import writer\n"})
 check("an import of mfb.dna from core passes", ci_static_checks.pure_violations(root) == [],
