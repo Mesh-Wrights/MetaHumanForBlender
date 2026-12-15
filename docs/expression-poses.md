@@ -175,8 +175,9 @@ the smile and on the open jaw.
 
 ## Saving your work
 
-- Your changes go into the working copy of the DNA next to your .blend file (`<name>_edit.dna`,
-  numbered if that name is taken), which the live rig reads.
+- Each change goes into a working copy of the DNA of its own, next to your .blend file
+  (`<name>_edit.dna`, then `<name>_edit_2.dna`…), which the live rig reads. <kbd>Ctrl</kbd>+<kbd>Z</kbd>
+  gives back the DNA too, so you can undo Apply Sculpt, correct the sculpt and apply it again.
 - **Save MetaHuman DNA** writes them to a DNA file of your own: set **File** to a path ending in
   `.dna` first.
 - **Export FBX** writes the head as Y-up or Z-up, to a **File** path ending in `.fbx`.

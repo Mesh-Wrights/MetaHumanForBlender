@@ -235,8 +235,7 @@ def apply_body(op, context, arm) -> set:
             XU._move_bones(arm, dna, space, fit.moves, bones)
         pose.armature, pose.kind = arm, "body"
         pose_ui.replace_dna(arm, "body", dna)
-        with pose_ui.new_working_copy(arm, "body"):         # so that undo gives back the DNA too
-            pose_ui.commit(context, "Applied body: " + ", ".join(msg))
+        pose_ui.commit(context, "Applied body: " + ", ".join(msg))     # a new working copy: undo gives the DNA back
     except BaseException as exc:
         if pose_ui.commits != saved:
             raise RuntimeError(f"The body was saved to the working copy, then this failed: {exc!r}") from exc

@@ -1,7 +1,8 @@
 """Pose Editor: edit RBF corrective poses and twist/swing joints, validate, export DNA.
 
 Edits go to an in-memory DNA and a working-copy file the live rig reads, so they
-show at once and survive saving the .blend. Export writes a final DNA.
+show at once and survive saving the .blend. Each edit writes a new working copy, so
+undo gives back the DNA with the scene. Export writes a final DNA.
 """
 from __future__ import annotations
 
@@ -9,10 +10,8 @@ import contextlib
 import copy
 import math
 import os
-import shutil
 import tempfile
 import time
-from contextlib import contextmanager
 from pathlib import Path
 
 import bpy
@@ -32,11 +31,15 @@ from . import game_lod, rig
 
 KIND_PROP = {"body": rig.PROP_BODY_DNA, "head": "mfb_head_dna"}
 ORIGINAL_PROP = "mfb_{kind}_dna_original"
-WORKING_PROP = "mfb_{kind}_dna_working"     # armature: the working copy it made, with its .blend file and name
+# what an object names a DNA file with: the one in use, the one it was assembled from (_original, mfb_dna_path)
+DNA_PROPS = (*KIND_PROP.values(), *(ORIGINAL_PROP.format(kind=k) for k in KIND_PROP), "mfb_dna_path")
 # (armature, kind) -> (path read, working DNA). Keyed by rig.owner_key, never by name.
 _dna_cache: dict[tuple[int | str, str], tuple[str, object]] = {}
 commits = 0                         # counts commits, for what is worked out from the working DNA
 _clipboard: dict = {}
+# every DNA file an object named, or a new working copy took, in this session: undo can go back to any of them, so a
+# new copy never takes one of their names, even once the file is gone
+_seen: set[str] = set()
 
 
 # --------------------------------------------------------------------------- state
@@ -112,58 +115,37 @@ def log(context, level: str, text: str) -> None:
     st.log_index = len(st.log) - 1
 
 
-def _working_owner(arm) -> dict:
-    """Who a working copy is for: this armature, in this .blend file."""
-    blend = os.path.normcase(os.path.abspath(bpy.data.filepath)) if bpy.data.filepath else ""
-    return {"blend": blend, "armature": arm.name}
+def _key(path) -> str:
+    return os.path.normcase(os.path.abspath(bpy.path.abspath(str(path))))
 
 
-def _own_working_copy(arm, kind) -> Path | None:
-    """The working copy this armature made in this .blend file, if the armature still uses it. A copy made
-    in another .blend file (the same one saved under another name) or for another armature (a duplicate)
-    may be in use there, so it is never written again from here."""
-    made = arm.get(WORKING_PROP.format(kind=kind))
-    if not hasattr(made, "to_dict"):
-        return None
-    made = made.to_dict()
-    owner = {k: made.get(k) for k in ("blend", "armature")}
-    if made.get("path") != arm[KIND_PROP[kind]] or owner != _working_owner(arm):
-        return None
-    return Path(made["path"])
-
-
-@contextmanager
-def new_working_copy(arm, kind):
-    """A commit in this block writes a new working copy and leaves the one in use as it is, for good. Undoing that
-    edit gives the armature back the path of the earlier one, hence its DNA; after a commit in place it would keep
-    the edited DNA. Without a commit, the one in use stays the armature's own."""
-    key = WORKING_PROP.format(kind=kind)
-    own = arm.get(key)
-    if own is not None:
-        own = own.to_dict() if hasattr(own, "to_dict") else own
-        del arm[key]
-    try:
-        yield
-    finally:
-        if own is not None and key not in arm:
-            arm[key] = own
+def _named_dna() -> set[str]:
+    """The DNA files the objects of this .blend file name, there or not."""
+    return {_key(v) for o in bpy.data.objects for k in DNA_PROPS if isinstance(v := o.get(k), str) and v}
 
 
 def _new_working_copy(arm, kind) -> Path:
     """A path next to the .blend file that no file had: <original>_edit.dna, else <original>_edit_2.dna, ...
-    Every MetaHuman head from MetaHuman Creator is head.dna, so the first name is often taken by another
-    character or another .blend file. The name is taken by creating the file (empty), so another Blender
-    committing at the same moment takes the next one."""
+    Every edit takes a new one, and every MetaHuman head from MetaHuman Creator is head.dna, so the first name is
+    often taken by an earlier edit, another character or another .blend file. Nor is it a name this session has
+    seen an object give a DNA file, or given a working copy, even once the file is gone (deleted while its DNA is in
+    memory): the armature would keep its path through the edit, or an undo step would find another DNA under it.
+    The name is taken by creating the file (empty), so another Blender committing at the same moment takes the next
+    one."""
     folder = Path(bpy.path.abspath("//")) if bpy.data.filepath else Path(bpy.app.tempdir)
     stem = Path(arm[ORIGINAL_PROP.format(kind=kind)]).stem
+    _seen.update(_named_dna())
     path, n = folder / f"{stem}_edit.dna", 1
     while True:
-        try:
-            with open(path, "xb"):
-                return path
-        except FileExistsError:
-            n += 1
-            path = folder / f"{stem}_edit_{n}.dna"
+        if _key(path) not in _seen:
+            try:
+                with open(path, "xb"):
+                    _seen.add(_key(path))
+                    return path
+            except FileExistsError:
+                pass
+        n += 1
+        path = folder / f"{stem}_edit_{n}.dna"
 
 
 def commit(context, message: str, also=()) -> None:
@@ -196,56 +178,32 @@ def _discard(files) -> None:
 
 
 def _write_working_copies(items) -> None:
-    """Write the working DNA of each (armature, kind) to its working copy, and point the armature at it. All or none:
-    each is written to a file of its own next to the working copy, and they are put in its place once all are
-    written. If one can't be, those already replaced are put back (from a copy made first), new ones are removed,
-    and every armature keeps the file it had. Another file is never touched."""
+    """Write the working DNA of each (armature, kind) to a new working copy, and point the armature at it. A working
+    copy is never written again once in use: undo gives the armature back the path it had before the edit, hence the
+    DNA it had, and a .blend file saved as a copy (or its backup, .blend1) keeps the DNA it was saved with. All or
+    none: each is written to a file of its own next to its new copy, and they are put in place once all are written.
+    If one can't be, the new files are removed and every armature keeps the file it had."""
     global commits
-    paths, new, parts, backups, replaced = [], [], [], {}, []
+    paths, parts = [], []
     try:
         for arm, kind in items:
             original_key = ORIGINAL_PROP.format(kind=kind)
             if original_key not in arm:
                 arm[original_key] = arm[KIND_PROP[kind]]
-            path = _own_working_copy(arm, kind)
-            if path is None:
-                path = _new_working_copy(arm, kind)
-                new.append(path)
-            paths.append(path)
-            parts.append(_temporary(path, ".part"))
+            paths.append(_new_working_copy(arm, kind))
+            parts.append(_temporary(paths[-1], ".part"))
             write_dna(working_dna(arm, kind), parts[-1])
-        for path in paths[:-1]:                 # nothing is left to fail once the last one is in place
-            if not path.exists():
-                new.append(path)                # a working copy deleted since: it is made again
-            elif path not in new:
-                backups[path] = _temporary(path, ".bak")
-                shutil.copyfile(path, backups[path])
         for path, part in zip(paths, parts):
             os.replace(part, path)
-            replaced.append(path)
-    except BaseException as exc:
-        lost = []
-        for path in replaced:                   # the files in place: given back, or removed if there was none
-            try:
-                if path in backups:
-                    os.replace(backups[path], path)
-                else:
-                    path.unlink(missing_ok=True)
-            except OSError:
-                lost.append(f"{path} still has the edit" + (f"; what it held before is in {backups.pop(path)}"
-                                                             if path in backups else ""))
-        _discard([*(p for p in new if p not in replaced), *parts, *backups.values()])
-        if lost:
-            raise OSError(f"{exc}. {'. '.join(lost)}") from exc
+    except BaseException:
+        _discard([*paths, *parts])              # files of ours that nothing points at
         raise
     commits += 1                                # the files are written: from here on, the edit is saved
     for (arm, kind), path in zip(items, paths):
         dna = working_dna(arm, kind)
         arm[KIND_PROP[kind]] = str(path)
-        arm[WORKING_PROP.format(kind=kind)] = {"path": str(path), **_working_owner(arm)}
         _dna_cache[(rig.owner_key(arm), kind)] = (str(path), dna)   # what is in memory is what was just written
         rig.forget(arm, kind)
-    _discard(backups.values())
 
 
 _refreshing = False

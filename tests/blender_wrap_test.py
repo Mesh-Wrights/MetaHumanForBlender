@@ -382,10 +382,11 @@ try:
           and "The eyes and mouth close" in st.status, {k: f"{10 * v[0]:.2f} mm" for k, v in gaps.items()})
 
     # again: nothing to change, and the source stays a source
+    named = arm["mfb_head_dna"]
     err = run(bpy.ops.mfb.expr_neutral_from_mesh)
     check("the same wrap again changes nothing", err == "cancelled" and np.abs(basis(head) - new).max() < 1e-7, err)
-    once, owned = whole(arm), pose_ui.WORKING_PROP.format(kind="head")
-    check("and the working copy stays the armature's own", arm[owned]["path"] == arm["mfb_head_dna"])
+    once = whole(arm)
+    check("and the armature names the same working copy", arm["mfb_head_dna"] == named)
     keys = BW.landmarks(source)
     bad = {**keys, "lid_low_l1": keys["lid_low_l1"] + 0.6 * (keys["lid_up_l1"] - keys["lid_low_l1"]) * -1}
     BW._store(source, bad)
@@ -471,14 +472,14 @@ try:
     err, again = wrapped(wrong)
     check("with it, the faces still turned over are told", err is None and turned_over() == first
           and f"{first} faces turned over" in st.status, f"{turned_over()} / {err or st.status}")
-    mine = arm[owned].to_dict()
+    mine = arm["mfb_head_dna"]
     pose_ui.write_dna = full
     try:
         err, again = wrapped(keys)
     finally:
         pose_ui.write_dna = written
-    check("one that can't write leaves the character, and its working copy its own", err and "disk full" in err
-          and not apart(folded, again) and arm[owned].to_dict() == mine, apart(folded, again))
+    check("one that can't write leaves the character, and the working copy it names", err and "disk full" in err
+          and not apart(folded, again) and arm["mfb_head_dna"] == mine, apart(folded, again))
     err, again = wrapped(keys)
     check("corrected: none turned over, none told, the character as without the mistake", err is None and not turned_over()
           and "turned over" not in st.status and not apart(clean, again), f"{err or st.status} / {apart(clean, again)}")

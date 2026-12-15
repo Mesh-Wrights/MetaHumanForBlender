@@ -28,7 +28,8 @@ Run it **once** after a change, when:
 
 You don't need it after **Apply Neutral** with **Match Joints** on: that already matched the
 joints. Each run moves the joints by the whole difference again, so running it twice moves them
-twice: press <kbd>Ctrl</kbd>+<kbd>Z</kbd> if that happens.
+twice: press <kbd>Ctrl</kbd>+<kbd>Z</kbd> if that happens. It gives back the joints in the DNA as well
+as the bones.
 
 ### How joints are matched
 

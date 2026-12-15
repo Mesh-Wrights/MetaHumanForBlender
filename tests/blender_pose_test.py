@@ -135,7 +135,7 @@ try:
     check("multiplier", abs(dna().rbf.poses[st.poses[st.pose_index].index].scale - 0.5) < 1e-6)
     # --- a save that fails, then the same edit again
     file, held = Path(arm[rig.PROP_BODY_DNA]), Path(arm[rig.PROP_BODY_DNA]).read_bytes()
-    listed, owner = sorted(p.name for p in out.iterdir()), dict(arm[pose_ui.WORKING_PROP.format(kind="body")])
+    listed = sorted(p.name for p in out.iterdir())
     away = file.with_name("away.dna")
     for what, name, gone in (("the file can't be written", "write_dna", False),
                              ("it can't be put in place", "replace", False),
@@ -161,19 +161,35 @@ try:
         pose = [p.name for p in dna().rbf.poses].index("upperarm_l_back_45")
         check(f"when {what}, the error says so and the working copy is as it was, with nothing left next to it",
               "the disk is full" in err and file.read_bytes() == held and Path(arm[rig.PROP_BODY_DNA]) == file
-              and dict(arm[pose_ui.WORKING_PROP.format(kind="body")]) == owner
               and sorted(p.name for p in out.iterdir()) == listed, err[-200:] or "ran")
         check("and the working DNA doesn't have the edit any more", abs(dna().rbf.poses[pose].scale - 0.5) < 1e-6,
               f"{dna().rbf.poses[pose].scale}")
     other = [p.name for p in dna().rbf.poses].index("upperarm_l_out_85")
     select_pose("upperarm_l_out_85")
     bpy.ops.mfb.pose_scale(value=0.75)
-    scales = [read_dna(file, geometry=False).rbf.poses[p].scale for p in (pose, other)]
+    scales = [read_dna(arm[rig.PROP_BODY_DNA], geometry=False).rbf.poses[p].scale for p in (pose, other)]
     check("so that the next edit of another pose doesn't save it", np.allclose(scales, [0.5, 0.75]), str(scales))
     select_pose("upperarm_l_back_45")
     bpy.ops.mfb.pose_scale(value=0.25)
-    check("the same edit is then saved, in the same file", Path(arm[rig.PROP_BODY_DNA]) == file
-          and abs(read_dna(file, geometry=False).rbf.poses[pose].scale - 0.25) < 1e-6)
+    kept = Path(arm[rig.PROP_BODY_DNA])
+    check("the same edit is then saved, in a working copy of its own, the one before as it was",
+          kept != file and file.read_bytes() == held
+          and abs(read_dna(kept, geometry=False).rbf.poses[pose].scale - 0.25) < 1e-6, kept.name)
+    if bpy.app.background:                  # in a window, undo would stop the test runner
+        bpy.ops.ed.undo_push(message="Before")
+        bpy.ops.mfb.pose_scale(value=0.6)
+        edited, name = Path(arm[rig.PROP_BODY_DNA]), arm.name
+        bpy.ops.ed.undo_push(message="Multiplier")
+        bpy.ops.ed.undo()
+        arm, st = bpy.data.objects[name], bpy.context.scene.mfb_pose
+        check("undo gives back the DNA too: the file from before, as it was, in the editor and the live rig",
+              Path(arm[rig.PROP_BODY_DNA]) == kept and abs(dna().rbf.poses[pose].scale - 0.25) < 1e-6
+              and abs(read_dna(kept, geometry=False).rbf.poses[pose].scale - 0.25) < 1e-6
+              and Path(rig.runtime(arm, "body").dna.path) == kept, f"{dna().rbf.poses[pose].scale}")
+        bpy.ops.ed.redo()
+        arm, st = bpy.data.objects[name], bpy.context.scene.mfb_pose
+        check("and redo gives back the edit", Path(arm[rig.PROP_BODY_DNA]) == edited
+              and abs(dna().rbf.poses[pose].scale - 0.6) < 1e-6 and Path(rig.runtime(arm, "body").dna.path) == edited)
     bpy.ops.mfb.pose_mute()
     check("mute solver", "upperarm_l_UERBFSolver" in list(arm.get(rig.PROP_MUTED, [])))
     bpy.ops.mfb.pose_mute()
