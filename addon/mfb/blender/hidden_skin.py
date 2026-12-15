@@ -29,6 +29,7 @@ from bpy.props import BoolProperty, FloatProperty, StringProperty
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
+from . import meshio as MIO
 from ..core import hidden_skin as H
 from ..core import penetration as P
 from . import bind, export_ue, rig
@@ -76,9 +77,7 @@ def _weights_digest(obj, group) -> str:
 
 def _shape(obj) -> str:
     """The _digest of a garment's mesh: its vertices' own positions, and its triangles."""
-    co = np.empty(len(obj.data.vertices) * 3, np.float32)
-    obj.data.vertices.foreach_get("co", co)
-    return _digest(co, bind._triangles(obj))
+    return _digest(MIO.positions(obj.data), bind._triangles(obj))
 
 
 def _place(obj, arm) -> np.ndarray:
@@ -92,10 +91,9 @@ def reshaped(body, arm, unit: float) -> list[str]:
     to_world = np.array(arm.matrix_world, np.float64)[:3, :3]
     for g in body[PROP_MARK]["garments"].values():
         obj = g["object"]
-        co = np.empty(len(obj.data.vertices) * 3, np.float64)
-        obj.data.vertices.foreach_get("co", co)
+        co = MIO.positions(obj.data, np.float64)
         shift = _place(obj, arm) - np.array(list(g["place"])).reshape(4, 4)
-        moved = (co.reshape(-1, 3) @ shift[:3, :3].T + shift[:3, 3]) @ to_world.T
+        moved = (co @ shift[:3, :3].T + shift[:3, 3]) @ to_world.T
         if g["shape"] != _shape(obj) or np.linalg.norm(moved, axis=1).max() * unit > MOVED_MM:
             out.append(obj.name)
     return out
@@ -254,9 +252,7 @@ def find(context, arm, body, garments, start_mm: float, reach_mm: float, margin_
     rest_points = bind._world_points(body)
     skin, rest = P.Skin(co, tris, groups, 0.0), P.Skin(rest_points, tris, groups, 0.0)
     cloth = _Cloth(context, arm, garments)
-    edges = np.empty(len(body.data.edges) * 2, np.int64)
-    body.data.edges.foreach_get("vertices", edges)
-    edges = edges.reshape(-1, 2)
+    edges = MIO.edges(body.data)
     found = covered(skin, rest, edges, cloth, start_mm / unit, reach_mm / unit, GAP_MM / unit)
     # the skin stays at the neck, where the head's goes on
     return H.fade(rest_points, edges, found, skin.open, margin_mm / unit)
@@ -267,14 +263,9 @@ def find(context, arm, body, garments, start_mm: float, reach_mm: float, margin_
 def _image(body, group) -> np.ndarray:
     me = body.data
     me.calc_loop_triangles()
-    n = len(me.loop_triangles)
-    loops, verts = np.empty(n * 3, np.int64), np.empty(n * 3, np.int64)
-    me.loop_triangles.foreach_get("loops", loops)
-    me.loop_triangles.foreach_get("vertices", verts)
-    uv = np.empty(len(me.loops) * 2, np.float32)
-    me.uv_layers[0].data.foreach_get("uv", uv)
-    return H.mask(uv.reshape(-1, 2)[loops].reshape(-1, 3, 2), bind._group_mask(body, group.name)[verts].reshape(-1, 3),
-                  SIZE)
+    loops, verts = MIO.read(me.loop_triangles, "loops", 3, np.int64), MIO.triangles(me)
+    uv = MIO.read(me.uv_layers[0].data, "uv", 2)
+    return H.mask(uv[loops], bind._group_mask(body, group.name)[verts], SIZE)
 
 
 def export_mask(arm, meshes, joints, path, unit: float) -> tuple[str, str]:

@@ -15,6 +15,7 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
+from . import meshio as MIO
 from ..core import fit as F
 from . import expression_ui as XU
 
@@ -85,13 +86,9 @@ def reference_tree(context, obj) -> BVHTree | None:
         me.calc_loop_triangles()
         if not len(me.loop_triangles):
             return None
-        co = np.zeros(len(me.vertices) * 3, np.float64)
-        me.vertices.foreach_get("co", co)
         m = np.array(ev.matrix_world)
-        co = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
-        tris = np.zeros(len(me.loop_triangles) * 3, np.int64)
-        me.loop_triangles.foreach_get("vertices", tris)
-        return BVHTree.FromPolygons(co.tolist(), tris.reshape(-1, 3).tolist(), all_triangles=True)
+        co = MIO.positions(me, np.float64) @ m[:3, :3].T + m[:3, 3]
+        return BVHTree.FromPolygons(co.tolist(), MIO.triangles(me).tolist(), all_triangles=True)
     finally:
         ev.to_mesh_clear()
 
@@ -123,7 +120,7 @@ def _paint(head, d_all, full_mm) -> None:
     remove_colours(me)
     attr = me.color_attributes.new(COLOUR_ATTR, "FLOAT_COLOR", "POINT")    # unique: another of the name stays
     me[PROP_COLOURS] = attr.name
-    attr.data.foreach_set("color", F.ramp(d_all, full_mm).ravel())
+    MIO.set_colours(attr, F.ramp(d_all, full_mm))
     me[F.PROP_COLOURS_SUM] = F.colours_digest(attr)
     me.color_attributes.active_color = attr
     me.update()

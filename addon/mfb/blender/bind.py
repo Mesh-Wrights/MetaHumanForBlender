@@ -18,6 +18,7 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, St
 from mathutils import Matrix
 from mathutils.bvhtree import BVHTree
 
+from . import meshio as MIO
 from ..core import bind as B
 from ..dna.reader import read_dna
 from . import rig
@@ -84,9 +85,7 @@ def _targets(objects) -> tuple[list, list[str]]:
 
 
 def _key_points(kb) -> np.ndarray:
-    co = np.empty(len(kb.data) * 3, np.float64)
-    kb.data.foreach_get("co", co)
-    return co.reshape(-1, 3)
+    return MIO.key_positions(kb, np.float64)
 
 
 def _shaped_points(obj) -> np.ndarray:
@@ -96,9 +95,7 @@ def _shaped_points(obj) -> np.ndarray:
     me = obj.data
     keys = me.shape_keys
     if keys is None or not len(keys.key_blocks):
-        co = np.empty(len(me.vertices) * 3, np.float64)
-        me.vertices.foreach_get("co", co)
-        return co.reshape(-1, 3)
+        return MIO.positions(me, np.float64)
     if obj.show_only_shape_key:
         return _key_points(obj.active_shape_key or keys.reference_key)
     ref = keys.reference_key
@@ -116,9 +113,7 @@ def _world_points(obj, shaped: bool = False) -> np.ndarray:
     if shaped:
         co = _shaped_points(obj)
     else:
-        co = np.empty(len(obj.data.vertices) * 3, np.float64)
-        obj.data.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
+        co = MIO.positions(obj.data, np.float64)
     m = np.array(obj.matrix_world, np.float64)
     return co @ m[:3, :3].T + m[:3, 3]
 
@@ -144,15 +139,14 @@ def _triangles(obj, points: np.ndarray | None = None) -> np.ndarray:
     me = obj.data if points is None else obj.data.copy()
     try:
         if points is not None:
-            me.vertices.foreach_set("co", points.ravel())
+            MIO.set_positions(me, points)
             me.update()
         me.calc_loop_triangles()
-        tris = np.empty(len(me.loop_triangles) * 3, np.int64)
-        me.loop_triangles.foreach_get("vertices", tris)
+        tris = MIO.triangles(me)
     finally:
         if points is not None:
             bpy.data.meshes.remove(me)
-    return tris.reshape(-1, 3)
+    return tris
 
 
 class Surface:

@@ -21,6 +21,7 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
                        PointerProperty, StringProperty)
 from mathutils import Quaternion
 
+from . import meshio as MIO
 from ..core import dna_edit as E
 from ..core import normals as N
 from ..core import rbf as R
@@ -969,13 +970,10 @@ def export_geometry(context, arm, dna, selected_only=False) -> int:
         if dna.meshes[mi] is None and full is not None:
             dna.meshes[mi] = full.meshes[mi]
         mesh = dna.meshes[mi] = copy.copy(dna.meshes[mi])     # a mesh of its own: another DNA may share the old
-        basis = obj.data.shape_keys.key_blocks[0].data if obj.data.shape_keys else obj.data.vertices
-        co = np.zeros(len(basis) * 3, np.float32)
-        basis.foreach_get("co", co)
-        if len(co) // 3 != len(mesh.positions):
+        co = MIO.basis_positions(obj.data)
+        if len(co) != len(mesh.positions):
             log(context, "WARNING", f"{obj.name}: vertex count changed, skipped")
             continue
-        co = co.reshape(-1, 3)
         converted = (co.astype(np.float64) / space.s) @ space.C           # inverse of Space.points
         N.follow_mesh(mesh, dna_positions(space, mesh.positions, converted, co),
                       skin=N.head_skin(dna.definition.mesh_names[mi]))      # the normals follow

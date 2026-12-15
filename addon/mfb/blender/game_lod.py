@@ -38,6 +38,7 @@ import uuid
 import bpy
 import numpy as np
 
+from . import meshio as MIO
 from ..core.space import Space
 from . import rig
 from .build import PROP_MESH_INDEX, PROP_ROLE, BuildOptions, build_mesh
@@ -92,11 +93,10 @@ def _space(dna, meshes) -> Space:
         src = dna.meshes[mi] if mi < len(dna.meshes) else None
         if src is None or len(src.positions) != len(o.data.vertices) or not len(src.positions):
             continue
-        co = np.zeros(len(o.data.vertices) * 3, np.float32)
-        o.data.vertices.foreach_get("co", co)
+        co = MIO.positions(o.data)
         ref = float(np.ptp(metric.points(src.positions), axis=0).max())
         if ref > 0:
-            return Space.for_dna(dna, float(np.ptp(co.reshape(-1, 3), axis=0).max()) / ref < 10.0)
+            return Space.for_dna(dna, float(np.ptp(co, axis=0).max()) / ref < 10.0)
     return Space.for_dna(dna, bpy.context.scene.unit_settings.scale_length > 0.1)
 
 

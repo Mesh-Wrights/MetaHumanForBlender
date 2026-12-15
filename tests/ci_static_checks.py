@@ -2,7 +2,8 @@
 
     python tests/ci_static_checks.py [<repository root>]
 
-1. dna/ and core/ import no bpy: no `import bpy` or `from bpy ...` statement (bpy or a submodule), and no import
+1. dna/ and core/ import no bpy: no `import bpy` or `from bpy ...` statement (bpy or a submodule), no import of
+   Blender's other built-in modules (bmesh, mathutils, bpy_extras, gpu, ...: see BLENDER), and no import
    of the add-on's Blender layer (`mfb.blender`, `mfb.groom`), which imports bpy in turn. The check reads the import
    statements (AST), so a docstring or a comment that mentions bpy is fine. Every statement counts, wherever it is:
    in a function, a `try`, or under any `if`.
@@ -18,7 +19,9 @@ from pathlib import Path
 
 PURE = ("addon/mfb/core", "addon/mfb/dna")      # must run in plain Python (CLAUDE.md)
 ADDON = "addon"                                  # mfb's parent: module names are its paths below here
-BPY = ("bpy",)
+# Modules that exist only inside Blender. mathutils is also on PyPI, but inside the add-on it means Blender's.
+BLENDER = ("bpy", "bpy_extras", "bpy_types", "_bpy", "bmesh", "mathutils", "gpu", "gpu_extras", "bl_math", "blf",
+           "bgl", "aud", "idprop", "imbuf", "freestyle", "addon_utils", "bl_ui", "bl_operators", "bl_keymap_utils")
 BLENDER_LAYER = ("mfb.blender", "mfb.groom")
 EPIC = (".dna", ".uasset", ".ma", ".mb")
 
@@ -33,7 +36,7 @@ def _module(path: Path, root: Path) -> list[str]:
 
 
 def blender_imports(path: Path, root: Path) -> list[str]:
-    """`file:line: statement` for each import of bpy or of the add-on's Blender layer."""
+    """`file:line: statement` for each import of a Blender module or of the add-on's Blender layer."""
     tree = ast.parse(path.read_bytes(), filename=str(path))     # bytes: Python reads a BOM or coding line itself
     package = _module(path, root)
     found = []
@@ -48,7 +51,7 @@ def blender_imports(path: Path, root: Path) -> list[str]:
             else:
                 mod = node.module or ""
             names = [mod] + [f"{mod}.{a.name}" for a in node.names if a.name != "*"]
-        bad = [n for n in names if _within(n, BPY) or _within(n, BLENDER_LAYER)]
+        bad = [n for n in names if _within(n, BLENDER) or _within(n, BLENDER_LAYER)]
         if bad:
             found.append(f"{path.relative_to(root).as_posix()}:{node.lineno}: {ast.unparse(node)}")
     return found
@@ -70,7 +73,7 @@ def epic_files(root: Path) -> list[str]:
 def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent).resolve()
     failed = 0
-    for label, found in (("dna/ and core/ import no bpy", pure_violations(root)),
+    for label, found in (("dna/ and core/ import nothing from Blender", pure_violations(root)),
                          ("no Epic file (.dna, .uasset, .ma, .mb) is tracked", epic_files(root))):
         if found:
             failed += 1

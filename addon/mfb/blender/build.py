@@ -7,6 +7,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
+from . import meshio as MIO
 from .ctx import set_mode
 from ..core import normals as N
 from ..core.skeleton import local_matrices, world_matrices
@@ -191,7 +192,7 @@ def build_mesh(dna: DNA, space: Space, mesh_index: int, collection: bpy.types.Co
     me = bpy.data.meshes.new(name)
     positions = space.points(src.positions).astype(np.float32)
     me.vertices.add(len(positions))
-    me.vertices.foreach_set("co", positions.ravel())
+    MIO.set_positions(me, positions)
 
     corner_layout = np.concatenate(src.faces) if src.faces else np.zeros(0, np.uint32)
     sizes = np.fromiter((len(f) for f in src.faces), dtype=np.int32, count=len(src.faces))
@@ -200,16 +201,16 @@ def build_mesh(dna: DNA, space: Space, mesh_index: int, collection: bpy.types.Co
         starts[1:] = np.cumsum(sizes)[:-1]
 
     me.loops.add(len(corner_layout))
-    me.loops.foreach_set("vertex_index", src.layout_positions[corner_layout].astype(np.int32))
+    MIO.write(me.loops, "vertex_index", src.layout_positions[corner_layout], np.int32)
     me.polygons.add(len(sizes))
-    me.polygons.foreach_set("loop_start", starts)
+    MIO.write(me.polygons, "loop_start", starts, np.int32)
     me.update(calc_edges=True)
 
     if len(src.uvs):
         uv = me.uv_layers.new(name="UVMap")
-        uv.data.foreach_set("uv", src.uvs[src.layout_uvs[corner_layout]].astype(np.float32).ravel())
+        MIO.write(uv.data, "uv", src.uvs[src.layout_uvs[corner_layout]])
 
-    me.polygons.foreach_set("use_smooth", np.ones(len(sizes), dtype=bool))
+    MIO.write(me.polygons, "use_smooth", np.ones(len(sizes)), bool)
     if opts.normals and len(src.normals):
         loop_normals = space.directions(src.normals[src.layout_normals[corner_layout]]).astype(np.float32)
         if N.head_skin(name):
@@ -235,9 +236,7 @@ def build_mesh(dna: DNA, space: Space, mesh_index: int, collection: bpy.types.Co
 
 
 def _corner_normals(me) -> np.ndarray:
-    out = np.zeros(len(me.loops) * 3, np.float32)
-    me.corner_normals.foreach_get("vector", out)
-    return out.reshape(-1, 3)
+    return MIO.read(me.corner_normals, "vector", 3)
 
 
 def _skin_normals(src, corner_layout, loop_normals, computed):
@@ -272,8 +271,7 @@ def same_corners(me, src) -> bool:
     corner_layout = np.concatenate(src.faces) if src.faces else np.zeros(0, np.uint32)
     if len(corner_layout) != len(me.loops) or len(src.positions) != len(me.vertices):
         return False
-    corner_verts = np.zeros(len(me.loops), np.int32)
-    me.loops.foreach_get("vertex_index", corner_verts)
+    corner_verts = MIO.read(me.loops, "vertex_index", dtype=np.int32)
     return np.array_equal(corner_verts, src.layout_positions[corner_layout])
 
 
@@ -289,9 +287,7 @@ def refresh_normals(obj, src, space, skin: bool) -> bool:
         return False
     corner_layout = np.concatenate(src.faces) if src.faces else np.zeros(0, np.uint32)
     if me.shape_keys:
-        co = np.zeros(len(me.vertices) * 3, np.float32)
-        me.shape_keys.key_blocks[0].data.foreach_get("co", co)
-        me.vertices.foreach_set("co", co)
+        MIO.set_positions(me, MIO.key_positions(me.shape_keys.key_blocks[0]))
     _clear_custom_normals(obj)
     loop_normals = space.directions(src.normals[src.layout_normals[corner_layout]]).astype(np.float32)
     if skin:
@@ -324,7 +320,7 @@ def _apply_blend_shapes(obj, src, space, channel_names, base_positions) -> None:
         if len(target.vertex_indices):
             co[target.vertex_indices] += space.directions(target.deltas).astype(np.float32) * space.s
         key = obj.shape_key_add(name=channel_names[target.channel], from_mix=False)
-        key.data.foreach_set("co", co.ravel())
+        MIO.set_key_positions(key, co)
         # Blender cuts names to 63 bytes (and renames clashes), so remember each key's channel by key name
         channels[key.name] = int(target.channel)
     obj.data.shape_keys.use_relative = True

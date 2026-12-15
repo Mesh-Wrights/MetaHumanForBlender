@@ -18,6 +18,7 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
                        PointerProperty, StringProperty)
 from mathutils import kdtree
 
+from . import meshio as MIO
 from ..core import dna_edit as E
 from ..core import expression as X
 from ..core import normals as N
@@ -179,17 +180,14 @@ def _evaluated_coords(context, obj) -> np.ndarray:
     dg = context.evaluated_depsgraph_get()
     ev = obj.evaluated_get(dg)
     me = ev.to_mesh()
-    co = np.zeros(len(me.vertices) * 3, np.float32)
-    me.vertices.foreach_get("co", co)
+    co = MIO.positions(me)
     ev.to_mesh_clear()
-    return co.reshape(-1, 3)
+    return co
 
 
 def _edges(me) -> np.ndarray:
     """(E, 2) the vertex numbers of a mesh's edges."""
-    out = np.zeros(len(me.edges) * 2, np.int32)
-    me.edges.foreach_get("vertices", out)
-    return out.reshape(-1, 2)
+    return MIO.edges(me, np.int32)
 
 
 def _evaluated_topology(context, obj) -> tuple[int, np.ndarray]:
@@ -226,10 +224,7 @@ def _modifier_changes(context, head, mesh, bare: set | None = None) -> str:
 
 
 def _basis_coords(obj) -> np.ndarray:
-    src = obj.data.shape_keys.key_blocks[0].data if obj.data.shape_keys else obj.data.vertices
-    co = np.zeros(len(src) * 3, np.float32)
-    src.foreach_get("co", co)
-    return co.reshape(-1, 3)
+    return MIO.basis_positions(obj.data)
 
 
 def _space(arm, dna):
@@ -291,8 +286,7 @@ class _KeyJournal:
         if key.name not in self.keys:
             co = None
             if not created:
-                co = np.zeros(len(key.data) * 3, np.float32)
-                key.data.foreach_get("co", co)
+                co = MIO.key_positions(key)
             self.keys[key.name] = co
 
     def restore(self) -> None:
@@ -306,7 +300,7 @@ class _KeyJournal:
                 if key is not None and co is None:
                     obj.shape_key_remove(key)
                 elif key is not None:
-                    key.data.foreach_set("co", co)
+                    MIO.set_key_positions(key, co)
         if self.channels is None:
             obj.pop("mfb_shape_channels", None)
         else:
@@ -330,7 +324,7 @@ def _update_shape_key(obj, name: str, basis_b: np.ndarray, delta_b: np.ndarray, 
             obj["mfb_shape_channels"] = recorded
     if journal is not None:
         journal.record(key, created)
-    key.data.foreach_set("co", (basis_b + delta_b).astype(np.float32).ravel())
+    MIO.set_key_positions(key, basis_b + delta_b)
     obj.data.update()
 
 
@@ -603,7 +597,7 @@ class MFB_OT_expr_sculpt(_ExprOp):
             sculpt.shape_key_clear()
         else:
             sculpt = bpy.data.objects.new(f"SCULPT_{e.name}", me)
-        sculpt.data.vertices.foreach_set("co", co.ravel())
+        MIO.set_positions(sculpt.data, co)
         sculpt.data.update()
         sculpt.matrix_world = head.matrix_world      # over the head: Apply Sculpt reads it in world space
         sculpt[SCULPT_WORLD] = True
@@ -677,9 +671,7 @@ class MFB_OT_expr_apply_sculpt(_ExprOp):
                                    f"may be cut from several: set its {EXPRESSION_PROP} property to the full name")
             return {"CANCELLED"}
         _end_game_preview(self, arm)
-        sc = np.zeros(len(sculpt.data.vertices) * 3, np.float32)
-        sculpt.data.vertices.foreach_get("co", sc)
-        target = _sculpt_world(sculpt, head, sc.reshape(-1, 3), arm)
+        target = _sculpt_world(sculpt, head, MIO.positions(sculpt.data), arm)
         name = _graph(arm)[control].name
         try:
             _apply_and_commit(context, arm, [control], {control: target},
@@ -1340,10 +1332,8 @@ def _set_basis(obj, coords) -> np.ndarray:
     Mode. Returns how far each point moved."""
     shift = (np.asarray(coords, np.float32) - _basis_coords(obj)).astype(np.float32)
     for kb in obj.data.shape_keys.key_blocks if obj.data.shape_keys else []:
-        co = np.zeros(len(kb.data) * 3, np.float32)
-        kb.data.foreach_get("co", co)
-        kb.data.foreach_set("co", (co.reshape(-1, 3) + shift).ravel())
-    obj.data.vertices.foreach_set("co", np.asarray(coords, np.float32).ravel())
+        MIO.set_key_positions(kb, MIO.key_positions(kb) + shift)
+    MIO.set_positions(obj.data, coords)
     obj.data.update()
     return shift
 
@@ -1613,22 +1603,19 @@ class _Geometry:
     def __init__(self, objs):
         self.saved = []
         for o in objs:
-            co = np.zeros(len(o.data.vertices) * 3, np.float32)
-            o.data.vertices.foreach_get("co", co)
+            co = MIO.positions(o.data)
             keys = {}
             for kb in o.data.shape_keys.key_blocks if o.data.shape_keys else []:
-                kco = np.zeros(len(kb.data) * 3, np.float32)
-                kb.data.foreach_get("co", kco)
-                keys[kb.name] = kco
+                keys[kb.name] = MIO.key_positions(kb)
             self.saved.append((o, co, keys))
 
     def restore(self) -> None:
         for o, co, keys in self.saved:
-            o.data.vertices.foreach_set("co", co)
+            MIO.set_positions(o.data, co)
             for name, kco in keys.items():
                 kb = o.data.shape_keys.key_blocks.get(name) if o.data.shape_keys else None
                 if kb is not None:
-                    kb.data.foreach_set("co", kco)
+                    MIO.set_key_positions(kb, kco)
             o.data.update()
 
 

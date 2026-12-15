@@ -23,6 +23,7 @@ from bpy.props import BoolProperty, FloatProperty, IntProperty, StringProperty
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
+from . import meshio as MIO
 from ..core import penetration as P
 from . import bind, rig
 from .assemble import PROP_SKIN
@@ -315,9 +316,7 @@ def scene_state(context) -> list:
                                 tuple(b.rotation_axis_angle), b.scale.copy()), _props(b)))
     for key in bpy.data.shape_keys:
         if not key.library:
-            values = np.zeros(len(key.key_blocks), np.float32)
-            key.key_blocks.foreach_get("value", values)
-            out.append((key, values, None))
+            out.append((key, MIO.key_values(key), None))
     return out
 
 
@@ -325,10 +324,9 @@ def put_back(state) -> None:
     for holder, channels, props in state:
         try:
             if isinstance(holder, bpy.types.Key):
-                now = np.zeros(len(holder.key_blocks), np.float32)
-                holder.key_blocks.foreach_get("value", now)
+                now = MIO.key_values(holder)
                 if len(now) == len(channels) and not np.array_equal(now, channels):
-                    holder.key_blocks.foreach_set("value", channels)
+                    MIO.set_key_values(holder, channels)
                     holder.user.update_tag()
                 continue
             if channels is not None:
@@ -397,16 +395,11 @@ def evaluated(context, obj):
     try:
         me.calc_loop_triangles()
         m = np.array(ev.matrix_world, np.float64)
-        co = np.zeros(len(me.vertices) * 3, np.float64)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
-        tris = np.zeros(len(me.loop_triangles) * 3, np.int64)
-        me.loop_triangles.foreach_get("vertices", tris)
-        tris = tris.reshape(-1, 3)
+        co = MIO.positions(me, np.float64) @ m[:3, :3].T + m[:3, 3]
+        tris = MIO.triangles(me)
         if np.linalg.det(m[:3, :3]) < 0:
             tris = tris[:, ::-1].copy()
-        polys = np.zeros(len(me.loop_triangles), np.int64)
-        me.loop_triangles.foreach_get("polygon_index", polys)
+        polys = MIO.read(me.loop_triangles, "polygon_index", dtype=np.int64)
         return co, tris, polys
     finally:
         ev.to_mesh_clear()
@@ -540,7 +533,7 @@ def _paint(obj, signed, ambiguous, full_mm) -> None:
     me = obj.data
     _unpaint(obj)
     attr = me.color_attributes.new(P.COLOUR_ATTR, "FLOAT_COLOR", "POINT")    # unique: another of the name stays
-    attr.data.foreach_set("color", P.ramp(signed, ambiguous, full_mm).ravel())
+    MIO.set_colours(attr, P.ramp(signed, ambiguous, full_mm))
     me[P.PROP_COLOURS], me[P.PROP_RED] = attr.name, float(full_mm)
     me.color_attributes.active_color = attr
     me.update()
