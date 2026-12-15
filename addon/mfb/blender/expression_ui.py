@@ -382,6 +382,11 @@ class MFB_ExprState(bpy.types.PropertyGroup):
                             description="Advanced: how much of the edit propagation removes from correctives")
     match_joints: BoolProperty(name="Match Joints", default=True, description="Move joints with the reshaped face")
     transfer_lods: BoolProperty(name="Update Lower LODs", default=True)
+    follow_eyes: BoolProperty(name="Eyes and Teeth Follow", default=False, description=(
+        "Apply Neutral and Neutral From Mesh with Same Topology: move the eyeballs with the lids around them, and the "
+        "teeth, tongue and saliva with the line between the lips, the joints inside them too. Off, they and those "
+        "joints stay where they are. The lashes and the other small parts on the skin always follow it. With Any "
+        "Topology they all follow"))
     neck: EnumProperty(name="Neck", default="KEEP", description="What gives way where the head meets the body", items=(
         ("KEEP", "Keep Seam", "The head gives way: its neck edge stays on the body's, and the edit fades in over the "
                               "2 cm next to it (more for an edit that moves it over 1 cm)"),
@@ -1648,7 +1653,8 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
     applied again. Raises _Refused, with that done, when the head can't take it (see _target_head), the body can't
     follow, or a lower LOD has several meshes or another vertex count.
     `follow`, when given, says what else goes with the head: a function of (DNA before, the head's points before and
-    after, joints that never move, nearest) giving what core.wrap.followers does.
+    after, joints that never move, nearest) giving what core.wrap.followers does. Without it, the lashes and the other
+    small parts on the skin follow it, and the eyes and teeth with Eyes and Teeth Follow (_followers, #102).
     The joints inside the eyes and the teeth (core.wrap.rigid) keep their place in them: they go with them when a
     wrap moves them (`follow`), even with Match Joints off, which leaves the face's own joints where they are, and
     stay when nothing moves them, even with Match Joints on.
@@ -1705,10 +1711,11 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
         msg = [f"neutral moved up to {np.linalg.norm(disp, axis=1).max() * cm:.2f} cm"]
         if held is not None:
             msg.append(f"neck seam kept ({len(held.verts)} vertices)")
-        fixed = _shared_joints(arm, dna) if follow or st.match_joints else None
+        follow = follow or _followers(arm, st, mi)
+        fixed = _shared_joints(arm, dna)
         rest = old if start is None else start.meshes[mi].positions.astype(np.float64)
-        nearest = _nearest(rest) if follow or lods else None
-        parts, pivots = follow(start or old_dna, rest, new, fixed, nearest) if follow else ({}, {})
+        nearest = _nearest(rest)
+        parts, pivots = follow(start or old_dna, rest, new, fixed, nearest)
         if not st.transfer_lods:                                # the lower LODs stay whole, as they are,
             lod = dna.definition.mesh_names[mi].split("_lod")[1]
             whole = {n for names, _, _ in W.rigid(dna, mi) for n in names}  # but the eyes and teeth: all their LODs
@@ -1755,11 +1762,8 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
         if st.match_joints or pivots:
             # the joints inside the parts that follow (the eyes', the teeth's) go with them even with Match Joints
             # off: an eyeball moved without its joint turns around where it was
-            if st.match_joints:
+            if st.match_joints:                     # the eyes and teeth staying, so do the joints inside them (pivots)
                 shifts = X.match_joints(dna, mi, new - rest, fixed=fixed)
-                if follow is None:                  # the eyes and teeth stay: so do the joints inside them
-                    for _, _, inside in _rigid(arm, dna, mi):
-                        shifts[inside] = 0.0
             else:
                 shifts = np.zeros((len(dna.definition.joint_names), 3))
             carried = ~fixed if st.match_joints else np.zeros(len(shifts), bool)
@@ -1818,6 +1822,23 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
     if trunk:
         _refresh_normals(op, trunk.dna, trunk.space, {b: trunk.objects[b] for b in trunk.moved})
     return {"FINISHED"}
+
+
+def _followers(arm, st, mi: int):
+    """What goes with the head when Apply Neutral is given nothing else (core.wrap.followers): the lashes and the other
+    small parts on its skin; with Eyes and Teeth Follow, the eyeballs and the teeth too, and the joints inside them.
+    Without it, those joints stay where the eyes and teeth do, rather than take their parents' move from Match
+    Joints."""
+    def follow(dna, old, new, fixed, nearest):
+        head = None
+        if st.follow_eyes:
+            try:
+                head = W.Head(dna.meshes[mi])
+            except W.NotAHead as exc:
+                raise _Refused(f"Eyes and Teeth Follow can't find the lids and lips of the head ({exc}). Turn it off "
+                               f"to apply") from exc
+        return W.followers(dna, mi, head, old, new, fixed, nearest, _rigid(arm, dna, mi), carry=st.follow_eyes)
+    return follow
 
 
 def _refresh_normals(op, dna, space, objects) -> None:
@@ -2312,7 +2333,7 @@ class MFB_PT_expression(bpy.types.Panel):
         if st.mode == "NEUTRAL":
             layout.label(text="Edit or sculpt the head's Basis, then:")
             col = layout.column(align=True)
-            col.prop(st, "match_joints"); col.prop(st, "transfer_lods")
+            col.prop(st, "match_joints"); col.prop(st, "transfer_lods"); col.prop(st, "follow_eyes")
             layout.prop(st, "neck")
             layout.operator("mfb.expr_apply_neutral", icon="CHECKMARK")
             row = layout.row(align=True)

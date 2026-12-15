@@ -657,8 +657,8 @@ def rigid(dna, mesh_index: int) -> list[tuple[tuple[str, ...], int, np.ndarray]]
     return out
 
 
-def followers(dna, mesh_index: int, head: Head, old: np.ndarray, new: np.ndarray, fixed: np.ndarray,
-              nearest=None, solid=None) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray]]:
+def followers(dna, mesh_index: int, head: Head | None, old: np.ndarray, new: np.ndarray, fixed: np.ndarray,
+              nearest=None, solid=None, carry: bool = True) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray]]:
     """What follows the head's LOD 0 mesh `mesh_index` from `old` to `new`, besides its own LODs and the joints its
     vertices are skinned to: ({mesh index: its new points}, {joint index: how far it moves}).
     - the eyeballs, at every LOD, and the joints inside them (see rigid): see eye_place. Their place decides whether
@@ -667,12 +667,17 @@ def followers(dna, mesh_index: int, head: Head, old: np.ndarray, new: np.ndarray
     - the lashes and the other small parts on the skin: as the head's vertices nearest to them (`nearest`: see
       expression.lod_transfer).
     `fixed` (J bools): joints that never move. `solid`: what rigid gives, if not from `dna` (from the DNA the head
-    was assembled from, say: see rigid)."""
+    was assembled from, say: see rigid). `carry` False: the eyeballs, teeth and saliva stay where they are, and the
+    joints inside them move by nothing (Match Joints would give them their parents' move); `head` isn't read then."""
     parts, at = _parts(dna), joints_at(dna)
     free = ~np.asarray(fixed, bool)
     meshes, joints, done = {}, {}, {dna.definition.mesh_names[mesh_index].split("_lod")[0]}
     for names, k, inside in rigid(dna, mesh_index) if solid is None else solid:
         if dna.meshes[k] is None:
+            continue
+        done.update(names)
+        if not carry:
+            joints.update((int(j), np.zeros(3)) for j in np.flatnonzero(inside & free))
             continue
         if names[0].startswith("eye"):
             p = np.asarray(dna.meshes[k].positions, np.float64)
@@ -684,7 +689,6 @@ def followers(dna, mesh_index: int, head: Head, old: np.ndarray, new: np.ndarray
             meshes[i] = put(place, dna.meshes[i].positions)
         for j in np.flatnonzero(inside & free):
             joints[int(j)] = put(place, at[j]) - at[j]
-        done.update(names)
     for k in (k for n, ks in parts.items() if n not in done for k in ks):
         rest = np.asarray(dna.meshes[k].positions, np.float64)
         meshes[k] = rest + lod_transfer(old, new - old, rest, nearest=nearest)

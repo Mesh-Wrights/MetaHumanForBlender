@@ -27,7 +27,12 @@ Save your .blend file first: your changes go into a working copy of the DNA next
      the face. See [how joints are matched](joints-matching.md#how-joints-are-matched). The joints
      the head shares with the body (spine, neck, head, clavicles, upper arms) never move: the body
      DNA has them too, and both files have to agree. Nor do the joints inside the eyes and the
-     teeth, which stay with them: changing the Basis doesn't move the eyes or the teeth.
+     teeth, which stay with them, unless **Eyes and Teeth Follow** moves them.
+   - **Eyes and Teeth Follow** (off by default) moves the eyeballs with the lids around them, and
+     the teeth, tongue and saliva with the line between the lips, the joints inside them too. Leave
+     it off for a change that shouldn't move the eyes, such as a raised lid crease: moving an
+     eyeball changes where the lids close over it. The eyelashes, the eye edge, the eye shell and
+     the other small parts on the skin always follow the skin under them.
    - **Update Lower LODs** (on by default) carries the change to the lower levels of detail. Each
      vertex of a lower LOD moves by a blend of the four nearest LOD 0 vertices, weighted by how
      close they are.

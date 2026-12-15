@@ -17,7 +17,7 @@ from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
 from mfb.blender import expression_ui as XU, pose_ui, rig  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble  # noqa: E402
-from mfb.core import dna_edit as E, expression as X  # noqa: E402
+from mfb.core import dna_edit as E, expression as X, wrap as W  # noqa: E402
 from mfb.dna.reader import read_dna  # noqa: E402
 
 head_path, out = sys.argv[sys.argv.index("--") + 1:][:2]
@@ -251,6 +251,64 @@ try:
     lod_shift = (lod1.positions - lod1_orig.meshes[dna().definition.mesh_names.index("head_lod1_mesh")].positions)[:, 1].mean()
     check("neutral reshape stored, joints matched, LODs carried", abs(moved - 1.0) < 0.05 and abs(lod_shift - 0.1) < 0.01,
           f"face root moved {moved:.3f} mm, LOD1 moved {lod_shift * 10:.3f} mm")
+
+    # --- the skin around the eyes raised: what sits on it follows, the eyeballs only with Eyes and Teeth Follow (#102)
+    def lod0(d, name):
+        return np.array(d.meshes[d.definition.mesh_names.index(f"{name}_lod0_mesh")].positions, float)
+
+    def eye_world(name):
+        o = next(o for o in arm.children if o.type == "MESH" and o.data.name.split(".")[0] == f"{name}_lod0_mesh")
+        p = XU._world(o, XU._basis_coords(o))
+        return (p.min(0) + p.max(0)) / 2
+
+    def lift_eyes():
+        """The head's Basis 2 mm up within 18 mm of each eyeball's centre, fading out by 30 mm; then Apply Neutral."""
+        p = XU._world(head, XU._basis_coords(head))
+        d = np.min([np.linalg.norm(p - eye_world(n), axis=1) for n in ("eyeLeft", "eyeRight")], axis=0)
+        t = np.clip((0.030 - d) / 0.012, 0, 1)
+        XU._set_basis(head, XU._local(head, p + (t * t * (3 - 2 * t))[:, None] * [0, 0, 0.002]))
+        before = XU._dna(arm)
+        return before, bpy.ops.mfb.expr_apply_neutral(), XU._dna(arm)
+
+    def followed(before, after, name):
+        """How far the mesh moved against the head skin nearest to it (medians, DNA units)."""
+        h0 = np.array(before.meshes[mi].positions, float)
+        skin = np.linalg.norm(np.array(after.meshes[mi].positions, float) - h0, axis=1)
+        tree = __import__("mathutils").kdtree.KDTree(len(h0))
+        for i, v in enumerate(h0):
+            tree.insert(v, i)
+        tree.balance()
+        r = lod0(before, name)
+        own = np.linalg.norm(lod0(after, name) - r, axis=1)
+        return float(np.median(own)), float(np.median([skin[tree.find(v)[1]] for v in r]))
+
+    def eye_joints(d):
+        at, names = W.joints_at(d), d.definition.joint_names
+        return np.array([at[names.index(j)] for j in ("FACIAL_L_Eye", "FACIAL_R_Eye")])
+
+    def ball_centres(d):
+        return np.array([(lambda p: (p.min(0) + p.max(0)) / 2)(lod0(d, n)) for n in ("eyeLeft", "eyeRight")])
+
+    st.match_joints = st.transfer_lods = True
+    check("Eyes and Teeth Follow is off by default", not getattr(st, "follow_eyes", True))
+    before, done, after = lift_eyes()
+    for name in ("eyelashes", "eyeEdge", "eyeshell"):
+        own, skin = followed(before, after, name)
+        check(f"Apply Neutral: {name} follows the skin under it", done == {"FINISHED"} and skin > 0.1
+              and abs(own - skin) < 0.1 * skin, f"moved {own * 10:.3f} mm, the skin under it {skin * 10:.3f} mm")
+    balls = max(np.abs(lod0(after, n) - lod0(before, n)).max() for n in ("eyeLeft", "eyeRight"))
+    drift = np.linalg.norm(eye_joints(after) - eye_joints(before), axis=1).max()
+    check("without Eyes and Teeth Follow, the eyeballs and their joints stay", balls < 1e-6 and drift < 1e-6,
+          f"eyeballs {balls * 10:.4f} mm, eye joints {drift * 10:.4f} mm")
+    st.follow_eyes = True
+    before, done, after = lift_eyes()
+    went = np.linalg.norm(ball_centres(after) - ball_centres(before), axis=1)
+    off = np.linalg.norm((eye_joints(after) - ball_centres(after)) - (eye_joints(before) - ball_centres(before)), axis=1)
+    own, skin = followed(before, after, "eyelashes")
+    check("with it, the eyeballs follow the lids, their joints with them", done == {"FINISHED"} and went.min() > 0.05
+          and (off < 0.05 * went).all() and abs(own - skin) < 0.1 * skin,
+          f"eyeballs moved {went.round(3)}, joints off {off.round(4)} cm; lashes {own:.3f}, skin {skin:.3f} cm")
+    st.follow_eyes = False
 
     # --- skin weights, copy joints
     st.mode = "SKIN"
