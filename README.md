@@ -89,6 +89,14 @@ and save the result as a new DNA file.
 
 ![The Expression Editor's Expression Poses tab: a list of expressions with sculpt, preview and lock tools beside the MetaHuman's face](docs/images/howto/expression.jpg)
 
+### Reshape the body
+
+Sculpt the body too: stronger arms, a rounder belly, longer legs. Apply Body gives the new shape to
+the character's DNA, moves the knees, elbows, hands and feet with it, and updates every level of
+detail. The neck stays joined to the head.
+
+[Body Shape →](docs/body-shape.md)
+
 ### Perfect how the body bends
 
 No more shoulders that collapse or elbows that pinch. The Pose Editor lets you fix any joint

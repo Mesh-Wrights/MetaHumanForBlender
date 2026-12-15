@@ -121,6 +121,18 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   full-face presets), range-of-motion animation, settings files, **Save MetaHuman DNA**,
   **Export FBX** (Y-up or Z-up).
 
+## Body Shape
+Resculpt the body's LOD 0 mesh (its Basis; same vertices), go back to Object Mode, then **Apply
+Body**: the body DNA gets the shape.
+- **Match Joints**: the joints of the arms, hands, legs and feet move with it, so limbs can get
+  longer or shorter. The joints of the torso, shoulders, hips, neck and head stay, as does the
+  edge of the neck, which meets the head (a sculpt that reaches it fades out over 2 cm, or more if
+  it moved the edge by over 1 cm).
+- **Update Lower LODs**: they get the same change.
+- Warnings tell when the shape moved around joints that stay, when a limb turned (its joints keep
+  their orientation), and which bound clothes to fit again.
+- Each apply writes a working copy of its own, so undo gives back the DNA too.
+
 ## Pose Editor
 - **Unpack RigLogic** for the body (or the neck correctives of the head).
 - Pick a solver and a pose; **Edit Selected** poses the drivers and holds the rig still; move the

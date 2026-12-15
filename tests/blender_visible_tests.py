@@ -48,6 +48,8 @@ SUITES = [
                                                           f"{ARCH}\\SKM_Body.dna"]),
     ("Neck seam", "blender_neck_seam_test.py", ["--", f"{ARCH}\\SKM_Face.dna", f"{ARCH}\\SKM_Body.dna",
                                                 str(OUT / "neck_seam")]),
+    ("Body Shape", "blender_body_shape_test.py", ["--", f"{ARCH}\\SKM_Face.dna", f"{ARCH}\\SKM_Body.dna",
+                                                  str(OUT / "body_shape")]),
     ("Wrap any topology", "blender_wrap_test.py", ["--", TMPL, str(OUT / "wrap"), f"{ARCH}\\SKM_Face.dna",
                                                     f"{ARCH}\\SKM_Body.dna"]),
     ("Centimetres", "blender_units_test.py", ["--", TMPL, str(OUT / "units")]),

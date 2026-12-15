@@ -317,6 +317,11 @@ def apply_joint_moves(dna: DNA, world_moves: np.ndarray) -> None:
             t[j] = new_pos[j]
         else:
             t[j] = world[p, :3, :3].T @ (new_pos[j] - new_pos[p])
+    # a joint that goes with its parent (or a root that stays) keeps its translation exactly, not to a rounding
+    parents = np.asarray(d.joint_parents, np.int64)
+    ahead = np.where((parents == np.arange(len(parents)))[:, None], 0.0, world_moves[parents])
+    same = np.all(world_moves == ahead, axis=1)
+    t[same] = d.neutral_translations[same]
     d.neutral_translations = t.astype(np.float32)
 
 
