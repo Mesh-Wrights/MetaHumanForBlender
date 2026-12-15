@@ -6,7 +6,9 @@ The source is the head itself reshaped, without its inside, triangulated and dec
 Its landmarks are where the reshaped head has them. After the wrap the head has its shape, the rig's controls still
 move the face, the eyes and the mouth still close, and the Fit Report is written. With a face and a body DNA, the
 same on a character with its body, in centimetres: the neck seam stays on the body, and Face Region Only keeps the
-hair of the source out of the skull.
+hair of the source out of the skull. Between the two, a head wrapped with Match Joints off: the joints inside the
+eyes and the teeth still follow them, at every LOD, wrapped again too, and Joints Matching leaves them there;
+the face's own stay. With Same Topology, the eyes, the teeth and the joints inside them stay (#99).
 """
 import sys
 import traceback
@@ -484,7 +486,8 @@ try:
     check("corrected: none turned over, none told, the character as without the mistake", err is None and not turned_over()
           and "turned over" not in st.status and not apart(clean, again), f"{err or st.status} / {apart(clean, again)}")
 
-    # an option turned on after a wrap without it
+    # an option turned on after a wrap without it (an ear's landmark doesn't move the eyes or the teeth, so their joints
+    # stay too: a wrap that moves them, with Match Joints off, is checked further down)
     off, on = dict(match_joints=False, transfer_lods=False), dict(match_joints=True, transfer_lods=True)
     err, again = wrapped(wrong, **off)
     check("without Match Joints and Update Lower LODs, they stay", err is None and np.abs(again["head"] - clean["head"]).max()
@@ -522,6 +525,130 @@ try:
     check("a head without its blend shapes: told", "assembled without its blend shapes" in BW.closing_note(
         told, 10.0, False)[0])
     check("Clear Landmarks", run(bpy.ops.mfb.expr_wrap_clear) is None and BW.PROP_LANDMARKS not in source)
+
+    # ------------------------------------------------------------------ Match Joints off: the eyes' and teeth's joints
+    # go with them all the same, at every LOD, and Joints Matching leaves them there (#99); the face's own stay
+    arm, st, head = start("wrap_joints_off", head_dna=head_path, lods={0, 1})
+    dna = XU._dna(arm)
+    info = W.Head(dna.meshes[0])
+    p = basis(head)
+    want = reshaped(info, p)
+    source = source_mesh("source_off", info, want)
+    put_landmarks(source, info.shown(want))
+    st.source_mesh, st.source_topology, st.match_joints, st.transfer_lods = source, "ANY", False, False
+    names, meshes = dna.definition.joint_names, dna.definition.mesh_names
+
+    def skin(*parts):
+        return {names[j] for k, m in enumerate(meshes) if m.split("_lod")[0] in parts and dna.meshes[k] is not None
+                for w, js in zip(dna.meshes[k].skin_weights, dna.meshes[k].skin_joints) for j in js[w > 0]}
+    on_head = {names[j] for w, js in zip(dna.meshes[0].skin_weights, dna.meshes[0].skin_joints) for j in js[w > 0]}
+    before = bones(arm)
+    was = {n: basis(part(arm, *n)) for n in (("eyeLeft",), ("eyeLeft", 1), ("teeth",), ("teeth", 1), ("head", 1))}
+    centre = (was["eyeLeft",].min(0) + was["eyeLeft",].max(0)) / 2
+    radius = np.linalg.norm(was["eyeLeft",] - centre, axis=1).mean()
+    in_eye = [n for n in names if n not in on_head and np.linalg.norm(before[n] - centre) < radius]
+    in_teeth = sorted(skin("teeth", "saliva") - on_head)
+
+    def kept(joints, which):
+        """How far the joints are, at most, from where the part's own scale and move takes them; and that scale."""
+        now, then = basis(part(arm, *which)), was[which]
+        scale = float(np.ptp(now, axis=0)[0] / np.ptp(then, axis=0)[0])
+        after = bones(arm)
+        return max(float(np.abs((after[n] - now.mean(0)) - scale * (before[n] - then.mean(0))).max())
+                   for n in joints), scale
+
+    def face_moved():
+        after = bones(arm)
+        return max(float(np.abs(after[n] - before[n]).max()) for n in on_head)
+    err = run(bpy.ops.mfb.expr_neutral_from_mesh)
+    check("Match Joints and Update Lower LODs off: wrapped", err is None, err or st.status)
+    off, scale = kept(in_eye, ("eyeLeft",))
+    moved = 1000 * np.linalg.norm(bones(arm)["FACIAL_L_Eye"] - before["FACIAL_L_Eye"])
+    check("the joints inside the eyeball move with it: the eye turns about its centre", "FACIAL_L_Eye" in in_eye
+          and off < 1e-5 and moved > 0.1, f"{', '.join(in_eye)}: up to {off:.1e} m off, x{scale:.3f}, "
+                                          f"the eye moved {moved:.1f} mm")
+    off, _ = kept(in_eye, ("eyeLeft", 1))
+    check("and the eyeball of the lower LOD with them, which shares them", off < 1e-5, f"up to {off:.1e} m off")
+    off, scale = kept(in_teeth, ("teeth",))
+    low, _ = kept(in_teeth, ("teeth", 1))
+    check("so do the teeth's and the tongue's, the lower LODs' too, with the teeth at every LOD", {
+        "FACIAL_C_TeethUpper", "FACIAL_C_Tongue3"} <= set(in_teeth) and max(off, low) < 1e-5 and np.abs(
+        bones(arm)["FACIAL_C_TeethUpper"] - before["FACIAL_C_TeethUpper"]).max() > 1e-4,
+          f"{len(in_teeth)} joints, up to {max(off, low):.1e} m off, x{scale:.3f}")
+    check("the face's own joints and the head's lower LOD stay where they were", face_moved() < 1e-7
+          and np.abs(basis(part(arm, "head", 1)) - was["head", 1]).max() < 1e-7,
+          f"{len(on_head)} joints, up to {face_moved():.1e} m")
+
+    # the next wrap takes its place, its eyes and teeth elsewhere: their joints go there, from where they are now
+    ball = basis(part(arm, "eyeLeft"))
+    source.matrix_world = Matrix.Translation((0.003, 0.0, 0.002)) @ source.matrix_world
+    st.transfer_lods = True
+    err = run(bpy.ops.mfb.expr_neutral_from_mesh)
+    shift = 1000 * np.linalg.norm(basis(part(arm, "eyeLeft")).mean(0) - ball.mean(0))
+    eye, _ = kept(in_eye, ("eyeLeft",))
+    teeth, _ = kept(in_teeth, ("teeth",))
+    check("wrapped again, Match Joints still off: the joints inside the eyes and teeth follow them there",
+          err is None and shift > 1.0 and max(eye, teeth) < 1e-5 and face_moved() < 1e-7,
+          f"{err or ''}the eyeball {shift:.1f} mm further, its joints up to {eye:.1e} m off, the teeth's {teeth:.1e}, "
+          f"the face's moved {face_moved():.1e} m")
+
+    # Joints Matching, as the guide says to after Match Joints off: the face's joints follow the skin, the eyes'
+    # and teeth's stay where the wrap put them
+    err = run(bpy.ops.mfb.expr_match_joints)
+    eye, _ = kept(in_eye, ("eyeLeft",))
+    teeth, _ = kept(in_teeth, ("teeth",))
+    check("then Joints Matching: the face's joints move, the eyes' and teeth's keep their place in them",
+          err is None and face_moved() > 1e-4 and max(eye, teeth) < 1e-5,
+          f"{err or ''}the face's up to {1000 * face_moved():.1f} mm, the eye's {eye:.1e} m off, "
+          f"the teeth's {teeth:.1e}")
+    # which joints are inside an eyeball: those the DNA assembled has there. An eyeball moved and grown without the
+    # face's joints (a wrap with Match Joints off) would take in the lids' and lashes' around it
+    dna = XU._dna(arm)
+    k = meshes.index("eyeLeft_lod0_mesh")
+    ball = dna.meshes[k].positions
+    mid = (ball.min(0) + ball.max(0)) / 2
+    try:
+        dna.meshes[k].positions = (mid + 1.3 * (ball - mid) + [0.3, 0.0, 0.0]).astype(ball.dtype)
+        eye_of = {n: {names[j] for j in np.flatnonzero(m)} for n, _, m in XU._rigid(arm, dna, 0)}
+        by_now = {n: {names[j] for j in np.flatnonzero(m)} for n, _, m in W.rigid(dna, 0)}
+    finally:
+        dna.meshes[k].positions = ball
+    more = sorted(by_now["eyeLeft",] - set(in_eye))
+    check("which joints are inside the eyeball: those the DNA assembled has there, whatever falls in a moved one",
+          eye_of["eyeLeft",] == set(in_eye) and more,
+          f"{len(in_eye)} joints; grown by 30% and moved 3 mm, the eyeball would take in "
+          f"{len(more)} more ({', '.join(more[:3])}, ...)")
+
+    # Same Topology: the eyes and teeth don't move, nor do the joints inside them, with Match Joints on, or off and
+    # then Joints Matching; the face's joints follow the skin around the eye
+    arm, st, head = start("joints_same", head_dna=head_path, lods={0, 1})
+    dna = XU._dna(arm)
+    on_head = {names[j] for w, js in zip(dna.meshes[0].skin_weights, dna.meshes[0].skin_joints) for j in js[w > 0]}
+    before = bones(arm)
+    world = basis(head)
+    near_eye = np.linalg.norm(world - centre, axis=1) < 3 * radius
+    lift = np.where(near_eye, 0.002, 0.0)[:, None] * [0.0, -1.0, 0.0]          # 2 mm forward, around the left eye
+
+    def inside_moved():
+        after = bones(arm)
+        return max(float(np.abs(after[n] - before[n]).max()) for n in (*in_eye, *in_teeth))
+    XU._set_basis(head, XU._local(head, world + lift))
+    st.match_joints = True
+    err = run(bpy.ops.mfb.expr_apply_neutral)
+    check("Same Topology, Match Joints on: the face's joints follow the skin, those in the eyes and teeth stay",
+          err is None and face_moved() > 5e-4 and inside_moved() < 1e-7,
+          f"{err or ''}{int(near_eye.sum())} vertices 2 mm forward: the face's joints up to "
+          f"{1000 * face_moved():.2f} mm, "
+          f"the eyes' and teeth's {inside_moved():.1e} m")
+    XU._set_basis(head, XU._local(head, basis(head) + lift))
+    st.match_joints = False
+    err = run(bpy.ops.mfb.expr_apply_neutral)
+    applied = bones(arm)
+    err = err or run(bpy.ops.mfb.expr_match_joints)
+    by_matching = max(float(np.abs(bones(arm)[n] - applied[n]).max()) for n in on_head)
+    check("off, then Joints Matching: the same", err is None and by_matching > 1e-3 and inside_moved() < 1e-7,
+          f"{err or ''}Joints Matching moved the face's joints up to {1000 * by_matching:.2f} mm, the eyes' and "
+          f"teeth's are {inside_moved():.1e} m from where they were")
 
     # ------------------------------------------------------------------ with its body, in centimetres
     if len(character) == 2:

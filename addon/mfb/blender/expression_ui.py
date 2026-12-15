@@ -1395,6 +1395,23 @@ def _source_path(owner, kind) -> str:
     return owner[pose_ui.KIND_PROP[kind]] if owner.get(pose_ui.KIND_PROP[kind]) else owner["mfb_dna_path"]
 
 
+def _rigid(arm, dna, mi: int) -> list:
+    """core.wrap.rigid for the head's mesh `mi`, as the DNA the head was assembled from has it: a wrap with Match
+    Joints off moves and scales an eyeball without the face's joints around it, which could then fall within it. As
+    `dna` has it when that file is the one in use, can't be read, lacks the head mesh, or has other joints or meshes."""
+    path, first = _source_path(arm, "head"), dna
+    if path and Path(bpy.path.abspath(path)) != Path(bpy.path.abspath(arm["mfb_head_dna"])):
+        try:
+            first = read_dna(bpy.path.abspath(path), blend_shapes=False)
+        except (OSError, ValueError):
+            first = dna
+        d = first.definition                            # None: a damaged file that has no definition
+        if (d is None or d.joint_names != dna.definition.joint_names or d.mesh_names != dna.definition.mesh_names
+                or len(first.meshes or ()) <= mi or first.meshes[mi] is None):
+            first = dna
+    return W.rigid(first, mi)
+
+
 SEAM_PAIR_M = 1e-3          # a head boundary vertex this close to the body's boundary (in the files assembled) meets it
 SEAM_GAP_CM = 1e-3          # a seam vertex further than this from the body's is off it
 NEUTRAL_TOL_CM = 1e-4       # a neutral that moved no further than this (1 µm: float precision) hasn't changed
@@ -1632,6 +1649,9 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
     follow, or a lower LOD has several meshes or another vertex count.
     `follow`, when given, says what else goes with the head: a function of (DNA before, the head's points before and
     after, joints that never move, nearest) giving what core.wrap.followers does.
+    The joints inside the eyes and the teeth (core.wrap.rigid) keep their place in them: they go with them when a
+    wrap moves them (`follow`), even with Match Joints off, which leaves the face's own joints where they are, and
+    stay when nothing moves them, even with Match Joints on.
     `start`, when given, is the DNA an earlier edit that this one replaces started from: the meshes, their normals and
     the joints are carried from what it has, not from what the earlier edit made of them. `pending`: that edit left
     the lower LODs or the joints out, and this one is to take them along even if the head has its shape already."""
@@ -1689,9 +1709,12 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
         rest = old if start is None else start.meshes[mi].positions.astype(np.float64)
         nearest = _nearest(rest) if follow or lods else None
         parts, pivots = follow(start or old_dna, rest, new, fixed, nearest) if follow else ({}, {})
-        if not st.transfer_lods:                                # the lower LODs stay whole, as they are
+        if not st.transfer_lods:                                # the lower LODs stay whole, as they are,
             lod = dna.definition.mesh_names[mi].split("_lod")[1]
-            parts = {k: p for k, p in parts.items() if dna.definition.mesh_names[k].split("_lod")[1] == lod}
+            whole = {n for names, _, _ in W.rigid(dna, mi) for n in names}  # but the eyes and teeth: all their LODs
+            parts = {k: p for k, p in parts.items()                         # share the joints that go with them
+                     if dna.definition.mesh_names[k].split("_lod")[1] == lod
+                     or dna.definition.mesh_names[k].split("_lod")[0] in whole}
         others = {k: _assembled_mesh(arm, dna, k, "head", "Assemble the head again", bare=bare) for k in parts}
         for k in (mi, *lods, *parts) if start is not None else ():
             m, was = dna.meshes[k], start.meshes[k]
@@ -1729,17 +1752,30 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
         if st.transfer_lods:
             msg.append(f"{len(lods)} lower LODs updated")
         matched = 0
-        if st.match_joints:
-            shifts = X.match_joints(dna, mi, new - rest, fixed=fixed)
+        if st.match_joints or pivots:
+            # the joints inside the parts that follow (the eyes', the teeth's) go with them even with Match Joints
+            # off: an eyeball moved without its joint turns around where it was
+            if st.match_joints:
+                shifts = X.match_joints(dna, mi, new - rest, fixed=fixed)
+                if follow is None:                  # the eyes and teeth stay: so do the joints inside them
+                    for _, _, inside in _rigid(arm, dna, mi):
+                        shifts[inside] = 0.0
+            else:
+                shifts = np.zeros((len(dna.definition.joint_names), 3))
+            carried = ~fixed if st.match_joints else np.zeros(len(shifts), bool)
             for j, move in pivots.items():
                 shifts[j] = move
+                carried[j] = True
             if start is not None:                               # they move from where they are now
-                shifts[~fixed] += (W.joints_at(start) - W.joints_at(old_dna))[~fixed]
+                shifts[carried] += (W.joints_at(start) - W.joints_at(old_dna))[carried]
             X.apply_joint_moves(dna, shifts)
             _move_bones(arm, dna, space, shifts, bones)
             matched = int((np.abs(shifts).sum(1) > 1e-6).sum())
-            msg.append(f"{matched} joints matched"
-                       + (f", {int(fixed.sum())} shared with the body kept" if fixed.any() else ""))
+            if st.match_joints:
+                msg.append(f"{matched} joints matched"
+                           + (f", {int(fixed.sum())} shared with the body kept" if fixed.any() else ""))
+            elif matched:
+                msg.append(f"{matched} joints of the eyes and teeth moved with them")
         gap = _seam_gap(dna, seam)
         pose_ui.replace_dna(arm, "head", dna)
         also = []
@@ -1754,7 +1790,8 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
                 mended.append(f"closed by up to {was_off:.{4 if was_off < 1e-3 else 3}f} cm")
             mended += ["the body's neck followed"] if also else []
             mended += ["its normals match the body's again"] if turned else []
-            mended += [f"{matched} joints matched"] if matched else []
+            mended += [f"{matched} joints matched" if st.match_joints
+                       else f"{matched} joints of the eyes and teeth moved"] if matched else []
             done = f"Nothing changed but the neck seam ({', '.join(mended)})"
         ex_commit(context, done, also)
         if trunk and trunk.moved and trunk.left:
@@ -1912,10 +1949,21 @@ class MFB_OT_expr_match_joints(_ExprOp):
         head = _head_mesh(arm)
         mi = int(head["mfb_mesh_index"])
         space = _space(arm, dna)
-        original = read_dna(arm.get("mfb_head_dna_original", arm["mfb_head_dna"]), meshes={mi})
+        original = read_dna(arm.get("mfb_head_dna_original", arm["mfb_head_dna"]), blend_shapes=False)
         disp = dna.meshes[mi].positions.astype(np.float64) - original.meshes[mi].positions
         fixed = _shared_joints(arm, dna)
         moves = X.match_joints(dna, mi, disp, fixed=fixed)
+        # the joints inside an eyeball or the teeth keep their place in it (#99): where a wrap moved them with it, or
+        # where they were, for a part that hasn't moved. Which joints those are, the DNA from before says, as it did
+        # for the wrap: around a moved eyeball, others could fall within it
+        same = (original.definition.joint_names == dna.definition.joint_names
+                and original.definition.mesh_names == dna.definition.mesh_names)
+        now, was = W.joints_at(dna), W.joints_at(original)
+        for _, k, inside in W.rigid(original, mi) if same else ():
+            rest, at = (np.asarray(m.meshes[k].positions, np.float64) for m in (original, dna))
+            if rest.shape == at.shape:
+                j = inside & ~fixed
+                moves[j] = W.put(W.similar(rest, at), was[j]) - now[j]
         bones, saved = [], pose_ui.commits
         with pose_ui.all_or_nothing(arm, "head"):
             try:

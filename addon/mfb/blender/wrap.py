@@ -200,7 +200,7 @@ def _wrap_and_apply(op, context):
     try:                                                    # a new working copy, so undo gives back the DNA too
         done = XU._apply_neutral(op, context, geometry, bare, start=last, pending=pending,
                                  follow=lambda dna, old, new, fixed, nearest: W.followers(
-                                     dna, mi, s.parts, old, new, fixed, nearest))
+                                     dna, mi, s.parts, old, new, fixed, nearest, XU._rigid(s.arm, dna, mi)))
     finally:
         if pose_ui.commits != saved:                        # saved, even when something failed after that
             s.arm[PROP_FROM] = {**record, "made": _neutral(XU._dna(s.arm), mi), "lods": st.transfer_lods,
