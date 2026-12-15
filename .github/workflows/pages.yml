@@ -1,4 +1,4 @@
-# Builds the website (https://kvriel.github.io/MetaHumanForBlender/) and publishes it to GitHub Pages.
+# Builds the website (https://mesh-wrights.github.io/MetaHumanForBlender/) and publishes it to GitHub Pages.
 #
 # The site is pages/ (landing page, layout, stylesheet, social image) plus the how-to guide in docs/
 # (its Markdown pages and images), put together at build time so the guide has one home and the

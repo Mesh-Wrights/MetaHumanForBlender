@@ -12,8 +12,8 @@ Unreal Engine 5. The face and body rigs run live while you animate, so what you 
 exactly what you get in Unreal. Bake the animation to play and render it from keys; Un-bake to edit
 it again.
 
-**[Download the latest release](https://github.com/kvriel/MetaHumanForBlender/releases)** ·
-**[Website](https://kvriel.github.io/MetaHumanForBlender/)** ·
+**[Download the latest release](https://github.com/Mesh-Wrights/MetaHumanForBlender/releases)** ·
+**[Website](https://mesh-wrights.github.io/MetaHumanForBlender/)** ·
 **[How to use it](docs/HOW_TO_USE.md)** · Free and open source
 
 ## Why you'll love it
@@ -119,7 +119,7 @@ MetaHuman you built in Unreal.
 ## Get started
 
 1. **Download** the installer for your system from the
-   [Releases page](https://github.com/kvriel/MetaHumanForBlender/releases).
+   [Releases page](https://github.com/Mesh-Wrights/MetaHumanForBlender/releases).
    - **Windows:** run `MetaHuman-for-Blender-<version>-Setup.exe` and tick the Blender versions to
      install into.
    - **macOS:** unzip `MetaHuman-for-Blender-<version>-macOS.zip` and double-click
@@ -145,4 +145,4 @@ The add-on doesn't include any characters, DNA files or textures: you bring your
 covered by their own licence from Epic Games.
 
 Found a bug or have an idea? Open an
-[issue](https://github.com/kvriel/MetaHumanForBlender/issues).
+[issue](https://github.com/Mesh-Wrights/MetaHumanForBlender/issues).

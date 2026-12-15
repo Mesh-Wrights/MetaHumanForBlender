@@ -26,4 +26,4 @@ Install from Disk and pick the mfb-<version>.zip in this folder. You can also dr
 into the Blender window.
 
 How to use the tools:
-https://github.com/kvriel/MetaHumanForBlender/blob/main/docs/HOW_TO_USE.md
+https://github.com/Mesh-Wrights/MetaHumanForBlender/blob/main/docs/HOW_TO_USE.md
