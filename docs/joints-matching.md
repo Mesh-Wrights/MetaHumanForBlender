@@ -18,8 +18,10 @@ Save your .blend file first: your changes go into a working copy of the DNA next
    right to fill the expression list.
 2. **Open the Joints Matching tab.**
 3. **Click Run Joints Matching.** It compares the head's neutral face now with the face in the DNA
-   you assembled, and moves every face joint to follow its part of the skin. The status line says
-   how many joints moved.
+   you assembled, and moves every face joint to follow its part of the skin. The joints inside the
+   eyes and the teeth keep their place in them instead: where a wrap with Any Topology moved them,
+   or where they were.
+   The status line says how many joints moved.
 
 Run it **once** after a change, when:
 

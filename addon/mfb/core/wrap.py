@@ -612,53 +612,79 @@ def joints_at(dna) -> np.ndarray:
                                          degrees=dna.descriptor.rotation_unit == "degrees"), d.joint_parents)[:, :3, 3]
 
 
-def followers(dna, mesh_index: int, head: Head, old: np.ndarray, new: np.ndarray, fixed: np.ndarray,
-              nearest=None) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray]]:
-    """What follows the head's LOD 0 mesh `mesh_index` from `old` to `new`, besides its own LODs and the joints its
-    vertices are skinned to: ({mesh index: its new points}, {joint index: how far it moves}).
-    - the eyeballs, and the joints inside them that no vertex of the head follows (the eye, its lids' pivots): see
-      eye_place. Their place decides whether the lids close over the eye;
-    - the teeth, tongue and saliva and their joints, with the line between the lips;
-    - the lashes and the other small parts on the skin: as the head's vertices nearest to them (`nearest`: see
-      expression.lod_transfer).
-    `fixed` (J bools): joints that never move."""
-    d = dna.definition
-    part, lod = d.mesh_names[mesh_index].split("_lod")
+def _parts(dna) -> dict[str, list[int]]:
+    """{part: its mesh indices, one per LOD}, for the meshes the DNA holds."""
     parts: dict[str, list[int]] = {}
-    for k, name in enumerate(d.mesh_names):
+    for k, name in enumerate(dna.definition.mesh_names):
         if dna.meshes[k] is not None and "_lod" in name:
             parts.setdefault(name.split("_lod")[0], []).append(k)
-    at = joints_at(dna)
-    skinned = np.zeros(len(at), bool)
-    for w, j in zip(dna.meshes[mesh_index].skin_weights, dna.meshes[mesh_index].skin_joints):
-        skinned[j[w > 0]] = True
+    return parts
+
+
+def _skinned(mesh, count: int) -> np.ndarray:
+    """(count,) bools: the joints that move some vertex of the mesh."""
+    out = np.zeros(count, bool)
+    for w, j in zip(mesh.skin_weights, mesh.skin_joints):
+        out[j[w > 0]] = True
+    return out
+
+
+def rigid(dna, mesh_index: int) -> list[tuple[tuple[str, ...], int, np.ndarray]]:
+    """The parts that move whole, with the joints inside them, for those the DNA has: [(their names, the mesh of the
+    first at the LOD of the head's mesh `mesh_index`, (J,) bools: the joints inside)]. The joints inside are those no
+    vertex of that head mesh follows: in an eyeball, those within it (the eye, its lids' pivots); in the teeth, those
+    that move the teeth or the saliva at any LOD (the teeth's and the tongue's). Every LOD of these parts shares them.
+    Which joints are within an eyeball is told by where they are: ask the DNA from before an eyeball moved without the
+    face's joints, or others fall within it."""
+    d = dna.definition
+    lod = d.mesh_names[mesh_index].split("_lod")[1]
+    parts, at = _parts(dna), joints_at(dna)
+    head = _skinned(dna.meshes[mesh_index], len(at))
+    out = []
+    for names in (("eyeLeft",), ("eyeRight",), ("teeth", "saliva")):
+        k = next((k for k in parts.get(names[0], []) if d.mesh_names[k].split("_lod")[1] == lod), None)
+        if k is None:
+            continue
+        if names[0].startswith("eye"):
+            p = np.asarray(dna.meshes[k].positions, np.float64)
+            centre = (p.min(0) + p.max(0)) / 2
+            inside = np.linalg.norm(at - centre, axis=1) < np.linalg.norm(p - centre, axis=1).mean()
+        else:
+            inside = np.zeros(len(at), bool)
+            for i in (i for n in names for i in parts.get(n, [])):
+                inside |= _skinned(dna.meshes[i], len(at))
+        out.append((names, k, inside & ~head))
+    return out
+
+
+def followers(dna, mesh_index: int, head: Head, old: np.ndarray, new: np.ndarray, fixed: np.ndarray,
+              nearest=None, solid=None) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray]]:
+    """What follows the head's LOD 0 mesh `mesh_index` from `old` to `new`, besides its own LODs and the joints its
+    vertices are skinned to: ({mesh index: its new points}, {joint index: how far it moves}).
+    - the eyeballs, at every LOD, and the joints inside them (see rigid): see eye_place. Their place decides whether
+      the lids close over the eye;
+    - the teeth and saliva, at every LOD, and the joints inside them (the tongue's too), with the line between the lips;
+    - the lashes and the other small parts on the skin: as the head's vertices nearest to them (`nearest`: see
+      expression.lod_transfer).
+    `fixed` (J bools): joints that never move. `solid`: what rigid gives, if not from `dna` (from the DNA the head
+    was assembled from, say: see rigid)."""
+    parts, at = _parts(dna), joints_at(dna)
     free = ~np.asarray(fixed, bool)
-    meshes, joints, done = {}, {}, {part}
-
-    def lod0(name):
-        return next((dna.meshes[k] for k in parts.get(name, []) if d.mesh_names[k].split("_lod")[1] == lod), None)
-
-    def move(place, names, which):
-        for k in (k for n in names for k in parts.get(n, [])):
-            meshes[k] = put(place, dna.meshes[k].positions)
-        for j in np.flatnonzero(which & free):
+    meshes, joints, done = {}, {}, {dna.definition.mesh_names[mesh_index].split("_lod")[0]}
+    for names, k, inside in rigid(dna, mesh_index) if solid is None else solid:
+        if dna.meshes[k] is None:
+            continue
+        if names[0].startswith("eye"):
+            p = np.asarray(dna.meshes[k].positions, np.float64)
+            loop = "lid_l" if names[0] == "eyeLeft" else "lid_r"
+            place = eye_place(old[head.loops[loop]], new[head.loops[loop]], (p.min(0) + p.max(0)) / 2)
+        else:
+            place = similar(old[head.loops["line"]], new[head.loops["line"]])
+        for i in (i for n in names for i in parts.get(n, [])):
+            meshes[i] = put(place, dna.meshes[i].positions)
+        for j in np.flatnonzero(inside & free):
             joints[int(j)] = put(place, at[j]) - at[j]
         done.update(names)
-
-    for name, loop in (("eyeLeft", "lid_l"), ("eyeRight", "lid_r")):
-        ball = lod0(name)
-        if ball is not None:
-            p = np.asarray(ball.positions, np.float64)
-            centre = (p.min(0) + p.max(0)) / 2
-            far = np.linalg.norm(p - centre, axis=1).mean()
-            move(eye_place(old[head.loops[loop]], new[head.loops[loop]], centre), (name,),
-                 ~skinned & (np.linalg.norm(at - centre, axis=1) < far))
-    teeth = lod0("teeth")
-    if teeth is not None:
-        inside = np.zeros(len(at), bool)
-        for w, j in zip(teeth.skin_weights, teeth.skin_joints):
-            inside[j[w > 0]] = True
-        move(similar(old[head.loops["line"]], new[head.loops["line"]]), ("teeth", "saliva"), inside & ~skinned)
     for k in (k for n, ks in parts.items() if n not in done for k in ks):
         rest = np.asarray(dna.meshes[k].positions, np.float64)
         meshes[k] = rest + lod_transfer(old, new - old, rest, nearest=nearest)

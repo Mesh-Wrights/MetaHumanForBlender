@@ -26,7 +26,8 @@ Save your .blend file first: your changes go into a working copy of the DNA next
    - **Match Joints** (on by default) moves the face joints with the skin, so the rig still fits
      the face. See [how joints are matched](joints-matching.md#how-joints-are-matched). The joints
      the head shares with the body (spine, neck, head, clavicles, upper arms) never move: the body
-     DNA has them too, and both files have to agree.
+     DNA has them too, and both files have to agree. Nor do the joints inside the eyes and the
+     teeth, which stay with them: changing the Basis doesn't move the eyes or the teeth.
    - **Update Lower LODs** (on by default) carries the change to the lower levels of detail. Each
      vertex of a lower LOD moves by a blend of the four nearest LOD 0 vertices, weighted by how
      close they are.
@@ -87,7 +88,9 @@ keeping its own vertices, rig and expressions.
      again to add or correct some; the cross removes them all.
 4. **Click Neutral From Mesh.** It takes about 15 seconds. Then Apply Neutral runs, with the same
    options as above. The eyeballs, teeth, tongue and eyelashes, and their joints, go with the new
-   face.
+   face. The joints inside the eyes and the teeth always follow them: with **Match Joints** off,
+   only the face's own joints stay where they were. The eyes and the teeth move at every LOD, even
+   with **Update Lower LODs** off, because all their LODs share those joints.
 5. **Read the status line.** It gives the [Fit Report](#measure-the-fit-to-a-reference-mesh)
    against your head, then says whether the eyes and the mouth still close. If not, a warning gives
    the gap left, in mm: correct the landmarks of that eye or of the mouth and click again, or close

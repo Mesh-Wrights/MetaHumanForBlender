@@ -82,15 +82,17 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
 
 ## Expression Editor
 - **Neutral Pose**: edit or sculpt the head's Basis, then **Apply Neutral**. Joints follow
-  (least-squares matching; the joints the head shares with the body stay) and lower LODs are
-  updated. **Neck** says what gives way where the head meets the body: on **Keep Seam** the head's neck
-  edge stays on the body's, at every LOD; on **Body Follows**, to reshape the neckline on purpose, the
+  (least-squares matching; the joints the head shares with the body stay, and so do those inside
+  the eyes and teeth, which the Basis doesn't move) and lower LODs are updated. **Neck** says what
+  gives way where the head meets the body: on **Keep Seam** the head's neck edge stays on the
+  body's, at every LOD; on **Body Follows**, to reshape the neckline on purpose, the
   body's goes where the head's is, and both DNAs are written together; on **Free**, neither.
   **Neutral From Mesh** takes the neutral from a mesh with the head's LOD 0 topology (a wrapped scan,
   say), or, with **Any Topology**, from any head (a sculpt, a scan, a generated model): place it over
   the character's, click **Place Landmarks** and then the points it asks for (left and right are the character's; <kbd>Enter</kbd>
   finishes), then **Neutral From Mesh**. The head is wrapped onto it, with its eyes, teeth and
-  lashes, and the status line gives the fit and whether the eyes and mouth still close. **Face
+  lashes (the joints inside the eyes and teeth go with them, even with Match Joints off), and the
+  status line gives the fit and whether the eyes and mouth still close. **Face
   Region Only** leaves out the skull, for a head with hair. Correct the landmarks and click again:
   the new wrap replaces the last one. **Fit Report** measures how far
   the head's neutral lies from a reference mesh of any topology, over the front of the face: median,
