@@ -22,6 +22,7 @@ from ..core import dna_edit as E
 from ..core import expression as X
 from ..core import normals as N
 from ..core import topology as T
+from ..core import wrap as W
 from ..core.space import UNIT_TO_METRES, Space
 from ..dna.reader import read_dna
 from ..dna.writer import write_dna
@@ -399,7 +400,17 @@ class MFB_ExprState(bpy.types.PropertyGroup):
     keep_sculpt: BoolProperty(name="Keep Sculpt Mesh", default=False)
     source_mesh: PointerProperty(type=bpy.types.Object, name="Mesh", poll=lambda s, o: o.type == "MESH",
                                  description="A mesh with the head's LOD 0 topology, for Apply From Mesh or "
-                                             "Neutral From Mesh: a scan wrapped to the head, another sculpt...")
+                                             "Neutral From Mesh: a scan wrapped to the head, another sculpt... "
+                                             "Neutral From Mesh also takes a head of any topology")
+    source_topology: EnumProperty(name="Topology", items=(
+        ("SAME", "Same Topology", "The mesh has the head's LOD 0 vertices, in the same order: the head takes their "
+                                  "places"),
+        ("ANY", "Any Topology", "The mesh is a head of its own (a sculpt, a scan, a generated model), placed over "
+                                "this one: the head is wrapped onto it, guided by the landmarks placed on it")),
+        description="What Neutral From Mesh takes")
+    wrap_face_only: BoolProperty(name="Face Region Only", description="Any Topology: only the face region Fit Report "
+                                 "measures (or the head's MFB Fit Region vertex group) takes the shape of the mesh; "
+                                 "the skull, ears and neck follow smoothly. For a mesh with hair over its skull")
     fit_reference: PointerProperty(type=bpy.types.Object, name="Reference", poll=lambda s, o: o.type == "MESH",
                                    description="Fit Report: the mesh to measure the head against, any topology "
                                                "(a head conformed elsewhere, a scan...)")
@@ -815,10 +826,12 @@ def _mesh_shape(context, obj, arm, shapes: bool = True, bare: set | None = None)
     n = len(head.data.vertices)
     if len(co) != n:
         return None, (f"{obj.name} has {len(co)} vertices, the head of {arm.name} {n}: "
-                      f"it needs the head's LOD 0 topology, in the same vertex order")
+                      f"it needs the head's LOD 0 topology, in the same vertex order"
+                      + ("" if shapes else ". For a head of another topology, pick Any Topology"))
     if _reordered(obj.name, _dna(arm).meshes[mi], _evaluated_topology(context, obj)[1], bare):
         return None, (f"The faces of {obj.name} suggest another vertex order than the head of {arm.name}: start again "
-                      f"from a copy of the head, and keep its vertex order")
+                      f"from a copy of the head, and keep its vertex order"
+                      + ("" if shapes else ", or pick Any Topology"))
     return _sculpt_world(obj, head, co, arm), ""
 
 
@@ -1278,13 +1291,17 @@ class MFB_OT_expr_apply_neutral(_ExprOp):
 
 class MFB_OT_expr_neutral_from_mesh(_ExprOp):
     """Make the picked mesh the head's neutral: it replaces the Basis (the other shape keys move with it), then
-    Apply Neutral runs. It needs the head's LOD 0 vertex count and order, and is read as it shows, in world space"""
+    Apply Neutral runs. With Same Topology it needs the head's LOD 0 vertex count and order; with Any Topology the
+    head is wrapped onto it, guided by its landmarks. It is read as it shows, in world space"""
     bl_idname = "mfb.expr_neutral_from_mesh"
     bl_label = "Neutral From Mesh"
 
     def execute(self, context):
         st = _st(context)
         arm = _arm(context)
+        if st.source_topology == "ANY":
+            from . import wrap
+            return wrap.neutral_from_mesh(self, context)
         bare = set()
         target, why = _mesh_shape(context, st.source_mesh, arm, shapes=False, bare=bare)
         if target is not None and st.transfer_lods:     # _apply_neutral asks again, once the head has changed
@@ -1357,8 +1374,8 @@ def _body_dna(arm):
         if owner.get(rig.PROP_BODY_DNA):
             return pose_ui.working_dna(owner, "body")
         return read_dna(owner["mfb_dna_path"], blend_shapes=False)
-    except OSError:
-        return None                                     # the file is gone: what needs it says so (_body_path)
+    except (OSError, ValueError):
+        return None                                     # the file is gone or damaged: what needs it says so (_body_path)
 
 
 def _body_path(arm) -> str | None:
@@ -1418,7 +1435,7 @@ def _neck_seam(arm, dna, space, meshes) -> tuple[dict[int, _Seam], str | None]:
     try:
         head_src = read_dna(_source_path(arm, "head"), blend_shapes=False, meshes=set(meshes))
         body_src = read_dna(_source_path(owner, "body"), blend_shapes=False, meshes=set(parts))
-    except OSError as exc:
+    except (OSError, ValueError) as exc:                    # ValueError: not a DNA file, or a damaged one
         return {}, f"a DNA file the character was assembled from can't be read ({exc})"
     hs, bs, bspace = Space.for_dna(head_src), Space.for_dna(body_src), rig.character_space(owner, body)
     for b in parts:
@@ -1610,7 +1627,8 @@ class _Geometry:
             o.data.update()
 
 
-def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: set | None = None):
+def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: set | None = None, *, follow=None,
+                   start=None, pending: bool = False):
     """Store the head's Basis as the DNA's neutral, then match joints and carry it to lower LODs. With Neck on Keep
     Seam, the head's seam vertices stay on the body's (see _neck_seam), the edit fading in next to them, and the
     head's Basis is given the same; on Body Follows, the body's go where the head's are (_FollowingBody), and both
@@ -1619,7 +1637,12 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
     nothing: if anything fails before the working copies are written, the working DNAs, the lower LOD meshes, the
     body's, the bones and the head (as `head_geometry` has it, when given) are given back, so the same edit can be
     applied again. Raises _Refused, with that done, when the head can't take it (see _target_head), the body can't
-    follow, or a lower LOD has several meshes or another vertex count."""
+    follow, or a lower LOD has several meshes or another vertex count.
+    `follow`, when given, says what else goes with the head: a function of (DNA before, the head's points before and
+    after, joints that never move, nearest) giving what core.wrap.followers does.
+    `start`, when given, is the DNA an earlier edit that this one replaces started from: the meshes, their normals and
+    the joints are carried from what it has, not from what the earlier edit made of them. `pending`: that edit left
+    the lower LODs or the joints out, and this one is to take them along even if the head has its shape already."""
     st = _st(context)
     arm = _arm(context)
     old_dna = _dna(arm)
@@ -1653,13 +1676,14 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
                 _set_basis(head, _to_blender(space, new))
         disp = new - old
         moves = np.abs(disp).max() >= still
-        sculpted = moves and np.abs(shown - old).max() >= still     # else nothing is, or only what the seam takes back
+        # False: nothing is, or only what the seam takes back
+        sculpted = pending or (moves and np.abs(shown - old).max() >= still)
         was_off, turned = 0.0, False                            # what is wrong at the seam already
         if keep or trunk:
             body = trunk.old if trunk else _body_dna(arm)
             body_space = _space(_body_owner(arm), body)
             was_off, turned = _seam_gap(old_dna, seam), _normals_off(old_dna, space, seam, body, body_space)
-        if not (moves or turned or was_off > NEUTRAL_TOL_CM):
+        if not (moves or pending or turned or was_off > NEUTRAL_TOL_CM):
             if new is not shown and np.abs(new - shown).max() > still:
                 st.status = "The neutral face has not changed: the head's neck was put back on the body"
                 op.report({"INFO"}, st.status)
@@ -1669,7 +1693,18 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
         msg = [f"neutral moved up to {np.linalg.norm(disp, axis=1).max() * cm:.2f} cm"]
         if held is not None:
             msg.append(f"neck seam kept ({len(held.verts)} vertices)")
-        points = {mi: new, **_lod_points(dna, lods, old, disp)}
+        fixed = _shared_joints(arm, dna) if follow or st.match_joints else None
+        rest = old if start is None else start.meshes[mi].positions.astype(np.float64)
+        nearest = _nearest(rest) if follow or lods else None
+        parts, pivots = follow(start or old_dna, rest, new, fixed, nearest) if follow else ({}, {})
+        if not st.transfer_lods:                                # the lower LODs stay whole, as they are
+            lod = dna.definition.mesh_names[mi].split("_lod")[1]
+            parts = {k: p for k, p in parts.items() if dna.definition.mesh_names[k].split("_lod")[1] == lod}
+        others = {k: _assembled_mesh(arm, dna, k, "head", "Assemble the head again", bare=bare) for k in parts}
+        for k in (mi, *lods, *parts) if start is not None else ():
+            m, was = dna.meshes[k], start.meshes[k]
+            m.positions, m.normals, m.layout_normals = was.positions, was.normals, was.layout_normals
+        points = {mi: new, **_lod_points(dna, lods, rest, new - rest, nearest)}
         if trunk:
             far = trunk.follow(dna, space, seam, points)
             if trunk.moved:
@@ -1677,14 +1712,15 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
         elif keep:
             for k in lods.keys() & seam.keys():
                 points[k] = _hold(dna.meshes[k].positions, points[k], seam[k].verts, seam[k].at, cm)
+        points.update(parts)
         for k, co in points.items():                                                            # normals follow
             N.follow_mesh(dna.meshes[k], co, skin=N.head_skin(dna.definition.mesh_names[k]))
         if trunk:
             _join_normals(dna, space, seam, body, trunk.dna, body_space)
         elif keep:
             _join_normals(dna, space, seam, body, body, body_space)
-        lower = _Geometry([o for o in lods.values() if o is not None])
-        for k, obj in lods.items():
+        lower = _Geometry([o for o in (*lods.values(), *others.values()) if o is not None])
+        for k, obj in {**lods, **others}.items():
             if obj is None:
                 continue
             at = _to_blender(space, dna.meshes[k].positions)
@@ -1702,8 +1738,11 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
             msg.append(f"{len(lods)} lower LODs updated")
         matched = 0
         if st.match_joints:
-            fixed = _shared_joints(arm, dna)
-            shifts = X.match_joints(dna, mi, disp, fixed=fixed)
+            shifts = X.match_joints(dna, mi, new - rest, fixed=fixed)
+            for j, move in pivots.items():
+                shifts[j] = move
+            if start is not None:                               # they move from where they are now
+                shifts[~fixed] += (W.joints_at(start) - W.joints_at(old_dna))[~fixed]
             X.apply_joint_moves(dna, shifts)
             _move_bones(arm, dna, space, shifts, bones)
             matched = int((np.abs(shifts).sum(1) > 1e-6).sum())
@@ -1800,12 +1839,11 @@ def _assembled_mesh(arm, dna, k: int, role: str, instead: str, kept=frozenset(),
     return objs[0] if objs else None
 
 
-def _lod_points(dna, lods, lod0_rest, disp) -> dict[int, np.ndarray]:
-    """{mesh index: its points} once the LOD 0 neutral's move (`disp`) is carried to the lower LOD meshes `lods`."""
-    if not lods:
-        return {}
-    tree = kdtree.KDTree(len(lod0_rest))
-    for i, p in enumerate(lod0_rest):
+def _nearest(rest):
+    """The points of `rest` nearest to others, as expression.lod_transfer asks for them: a function of (points, how
+    many) giving their indices and distances."""
+    tree = kdtree.KDTree(len(rest))
+    for i, p in enumerate(rest):
         tree.insert(p, i)
     tree.balance()
 
@@ -1816,7 +1854,12 @@ def _lod_points(dna, lods, lod0_rest, disp) -> dict[int, np.ndarray]:
             for c, (_, i, d) in enumerate(hits):
                 idx[r, c], dist[r, c] = i, d
         return idx, dist
+    return nearest
 
+
+def _lod_points(dna, lods, lod0_rest, disp, nearest) -> dict[int, np.ndarray]:
+    """{mesh index: its points} once the LOD 0 neutral's move (`disp`) is carried to the lower LOD meshes `lods`.
+    `nearest`: see _nearest."""
     out = {}
     for k in lods:
         rest = dna.meshes[k].positions.astype(np.float64)
@@ -2172,6 +2215,22 @@ class MFB_UL_bookmarks(bpy.types.UIList):
         layout.label(text=item.name, icon="BOOKMARKS")
 
 
+def _draw_landmarks(box, st) -> None:
+    from . import wrap
+    if st.source_mesh is None:
+        box.label(text="Pick a head, placed over this one", icon="INFO")
+        return
+    needed, optional = wrap.counts(st.source_mesh)
+    total, left = len(wrap.W.NEEDED), wrap.to_place(wrap.landmarks(st.source_mesh))
+    box.label(text=f"Landmarks: {needed} of {total} needed, {optional} optional", icon="INFO" if left else "CHECKMARK")
+    if left and needed == total:
+        box.label(text=left, icon="ERROR")
+    row = box.row(align=True)
+    row.operator("mfb.expr_wrap_landmarks", icon="CURSOR")
+    row.operator("mfb.expr_wrap_clear", text="", icon="X")
+    box.prop(st, "wrap_face_only")
+
+
 class MFB_PT_expression(bpy.types.Panel):
     bl_label = "Expression Editor"
     bl_idname = "MFB_PT_expression"
@@ -2219,6 +2278,9 @@ class MFB_PT_expression(bpy.types.Panel):
             row = layout.row(align=True)
             row.prop(st, "source_mesh", text="")
             row.operator("mfb.expr_neutral_from_mesh", icon="MESH_DATA")
+            layout.row(align=True).prop(st, "source_topology", expand=True)
+            if st.source_topology == "ANY":
+                _draw_landmarks(layout.box(), st)
             box = layout.box()
             row = box.row(align=True)
             row.prop(st, "fit_reference", text="")

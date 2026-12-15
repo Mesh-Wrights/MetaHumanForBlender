@@ -85,13 +85,18 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   (least-squares matching; the joints the head shares with the body stay) and lower LODs are
   updated. **Neck** says what gives way where the head meets the body: on **Keep Seam** the head's neck
   edge stays on the body's, at every LOD; on **Body Follows**, to reshape the neckline on purpose, the
-  body's goes where the head's is, and both DNAs are written together; on **Free**, neither. **Neutral
-  From Mesh** takes the neutral from a mesh with the head's LOD 0 topology (a wrapped scan, say).
-  **Fit Report** measures how far the head's neutral lies from a reference mesh of any topology, over
-  the front of the face: median, 90th percentile and largest distance in mm, and, with **Colour the
-  Head**, the distances on the head (Solid shading, Color > Attribute). **Region to Vertex Group**
-  makes the measured region a vertex group, `MFB Fit Region`, to paint.
-  **Transfer Texture** bakes the base colour of the
+  body's goes where the head's is, and both DNAs are written together; on **Free**, neither.
+  **Neutral From Mesh** takes the neutral from a mesh with the head's LOD 0 topology (a wrapped scan,
+  say), or, with **Any Topology**, from any head (a sculpt, a scan, a generated model): place it over
+  the character's, click **Place Landmarks** and then the points it asks for (left and right are the character's; <kbd>Enter</kbd>
+  finishes), then **Neutral From Mesh**. The head is wrapped onto it, with its eyes, teeth and
+  lashes, and the status line gives the fit and whether the eyes and mouth still close. **Face
+  Region Only** leaves out the skull, for a head with hair. Correct the landmarks and click again:
+  the new wrap replaces the last one. **Fit Report** measures how far
+  the head's neutral lies from a reference mesh of any topology, over the front of the face: median,
+  90th percentile and largest distance in mm, and, with **Colour the Head**, the distances on the
+  head (Solid shading, Color > Attribute). **Region to Vertex Group** makes the measured region a
+  vertex group, `MFB Fit Region`, to paint. **Transfer Texture** bakes the base colour of the
   selected meshes (a painted head conformed onto this one) onto the head's UVs, within the face
   region or an `MFB Texture Region` vertex group, into a new texture the head material shows
   through a few added nodes; where no source lies within the ray distance, the head keeps its own
@@ -127,7 +132,8 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
 
 Edits are kept in a working copy (`<name>_edit.dna` next to the .blend) that the live rig reads.
 Each character in each .blend file has its own; when that name is taken, it gets a number
-(`<name>_edit_2.dna`).
+(`<name>_edit_2.dna`). With **Any Topology**, each **Neutral From Mesh** writes a new one, so
+<kbd>Ctrl+Z</kbd> gives back the head and its DNA.
 
 ## Groom Exporter
 Lists hair Curves objects. Set group IDs, names and guides, then **Export** Alembic with

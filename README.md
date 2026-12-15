@@ -68,7 +68,10 @@ wrinkles deepening and fading as the face moves.
 The Expression Editor gives you full creative control over the face:
 
 - **[Neutral Pose](docs/neutral-pose.md):** reshape the face at rest, and the rig and every level of
-  detail follow along. The Fit Report measures, in mm, how close the face is to a reference mesh.
+  detail follow along. Or give it
+  [the shape of any head](docs/neutral-pose.md#from-a-head-of-any-topology), a sculpt, a scan or a
+  generated model: click a few landmarks on it, and the MetaHuman head wraps onto it.
+  The Fit Report measures, in mm, how close the face is to a reference mesh.
   Transfer Texture bakes the paint of a conformed head onto the face's own texture.
 - **[Expression Poses](docs/expression-poses.md):** sculpt any expression with Blender's brushes.
   Lock the ones you love, and let your changes flow through to the expressions built on them.

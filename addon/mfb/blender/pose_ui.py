@@ -12,6 +12,7 @@ import os
 import shutil
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import bpy
@@ -128,6 +129,23 @@ def _own_working_copy(arm, kind) -> Path | None:
     if made.get("path") != arm[KIND_PROP[kind]] or owner != _working_owner(arm):
         return None
     return Path(made["path"])
+
+
+@contextmanager
+def new_working_copy(arm, kind):
+    """A commit in this block writes a new working copy and leaves the one in use as it is, for good. Undoing that
+    edit gives the armature back the path of the earlier one, hence its DNA; after a commit in place it would keep
+    the edited DNA. Without a commit, the one in use stays the armature's own."""
+    key = WORKING_PROP.format(kind=kind)
+    own = arm.get(key)
+    if own is not None:
+        own = own.to_dict() if hasattr(own, "to_dict") else own
+        del arm[key]
+    try:
+        yield
+    finally:
+        if own is not None and key not in arm:
+            arm[key] = own
 
 
 def _new_working_copy(arm, kind) -> Path:
