@@ -10,6 +10,7 @@ place of the last one: it starts from the DNA file that one started from (`mfb_w
 from __future__ import annotations
 
 import hashlib
+from contextlib import nullcontext
 from pathlib import Path
 
 import bpy
@@ -175,6 +176,8 @@ def _wrap_and_apply(op, context):
     if off.max() > 0.02 * s.parts.size(start):
         raise XU._Refused(f"{s.source.name} has changed under its landmarks: place this one again: "
                           f"{LABEL[keys[int(off.argmax())]]}")
+    if s.options.transfer_lods:                             # _apply_neutral asks again, once the head has changed
+        XU._lod_meshes(s.arm, XU._dna(s.arm), int(s.head["mfb_mesh_index"]))
     XU._end_game_preview(op, s.arm)
     wm = context.window_manager
     wm.progress_begin(0.0, 1.0)
@@ -189,16 +192,19 @@ def _wrap_and_apply(op, context):
         record = {"dna": s.arm["mfb_head_dna"], "was": _held(XU._dna(s.arm))}
     else:
         record = {k: s.arm[PROP_FROM][k] for k in ("dna", "was")}
-    st, saved = s.options, pose_ui.commits
-    with pose_ui.new_working_copy(s.arm, "head"):           # so that undo gives back the DNA as well as the head
+    st, saved, bare = s.options, pose_ui.commits, set()
+    body = XU._body_owner(s.arm) if st.neck == "BODY" else None             # its DNA may change with the head's
+    with pose_ui.new_working_copy(s.arm, "head"), (         # so that undo gives back the DNA as well as the head
+            pose_ui.new_working_copy(body, "body") if body is not None else nullcontext()):
         try:
             XU._set_basis(s.head, XU._local(s.head, target))
         except BaseException:
             geometry.restore()
             raise
         try:
-            done = XU._apply_neutral(op, context, geometry, lambda dna, old, new, fixed, nearest: W.followers(
-                dna, mi, s.parts, old, new, fixed, nearest), last, pending)
+            done = XU._apply_neutral(op, context, geometry, bare, start=last, pending=pending,
+                                     follow=lambda dna, old, new, fixed, nearest: W.followers(
+                                         dna, mi, s.parts, old, new, fixed, nearest))
         finally:
             if pose_ui.commits != saved:                    # saved, even when something failed after that
                 s.arm[PROP_FROM] = {**record, "made": _neutral(XU._dna(s.arm), mi), "lods": st.transfer_lods,
@@ -210,6 +216,7 @@ def _wrap_and_apply(op, context):
         if folds:
             st.status = f"The neutral face has not changed. {folds}"
         return done
+    XU._warn_unchecked(op, bare)
     try:
         fit = FR.measure(context, s.arm, s.source, s.tree)
     except XU._Refused as exc:                              # the neutral is applied all the same

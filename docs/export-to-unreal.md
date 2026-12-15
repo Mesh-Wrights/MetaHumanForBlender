@@ -15,6 +15,8 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
   With two armatures (`_body_rig` and `_head_rig`), the export finds the body rig first and writes
   no head DNA and no face animation.
 - Set the scene's **frame range** to the animation you want: it is what the face curves cover.
+- To have Unreal hide the skin under the clothes, mark it first with
+  [Find Covered Skin](character-assembler.md#hide-the-skin-under-an-outfit-find-covered-skin).
 - You don't need to [bake](face-rig.md#bake-the-animation-for-playback-and-rendering) first: the
   export reads the face board or the raw attributes, as Unreal's RigLogic does.
 
@@ -35,6 +37,8 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
      - **Selected Meshes Only:** only the selected meshes among those. The status bar names the
        selected meshes the rig doesn't deform, which are left out. With no head mesh among them, the
        head DNA and the face curves are left out too.
+     - With skin marked by **Find Covered Skin**, the mask `<name>_body_hidden_faces.png` too
+       ([Hide the skin under the clothes](#hide-the-skin-under-the-clothes)).
      - **Skeleton:** **Full** writes every bone of the rig. **Body Only** writes the joints of the
        body DNA, with its hierarchy, and leaves out the face joints (`FACIAL_*`). Weights on face
        joints are dropped: the status bar names each mesh with vertices left without any weight.
@@ -59,6 +63,29 @@ clothes made in Blender:
 
 The export works on copies: the clothes in your scene keep their vertex groups, parent and
 modifiers.
+
+## Hide the skin under the clothes
+
+With skin marked by
+[Find Covered Skin](character-assembler.md#hide-the-skin-under-an-outfit-find-covered-skin), the export
+writes a mask beside the FBX: `<name>_body_hidden_faces.png`, black where the body is hidden. Unreal
+removes the body's triangles there when it builds the character, at every level of detail.
+
+1. Import the PNG in Unreal, open the texture and turn **sRGB** off. Left on, the mask's greys read
+   darker, and Unreal removes more skin than you marked.
+2. Open the MetaHuman clothing item (the outfit or skeletal mesh you add to the character's wardrobe)
+   and set the PNG as its **Body Hidden Face Map Texture**.
+3. Build the character again, then move it: look at the cuffs, the neckline and the waist for holes.
+
+In the same setting, **Max Shrink Distance** pulls the skin inwards in the mask's grey band, next to
+the edge of the clothes. It is 0 by default, which leaves that skin where it is.
+
+- The mask works on characters built with MetaHuman clothing items only. A garment added by hand to a
+  MetaHuman Blueprint has no such setting.
+- The mask is made for the whole outfit, as it was when you ran Find Covered Skin. When you change the
+  clothes, run Find Covered Skin again, export, and set the new mask; don't use it with other ones.
+- It is written only when every garment it was made with is in the FBX, with all its vertices
+  skinned. Otherwise the status bar says why.
 
 ## Export from a script
 
@@ -146,6 +173,23 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
 - **"Bone envelopes don't go into the FBX".** Those meshes' Armature modifier deforms them by bone
   envelopes, which FBX can't carry: only their vertex group weights are written. Bind them with
   [Bind to Body](character-assembler.md#dress-the-character-bind-to-body) for weights to export.
+- **"No body mask written".** The skin is marked, and the message says what is missing:
+  - *isn't in this export*: with **Selected Meshes Only**, select every garment of the outfit, or run
+    **Find Covered Skin** again with the garments you export;
+  - *isn't skinned to …* or *has no weight on the exported bones*: bind the garment with
+    [Bind to Body](character-assembler.md#dress-the-character-bind-to-body). With **Body Only**,
+    weights on face joints don't count;
+  - *has no faces* or *was deleted*: run **Find Covered Skin** again with the garments you export.
+- **"… changed since the covered skin was marked".** The mask is written, but it was made for the
+  garment's earlier shape or place: a shortened sleeve would leave a hole. Run **Find Covered Skin**
+  again and export, unless the change is too small to bare any skin.
+- **"… there is from an earlier export: don't use it with this one".** The folder holds a mask that
+  this export didn't write. It may hide skin that these clothes leave bare: delete it, or use it only
+  with the FBX it came with.
+- **Holes in the body in Unreal.** Skin that a movement uncovers is marked. Paint it to 0 in the **MFB
+  Hidden Skin** vertex group, or run Find Covered Skin with a larger **Margin**, and export again.
+- **The mask does nothing in Unreal.** Check that it is set on a MetaHuman clothing item, and that the
+  character was built again since.
 - **The face animation is too short.** Set **Start** and **End**, or the scene's frame range,
   before exporting.
 - **"End frame … is before Start frame …".** Swap **Start** and **End**, or fix the scene's frame

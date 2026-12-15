@@ -115,11 +115,12 @@ def export_meshes(armature, scene, selected=None) -> tuple[list, list]:
     The rig's mesh children, and the meshes of the scene that an Armature modifier (on in the viewport or in
     renders) deforms with the rig (clothes bound to it but parented elsewhere, or not at all), whatever the
     objects' visibility; never the meshes
-    the Game LOD preview builds. With selected (a list of objects), only those of them; the selected meshes
-    the rig doesn't deform are returned second, so the caller can name them.
+    the Game LOD preview builds, nor a child in no scene (deleted, but still in the file: something points at it, such
+    as a piece bound to it with Bind to Garment). With selected (a list of objects), only those of them; the selected
+    meshes the rig doesn't deform are returned second, so the caller can name them.
     """
     def eligible(o):
-        return o.type == "MESH" and not o.get(game_lod.PROP_BUILT)
+        return o.type == "MESH" and not o.get(game_lod.PROP_BUILT) and bool(o.users_scene)
     meshes = [o for o in armature.children if eligible(o)]
     seen = set(meshes)
     for o in scene.objects:
@@ -456,6 +457,17 @@ class MFB_OT_export_unreal(bpy.types.Operator):
             p = out / f"{name}.fbx"
             lost = export_character_fbx(p, arm, meshes, joints, strict=True)
             written.append(p.name)
+            from . import hidden_skin
+            mask = out / f"{name}{hidden_skin.SUFFIX}"
+            masked, why = hidden_skin.export_mask(arm, meshes, joints, mask, hidden_skin.PB.mm_per_unit(context))
+            if masked:
+                written.append(masked)
+                if why:
+                    self.report({"WARNING"}, why)
+            elif why or mask.exists():
+                self.report({"WARNING"}, f"No body mask written: {why or 'no skin is marked as covered'}"
+                            + (f". {mask.name} there is from an earlier export: don't use it with this one"
+                               if mask.exists() else ""))
         if curves:
             data = bake_face_curves(arm, fs, fe)
             p = out / f"{name}_face_curves.json"

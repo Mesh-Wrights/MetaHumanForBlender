@@ -576,6 +576,27 @@ try:
         check("turned on after a wrap with the hair: the head as if it had been on at once", err is None
               and np.percentile(off, 99) < 0.02 and off.max() < 0.1, f"p99 {np.percentile(off, 99):.4f} mm, max {off.max():.4f}")
 
+        # Neck on Body Follows: a sculpt left the head's neckline 2 mm off the body, the wrap brings the body to it
+        st.wrap_face_only, st.neck = False, "FREE"
+        XU._set_basis(head, basis(head) + np.float32([0, 0, 0.2]))          # Blender units are centimetres here
+        err = run(bpy.ops.mfb.expr_apply_neutral)
+        files = {p: Path(p).read_bytes() for p in (arm["mfb_head_dna"], arm["mfb_body_dna"])}
+        edge = basis(head)[info.seam]
+        st.neck = "BODY"
+        err = err or run(bpy.ops.mfb.expr_neutral_from_mesh)
+        seam, lost = XU._neck_seam(arm, XU._dna(arm), XU._space(arm, XU._dna(arm)),
+                                   [0, *XU._lod_meshes(arm, XU._dna(arm), 0)])
+        gap = XU._seam_gap(XU._dna(arm), seam)
+        check("Neck on Body Follows: the head's neckline stays, the body's comes to it at every LOD", err is None
+              and not lost and len(seam) == 8 and gap < XU.SEAM_GAP_CM and "The eyes and mouth close" in st.status
+              and np.abs(basis(head)[info.seam] - edge).max() < 1e-4 and np.abs(basis(body) - flesh).max() > 0.15,
+              err or f"{gap:.1e} cm, {lost}, {st.status}")
+        check("both DNAs are new working copies, the earlier ones left as they were, for undo",
+              not {arm["mfb_head_dna"], arm["mfb_body_dna"]} & set(files)
+              and all(Path(p).read_bytes() == held for p, held in files.items()),
+              f"{Path(arm['mfb_head_dna']).name}, {Path(arm['mfb_body_dna']).name}")
+        st.wrap_face_only, st.neck = True, "KEEP"
+
         # the DNA the character was assembled from, damaged since
         broken = out / "broken.dna"
         broken.write_bytes(Path(character[0]).read_bytes()[:5000])
@@ -584,9 +605,9 @@ try:
         err = run(bpy.ops.mfb.expr_neutral_from_mesh)
         check("with it, the neck seam can't be kept: refused, told why", err and "Can't keep the neck seam" in err
               and "can't be read" in err, err)
-        st.keep_neck_seam = False
+        st.neck = "FREE"
         err = run(bpy.ops.mfb.expr_neutral_from_mesh)
-        check("without Keep Neck Seam: wrapped from the head as it is", err is None
+        check("with Neck on Free: wrapped from the head as it is", err is None
               and arm[BW.PROP_FROM]["dna"] != str(broken), err or st.status)
 except Exception as exc:
     traceback.print_exc()

@@ -5,9 +5,11 @@ show at once and survive saving the .blend. Export writes a final DNA.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import math
 import os
+import shutil
 import tempfile
 import time
 from contextlib import contextmanager
@@ -69,6 +71,19 @@ def forget_dna(arm, kind) -> None:
 def replace_dna(arm, kind, dna) -> None:
     """Put a DNA back as the working DNA (one copied before an edit that failed), for the armature's DNA file."""
     _dna_cache[(rig.owner_key(arm), kind)] = (arm[KIND_PROP[kind]], dna)
+
+
+@contextlib.contextmanager
+def all_or_nothing(arm, kind):
+    """For an edit that changes the working DNA itself: if it fails before the working copy is written, the working
+    DNA is given back as it was, or the next edit would save this one too."""
+    before, saved = copy.deepcopy(working_dna(arm, kind)), commits
+    try:
+        yield
+    except BaseException:
+        if commits == saved:
+            replace_dna(arm, kind, before)
+        raise
 
 
 def has_working_dna(arm, kind) -> bool:
@@ -150,45 +165,86 @@ def _new_working_copy(arm, kind) -> Path:
             path = folder / f"{stem}_edit_{n}.dna"
 
 
-def commit(context, message: str) -> None:
-    """Write the working copy, refresh the live rig and the lists."""
+def commit(context, message: str, also=()) -> None:
+    """Write the working copy, refresh the live rig and the lists. `also`: other (armature, kind) whose working DNA
+    the same edit changed, written with it, all or none."""
     st = _state(context)
     arm = _arm(context)
     if st.kind == "head":                   # the preview runs the head's DNA as it was when it started
         _end_game_preview(context, arm, "the head's DNA changed")
-    dna = working_dna(arm, st.kind)
-    prop = KIND_PROP[st.kind]
-    original_key = ORIGINAL_PROP.format(kind=st.kind)
-    if original_key not in arm:
-        arm[original_key] = arm[prop]
-    path = _own_working_copy(arm, st.kind)
-    reserved = path is None
-    if reserved:
-        path = _new_working_copy(arm, st.kind)
-    # written to a file of its own next to it, then put in its place: a write that fails leaves the working copy
-    # as it was (a new one's empty reservation is removed), and another file is never touched
-    written = False
-    try:
-        fd, part = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".part")
-        os.close(fd)
-        try:
-            write_dna(dna, part)
-            os.replace(part, path)
-            written = True
-        finally:
-            if os.path.exists(part):
-                os.unlink(part)
-    finally:
-        if reserved and not written:
-            path.unlink(missing_ok=True)
-    global commits
-    commits += 1                            # the file is written: from here on, the edit is saved
-    arm[prop] = str(path)
-    arm[WORKING_PROP.format(kind=st.kind)] = {"path": str(path), **_working_owner(arm)}
-    _dna_cache[(rig.owner_key(arm), st.kind)] = (arm[prop], dna)    # what is in memory is what was just written
-    rig.forget(arm, st.kind)
+    _write_working_copies([*also, (arm, st.kind)])
     refresh_lists(context)
     log(context, "INFO", message)
+
+
+def _temporary(path: Path, suffix: str) -> Path:
+    """A new empty file next to `path`."""
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=suffix)
+    os.close(fd)
+    return Path(name)
+
+
+def _discard(files) -> None:
+    """Delete files of ours that are no longer needed. One that can't be (a virus scanner has it open, say) is left:
+    that changes nothing to whether the edit was saved."""
+    for f in files:
+        try:
+            f.unlink(missing_ok=True)
+        except OSError as exc:
+            print(f"[mfb] {f} could not be deleted: {exc}")
+
+
+def _write_working_copies(items) -> None:
+    """Write the working DNA of each (armature, kind) to its working copy, and point the armature at it. All or none:
+    each is written to a file of its own next to the working copy, and they are put in its place once all are
+    written. If one can't be, those already replaced are put back (from a copy made first), new ones are removed,
+    and every armature keeps the file it had. Another file is never touched."""
+    global commits
+    paths, new, parts, backups, replaced = [], [], [], {}, []
+    try:
+        for arm, kind in items:
+            original_key = ORIGINAL_PROP.format(kind=kind)
+            if original_key not in arm:
+                arm[original_key] = arm[KIND_PROP[kind]]
+            path = _own_working_copy(arm, kind)
+            if path is None:
+                path = _new_working_copy(arm, kind)
+                new.append(path)
+            paths.append(path)
+            parts.append(_temporary(path, ".part"))
+            write_dna(working_dna(arm, kind), parts[-1])
+        for path in paths[:-1]:                 # nothing is left to fail once the last one is in place
+            if not path.exists():
+                new.append(path)                # a working copy deleted since: it is made again
+            elif path not in new:
+                backups[path] = _temporary(path, ".bak")
+                shutil.copyfile(path, backups[path])
+        for path, part in zip(paths, parts):
+            os.replace(part, path)
+            replaced.append(path)
+    except BaseException as exc:
+        lost = []
+        for path in replaced:                   # the files in place: given back, or removed if there was none
+            try:
+                if path in backups:
+                    os.replace(backups[path], path)
+                else:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                lost.append(f"{path} still has the edit" + (f"; what it held before is in {backups.pop(path)}"
+                                                             if path in backups else ""))
+        _discard([*(p for p in new if p not in replaced), *parts, *backups.values()])
+        if lost:
+            raise OSError(f"{exc}. {'. '.join(lost)}") from exc
+        raise
+    commits += 1                                # the files are written: from here on, the edit is saved
+    for (arm, kind), path in zip(items, paths):
+        dna = working_dna(arm, kind)
+        arm[KIND_PROP[kind]] = str(path)
+        arm[WORKING_PROP.format(kind=kind)] = {"path": str(path), **_working_owner(arm)}
+        _dna_cache[(rig.owner_key(arm), kind)] = (str(path), dna)   # what is in memory is what was just written
+        rig.forget(arm, kind)
+    _discard(backups.values())
 
 
 _refreshing = False
@@ -385,6 +441,12 @@ class _PoseOp(bpy.types.Operator):
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
+        edit = cls.__dict__.get("execute")
+        if edit is not None and cls.bl_idname not in cls.BAKE_OK:
+            def execute(self, context):
+                with all_or_nothing(_arm(context), _state(context).kind):
+                    return edit(self, context)
+            cls.execute = execute
         rig.refuse_baked(cls, _arm, cls.BAKE_OK)
 
     @classmethod

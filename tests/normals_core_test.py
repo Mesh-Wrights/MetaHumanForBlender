@@ -6,6 +6,7 @@ edit of the vertices.
 Without a DNA it runs on small meshes. With one (a MetaHuman head), it also checks follow() on the real head mesh:
 a translation leaves every normal pointing the same way; a rotation of the whole head turns every normal by it.
 """
+import copy
 import sys
 from pathlib import Path
 
@@ -317,6 +318,49 @@ tiny[5, 0] += 1e-7                                    # under half a float32 ste
 N.follow_mesh(m, tiny)
 check("follow_mesh: a move the stored float32 can't hold changes no position and no normal",
       m.positions.tobytes() == before_p.tobytes() and m.normals.tobytes() == tilt.tobytes())
+
+
+# join: two meshes that meet at two vertices, the second DNA with other axes (its X, Y, Z are the first's -Y, X, Z)
+def meeting():
+    turn = np.array([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])
+    quad = [np.array([0, 1, 2, 3], np.uint32)]
+    a, b = np.array([[0.0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]), np.array([[1.0, 1, 0], [0, 1, 0], [0, 2, 0],
+                                                                              [1, 2, 0]])
+    up = np.tile(np.float32([0, 0, 1]), (4, 1))
+    return (_Mesh(a, up.copy(), layout[:4], layout[:4], quad), np.eye(3),
+            _Mesh(b @ turn, up.copy(), layout[:4], layout[:4], quad), turn)
+
+
+body, axes, head, head_axes = meeting()
+on_head, on_body = np.array([0, 1]), np.array([2, 3])
+check("agree: the same direction in two DNAs with other axes", N.agree(head, on_head, head_axes, body, on_body,
+                                                                       axes).tolist() == [True, True])
+body.normals[2] = unit([0, 0.1, 1])
+check("agree: 5.7 degrees apart isn't the same normal", N.agree(head, on_head, head_axes, body, on_body,
+                                                                axes).tolist() == [False, True])
+body, axes, head, head_axes = meeting()
+old = copy.deepcopy(body)
+body.normals[3] = unit([0, 1, 1])                       # the body's vertex 3 moved, and its normal followed
+body.positions[3] += np.float32([0, 0, 0.5])
+body.normals[2] = unit([1, 0, 1])                       # vertex 2 didn't: its normal turned with the faces around it
+head.normals[:2] = unit([[0.2, 0, 1], [0, 0, 1]])
+N.join(old, body, axes, [(head, on_head, on_body, head_axes, np.array([True, True]))])
+want = unit(unit([0, 1, 1]) + np.array([0, 0, 1]))
+check("join: a vertex that moved gets the mean of both normals, on both meshes",
+      np.allclose(body.normals[3], want, atol=1e-6) and np.allclose(head_axes @ head.normals[1], want, atol=1e-6))
+check("join: one that didn't keeps the body's normal from before, and the head takes it",
+      body.normals[2].tobytes() == old.normals[2].tobytes() and np.allclose(head.normals[0], [0, 0, 1], atol=1e-7))
+body, axes, head, head_axes = meeting()
+body.normals.flags.writeable = False                    # an edit that left the body alone doesn't write to it
+head.normals[:2] = unit([[0.2, 0, 1], [0.2, 0, 1]])
+tilted = head.normals.copy()
+N.join(body, body, axes, [(head, on_head, on_body, head_axes, np.array([True, False]))])
+check("join: a body the edit left alone gives the head its normals, at the rows to join only",
+      np.allclose(head.normals[0], [0, 0, 1], atol=1e-7) and np.array_equal(head.normals[1:], tilted[1:]))
+body, axes, head, head_axes = meeting()
+head.layout_normals = np.array([0, 1, 1, 3], np.uint32)         # vertices 1 and 2 share a normal
+check("one_normal: a normal two vertices share is neither's own",
+      N.one_normal(head, np.arange(4)).tolist() == [0, -1, -1, 3])
 
 if len(sys.argv) > 1:
     from mfb.dna.reader import read_dna

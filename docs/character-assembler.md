@@ -81,6 +81,39 @@ keys of bound meshes alone.
 The character's own meshes are never changed, and a hidden body stays in the rig:
 **Export to Unreal** still writes it. Run Bind to Body again after you move or reshape a mesh.
 
+### Buttons, pockets and belts: Bind to Garment
+
+Bind to Body gives a button the weights of the skin under it. Once you paint or smooth the shirt's
+own weights, the two disagree, and the button floats off the cloth or sinks into it as the arm
+bends. **Bind to Garment** (under **Bind to Body**) gives small pieces the weights of the garment
+they sit on.
+
+1. **Bind the garment** with Bind to Body, and paint its weights as you like.
+2. **Place the pieces on it**, with the character at rest.
+3. **Select the pieces, then the garment last**, so that it is the active object. Work in **Object
+   Mode**.
+4. **Click Bind to Garment** and choose the options:
+   - **Same Weights per Part** (on by default) is for buttons and buckles: each separate part of a
+     piece takes the weights of one point, the garment's nearest to the part's middle, so it no
+     longer bends with the cloth. Several buttons can be in one mesh. Turn it off for soft pieces
+     (pockets, patches, belts): each vertex then takes the weights of the garment's nearest point.
+     For both kinds, bind them in two goes.
+   - **Influences per Vertex**: as in Bind to Body.
+5. **After you change the garment's weights, click Update.** It copies them again, with the options
+   each piece was bound with: for the selected pieces, and for every piece of the selected
+   garments.
+
+Each piece remembers its garment, even renamed; the panel shows it for the active piece. A piece can
+be the garment of another one, such as a buckle on a belt: Update then does the belt first, and the
+buckle takes the belt's new weights. With the belt selected, Update replaces the belt's own weights
+too: if you painted them by hand, select the buckle instead. Bind to Body on a piece removes the link.
+
+Only the weights are copied. A piece follows the cloth closely, not exactly: where the weights change
+across a large face, the two can part a little. Near a joint, a button can still flatten, since its
+weights blend the rotations of the bones. A piece doesn't follow the garment's shape keys, its other
+modifiers (Cloth, Corrective Smooth) or a later edit of its shape: move the piece yourself, then click
+Update.
+
 ### Check where the skin shows through: Penetration Report
 
 **Penetration Report** (under **Bind to Body**) finds the vertices of your meshes that go under
@@ -131,6 +164,108 @@ which the report never touches and which still goes to Unreal. The report keeps 
 point colour attribute you make under that name is the report's too. To give that name back, run
 the report with **Colours** off.
 
+### Move the garment back above the skin: Push Out
+
+**Push Out** (under **Bind to Body**, below the Penetration Report) moves the vertices of your
+meshes that go under the skin back above it, and the cloth around with them, in one step. It
+measures them as the Penetration Report does.
+
+1. **Select your meshes**, in **Object Mode**. Each one is either bound to the rig with Bind to Body
+   (its Armature modifier is the only modifier on in the viewport), or not bound at all (no modifier
+   on, and Frame Range off).
+2. **Click Push Out** and choose the options:
+   - **Rig**: the character's armature, as for the report.
+   - **Frame Range**: push each vertex out at the frame of the range where it is deepest. Off: the
+     current frame only, as it shows, changes you haven't keyed included.
+   - **Gap (mm)**: how far above the skin a pushed vertex goes, at least (1 mm by default).
+   - **Falloff (mm)**: how far around the vertices under the skin the cloth moves with them, less
+     and less (20 mm by default; 0 moves only the vertices under the skin).
+   - **Protect**: a vertex group whose vertices never move (a waistband, a seam): those with a
+     weight above 0 in it. Blank: none. With several meshes, nothing is protected on one that has no
+     such group.
+3. **Click OK.** The status bar says how many vertices were pushed out and how many are still under
+   the skin. The details are in the **Info** editor: the longest move, why a vertex stayed, the
+   meshes left out.
+
+The cloth moves as one smooth bulge, so that folds and creases keep their shape. Vertices at the same
+place move together: a seam split for its UVs or its normals doesn't open, and a separate piece
+over the cloth (a pocket, a button) moves with it. Where the skin faces itself (between two fingers,
+under the arm) a vertex that can't get to the gap keeps the best place found, or stays where it is
+if none is better. No vertex that was above the skin ends under it.
+
+Over a range, each vertex is moved for its deepest frame only, so it may still be under the skin at
+another frame, or even a little deeper there than it was: the Info log counts those apart. A vertex
+that would end deeper, over the whole range, than it started gets its place back.
+
+Push Out changes only your meshes' vertices, in one undo step (**Ctrl+Z** gives them back). It
+rebuilds the report on the armature (`mfb_penetration_report`) from a new measurement, and a mesh
+that carries the report's colour attribute gets it refreshed, with the **Red At** it was made with.
+The skin, the rig, the frame, the pose and your other colour attributes are left as they were.
+
+For now, Push Out supports plain linear skinning. A mesh it can't push is left out, with its name in
+the status bar and the reason in the Info log, and the others are pushed: one with another modifier on
+in the viewport (Subdivision, Smooth…), an Armature on another rig (the head rig of a character with
+separate skeletons included), Preserve Volume or Bone Envelopes, bones with B-Bone segments or
+Multiply Vertex Group by Envelope, shape keys, animated or driven vertex positions or weights, a mesh
+shared with other objects, or a driver that reads its mesh or its dimensions. The character's own meshes
+(any LOD) are left alone even when selected.
+
+**Subdivision and Solidify**: turn them off in the viewport to push the mesh, then on again. Push Out
+moves the mesh itself. What these modifiers show around it (the rounder surface, the inner side of the
+thickness) can still go under the skin: choose a larger gap, or check it with the Penetration Report.
+
+What follows your mesh in Blender (an object parented to its vertices, another object's Shrinkwrap)
+follows the push, as it follows any edit. Once the meshes and the report are written, Push Out checks
+every frame again, and gives everything back if the skin, the rig or a mesh doesn't show as it should,
+because something on it depends on what was pushed or on the report.
+
+### Hide the skin under an outfit: Find Covered Skin
+
+However well an outfit fits, some movement ends up pushing the skin through it. Unreal can remove the
+body's skin where the clothes hide it, and needs a mask to know where. **Find Covered Skin** (under
+**Bind to Body**) marks that skin, and [Export to Unreal](export-to-unreal.md#hide-the-skin-under-the-clothes)
+writes the mask from the mark.
+
+1. **Dress the character in the whole outfit** with [Bind to Body](#dress-the-character-bind-to-body),
+   and put the character in its rest pose.
+2. **Select every garment of the outfit that hides the skin**, in **Object Mode**: skin is marked under
+   the selected garments only. Leave out see-through garments: the tool reads the shape of a mesh, not
+   its material, so the skin that shows through lace, mesh or a cutout texture would be marked too.
+3. **Click Find Covered Skin** and choose the options:
+   - **Rig**: the character's armature.
+   - **Max Distance**: how far from the skin a garment still covers it. Raise it for loose clothes.
+   - **Start Depth**: a tight garment that goes under the skin by less than this still covers it.
+   - **Margin**: the band of skin kept along the garments' edges. The mark fades in across it.
+   - **Replace** (when the body is already marked): delete the vertex group of the earlier mark, with
+     the corrections painted in it. Off: it stays. It is for the character the dialog opened on: if you
+     change **Rig**, the box goes away. To replace the other character's mark, cancel, make its rig the
+     active object and open the dialog again.
+4. **Click OK.** The status bar says how many vertices are marked. The mark is a vertex group of the
+   LOD 0 body, **MFB Hidden Skin**: 1 is hidden, 0 stays.
+5. **Check the mark, and correct it.** Select the body, switch to **Weight Paint** and pick that
+   group. Then pose the character and look at the cuffs, the neckline and the waist: skin that a
+   movement uncovers must not be marked, or Unreal will show a hole there. Neither must skin that shows
+   through a see-through part of a garment. Paint it to 0, or run the tool again with a larger
+   **Margin**.
+
+A spot of skin is covered when a garment stands in front of it and all around it, up to 60° from
+straight out. So the skin just inside an open sleeve stays, and so does the skin under a skirt that
+doesn't close around each leg. The body can close the view on the sides too, in a fold of the skin. A
+garment counts for the skin it is worn on only: a hand resting on the trousers isn't marked.
+
+The tool reads the garments in the current pose, as **Export to Unreal** writes them: the rig moves
+them, their other modifiers (Mirror, Subdivision, Solidify…) are left out, and their shape keys are
+at 0. The status bar names the garments where that makes a difference: apply a modifier to have it
+count. The skin along the body's open neck always stays.
+
+Run the tool again after you move or reshape a garment, or for another outfit: one body holds one
+mark, the latest. Unless you tick **Replace**, the vertex group of the earlier mark stays, with your
+corrections, and the new mark takes the next free name (**MFB Hidden Skin.001**), which the status bar
+gives. Delete the earlier group yourself if you no longer need it. Deleting or renaming the mark's own
+group removes the mark. The export finds the mark by that name, so don't give it to a group of your
+own: it would be used as the mark. When the group isn't as the tool left it, the export says so beside
+the mask's name.
+
 ## If something doesn't work
 
 - **Assemble is greyed out.** Switch to Object Mode, and make sure **Head** or **Body** is ticked
@@ -169,6 +304,24 @@ the report with **Colours** off.
   - *shape keys … are masked by vertex groups named after joints*: rename those groups, since
     binding replaces the groups named after joints;
   - *has a scale of zero*: fix the mesh's or the rig's scale.
+- **Bind to Garment is greyed out.** Select the pieces, then the garment last, in Object Mode.
+  **Update** needs a piece, or a garment that has pieces, in the selection.
+- **Bind to Garment or Update refuses the garment.** Nothing is changed until every piece can be
+  bound. Fix what the status bar names, then try again:
+  - *isn't bound to a character's rig*: run Bind to Body on the garment first;
+  - *uses Preserve Volume*, *Bone Envelopes*, *Multi Modifier* or a *vertex group as a mask*: turn
+    it off in the garment's Armature modifier, since the pieces couldn't deform the same way;
+  - *is off in renders* or *off in the viewport*: turn the garment's Armature modifier on in both, as
+    it will be on the pieces;
+  - *has modifiers that change its weights*: apply or remove the Data Transfer or Vertex Weight
+    modifier placed before the Armature modifier, on the garment or on the piece;
+  - *has no weight on the rig's bones*: paint the garment there; the message gives the first vertices;
+  - *follow each other in a loop*: bind one of the pieces named to another garment or to the body;
+  - *isn't in the view layer* or *isn't evaluated in the view layer*: show the garment's collection, or
+    turn off its **Disable in Viewports**. Blender doesn't keep the place of an object it doesn't show.
+    Update leaves a piece in that state as it is, names it, and updates the others.
+- **"… 's garment was deleted".** The piece keeps its weights. Bind it to another garment, or to the
+  body.
 - **A glove or a shoe moves with the wrong finger or toe.** A vertex between two fingers or toes
   can be nearer the next one, and takes its weights (the body's toes touch). Paint those vertices
   by hand in Weight Paint.
@@ -182,11 +335,44 @@ the report with **Colours** off.
 - **"… vertices are nearest an open edge of the skin".** The rig has no head mesh (assemble with
   **Combine Skeletons**), or the head's neck no longer meets the body's (an edit of one of them
   alone). Those vertices are left out of the count.
+- **Find Covered Skin refuses.** Nothing is changed. Fix what the status bar names, then run it again:
+  - *isn't skinned to …* or *has no weight on the exported bones*: bind the garment with Bind to Body.
+    It must follow the body in Unreal, or the skin it hid would be a hole;
+  - *isn't in the view layer*: tick its collection in the Outliner;
+  - *isn't evaluated in the view layer*: turn off its **Disable in Viewports** in the Outliner;
+  - *shares its mesh with other objects*: make the body single user (**Object → Relations → Make
+    Single User**);
+  - *its modifiers change or reorder its vertices*: turn those modifiers of the body off.
+- **Find Covered Skin leaves patches of skin under a garment.** The garment is farther than **Max
+  Distance** there, crosses itself, or goes deeper under the skin than **Start Depth**. Raise them, or
+  paint the patches to 1.
 - **"… not coloured"** or **"… its colours aren't changed".** A modifier may change or reorder the
   mesh's vertices (turn it off in the viewport to colour the mesh), or the mesh shares its data with
   other objects (make it single user: **Object → Relations → Make Single User**).
 - **"… may change or reorder its vertices from frame to frame".** Over a range, turn off in the
   viewport the modifiers that aren't deformers, or check one frame at a time.
+- **Push Out: "Left out: …".** That mesh can't be pushed; the others were. The Info log (the **Info**
+  editor, or **Window → Toggle System Console**) says why:
+  - *"… on in the viewport: Push Out supports one Armature modifier on the rig and no other"*: turn
+    the other modifiers off in the viewport (their screen icon), or apply them. A modifier that
+    animation turns on within the range counts.
+  - *"… uses Preserve Volume"*, *"… bones with B-Bone segments…"*, *"… has shape keys"*: Push Out
+    supports plain linear skinning for now. Turn Preserve Volume off, set the bones' B-Bone segments
+    to 1, or apply the shape keys.
+  - *"… is bound to the head rig"*: the character was assembled with separate skeletons. Bind the
+    mesh to the body rig, or assemble with **Combine Skeletons**.
+  - *"… has no Armature modifier on: over a frame range…"*: bind the mesh with Bind to Body, or turn
+    **Frame Range** off to push it out as it shows.
+  - *"… doesn't show where its skinning puts it"*: something other than its Armature modifier and its
+    object's transform moves its vertices. Push Out can't carry the move back to the mesh.
+  - *"… mesh is read by a driver…"*: mute that driver, push, then turn it on again.
+- **Push Out: "the skin or the rig changes…" or "… doesn't show where Push Out put it".** The skin,
+  the rig or a mesh follows the vertices that were pushed, or the report (a driver, a constraint, a
+  parent). Everything was given back: turn that link off, push, then turn it on again.
+- **Push Out: some vertices stay under the skin, or are "short of the … mm gap".** The skin faces
+  itself there (between the arm and the body at a bent elbow, between two fingers), or the pose folds
+  the mesh so much that a move can't be carried back. Lower the gap, or fix those vertices by hand in
+  Sculpt Mode.
 - **"The character has no LOD 0 … mesh".** Assemble the character with LOD 0.
 - **"The character's skin can't be found".** The LOD 0 body or head that the Character Assembler
   built was taken off the rig, moved out of its LOD 0 collection, or deleted. The report never takes

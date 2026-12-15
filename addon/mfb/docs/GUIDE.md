@@ -30,6 +30,11 @@ jewellery) to the rig with the body's weights, from the nearest point on the bod
 meshes) handed over to the `head` joint along a band from `neck_01` (0) to `head` (1),
 **Influences per Vertex** (0: the body DNA's limit) and **Hide Body** (still exported). The meshes
 get an Armature modifier on the rig; the character's own meshes are left alone.
+**Bind to Garment** (under Bind to Body): gives buttons, pockets and belts the weights of the garment
+they sit on, so they follow the cloth. Select the pieces, then the garment last. **Same Weights per
+Part** (on) is for hard pieces: each separate part takes the weights of one point. Turn it off for soft
+pieces. **Update** copies the weights again after the garment's are painted, for the selected pieces and
+every piece of the selected garments, with each one's options.
 **Penetration Report** (under Bind to Body): counts the selected meshes' vertices under the skin
 (the LOD 0 body and head meshes, hidden or not), at the current frame or over a frame range, and names the
 deepest one, its depth in mm and its frame. Vertices nearest an open edge of the skin are counted
@@ -37,6 +42,22 @@ apart (ambiguous), and so are faces crossing the skin with no vertex under it. O
 the meshes at the worst frame (`MFB Penetration`, left out of Export to Unreal). That attribute is a
 diagnostic: it stays the report's even painted over, so paint in an attribute of your own under another
 name; running the report with Colours off removes it. The frame and the pose are given back.
+**Push Out** (under Bind to Body): moves the selected meshes' vertices that go under the skin back
+above it, by at least **Gap (mm)** (1 mm), and the cloth around with them over **Falloff (mm)** (20 mm), as
+one smooth bulge: split seams stay closed and separate pieces follow. Never those of the **Protect**
+vertex group. At the current frame, or each vertex at its deepest frame of a **Frame Range**. One undo
+step; the report on the armature and its colour attribute are refreshed. For meshes bound with Bind to
+Body (one Armature modifier, plain linear skinning) or not bound at all (current frame only); any other
+is left out, by name, and the rest are pushed (the reasons are in the Info log). With Subdivision or
+Solidify off in the viewport, the mesh itself is pushed: what they render around it can still go under.
+**Find Covered Skin** (under Bind to Body): marks the LOD 0 body's skin that the selected garments
+cover, in the vertex group `MFB Hidden Skin` (1 = hidden), for Export to Unreal to write the mask Unreal
+removes it with. Select the whole outfit but its see-through garments, in the rest pose.
+**Max Distance**: how far a garment still covers; **Start Depth**: how far it may go under the skin;
+**Margin**: the band of skin kept along the garments' edges. Garments are read without their modifiers other than Armature. Correct the mark in
+Weight Paint, and check cuffs, neckline, waist and see-through parts in other poses. Run it again after
+you reshape a garment: the earlier mark's group stays beside the new one (`MFB Hidden Skin.001`) unless
+**Replace** is ticked.
 
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on
@@ -62,10 +83,12 @@ name; running the report with Colours off removes it. The frame and the pose are
 ## Expression Editor
 - **Neutral Pose**: edit or sculpt the head's Basis, then **Apply Neutral**. Joints follow
   (least-squares matching; the joints the head shares with the body stay) and lower LODs are
-  updated. **Keep Neck Seam** keeps the head's neck seam on the body's, at every LOD. **Neutral From Mesh** takes the neutral
-  from a mesh with the head's LOD 0 topology (a wrapped scan, say), or, with **Any Topology**, from
-  any head (a sculpt, a scan, a generated model): place it over the character's, click **Place
-  Landmarks** and then the points it asks for (left and right are the character's; <kbd>Enter</kbd>
+  updated. **Neck** says what gives way where the head meets the body: on **Keep Seam** the head's neck
+  edge stays on the body's, at every LOD; on **Body Follows**, to reshape the neckline on purpose, the
+  body's goes where the head's is, and both DNAs are written together; on **Free**, neither.
+  **Neutral From Mesh** takes the neutral from a mesh with the head's LOD 0 topology (a wrapped scan,
+  say), or, with **Any Topology**, from any head (a sculpt, a scan, a generated model): place it over
+  the character's, click **Place Landmarks** and then the points it asks for (left and right are the character's; <kbd>Enter</kbd>
   finishes), then **Neutral From Mesh**. The head is wrapped onto it, with its eyes, teeth and
   lashes, and the status line gives the fit and whether the eyes and mouth still close. **Face
   Region Only** leaves out the skull, for a head with hair. Correct the landmarks and click again:
@@ -136,8 +159,11 @@ The character FBX holds every mesh the rig deforms: its children and the meshes 
 modifier on it, hidden ones included. **Selected Meshes Only** writes just the selected ones; without a
 head mesh among them, the head DNA and face curves are left out. **Skeleton: Body Only** writes the body
 DNA's joints and hierarchy, without the face joints, for clothes that follow the body in Unreal
-(`metahuman_base_skel`); vertices left without weights are reported. The export works on copies: the scene
-is left unchanged. Scripts can call `export_ue.export_character_fbx(path, rig, meshes, joints=None, *, strict=False)`, with
+(`metahuman_base_skel`); vertices left without weights are reported. With skin marked by Find Covered
+Skin, the mask `<name>_body_hidden_faces.png` is written too, when every garment it was made with is exported
+with its skinning: in Unreal, turn the texture's sRGB off and set it as the clothing item's Body Hidden Face Map
+Texture (MetaHuman clothing items only, not a garment added by hand to a Blueprint). The export works on
+copies: the scene is left unchanged. Scripts can call `export_ue.export_character_fbx(path, rig, meshes, joints=None, *, strict=False)`, with
 `export_ue.export_meshes(rig, scene)` and `export_ue.body_joints(rig)`.
 
 ## Not included
