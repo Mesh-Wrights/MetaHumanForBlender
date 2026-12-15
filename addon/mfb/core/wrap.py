@@ -260,17 +260,30 @@ def curve(points: np.ndarray, samples: int = 16) -> np.ndarray:
 
 def targets(head: Head, points: np.ndarray, placed: dict, surface) -> tuple[np.ndarray, np.ndarray]:
     """(head vertices, where they go) for the landmarks `placed` on the source ({key: point}). Along a line, the
-    vertices keep their spacing. The lower lip of a closed mouth (its edge not placed) goes to the upper lip's."""
+    vertices keep their spacing, and the line its own shape between its landmarks: the curve through the placed ones
+    (`curve`) gives where it runs, and each vertex keeps how far it is from the curve through the head's own
+    landmarks there (scaled as the line is), so landmarks placed where the head has them move nothing (#101). The
+    lower lip of a closed mouth (its edge not placed) goes onto the upper lip's line, at the same share of the way."""
     goal: dict[int, np.ndarray] = {}
+    closed = not set(LOWER_LIP) <= set(placed)
     for k, line in _LINES.items():
-        keys = [line.start, *line.mids, line.end]
-        if not set(LOWER_LIP) <= set(placed):
-            keys = [key.replace("line_low", "line_up") for key in keys]
-        c = curve(np.array([placed[key] for key in keys]))
-        c[1:-1] = surface(c[1:-1])[0]                       # the curve runs on the source, not across its hollows
         chain = head.lines[k]
-        for i, p in zip(chain.tolist(), _at_length(c, _along(c), _along(points[chain]))):
-            goal[i] = p
+        at = _along(points[chain])
+        if closed and k.startswith("line_low"):
+            k, line = k.replace("line_low", "line_up"), _LINES[k.replace("line_low", "line_up")]
+        rest = points[head.lines[k]]                        # the line this one goes onto: its own, or the upper lip's
+        along = _along(rest)
+        keys = [line.start, *line.mids, line.end]
+        own = [0.0, *((i + 1) / (len(line.mids) + 1) for i in range(len(line.mids))), 1.0]
+        mine = curve(_at_length(rest, along, own))          # the head's line, as its landmarks have it
+        c = curve(np.array([placed[key] for key in keys]))
+        length = np.linalg.norm(np.diff(c, axis=0), axis=1).sum()
+        was = np.linalg.norm(np.diff(mine, axis=0), axis=1).sum()
+        detail = _at_length(rest, along, at) - _at_length(mine, _along(mine), at)   # its shape off that curve
+        to = _at_length(c, _along(c), at) + detail * (length / was if was > 0 else 1.0)
+        to[1:-1] = surface(to[1:-1])[0]                     # the line runs on the source, not across its hollows
+        for i, q in zip(chain.tolist(), to):
+            goal[i] = q
     for key, i in head.vertex.items():
         if key in placed:
             goal[i] = np.asarray(placed[key], np.float64)

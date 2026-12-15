@@ -334,6 +334,27 @@ if paths:
                                  for e in zip(v[:-1].tolist(), v[1:].tolist())))
     shown = h.shown(p)
     check("every landmark has its place on it", set(shown) == set(W.KEYS) and W.misplaced(h, p, shown) == "")
+    closed = {k: v for k, v in shown.items() if not k.startswith("line_low")}
+    low = np.concatenate([h.lines["line_low_l"], h.lines["line_low_r"]])
+    for what, placed in (("open", shown), ("closed", closed)):
+        ids, goal = W.targets(h, p, placed, lambda q: (q, None))
+        off = np.linalg.norm(goal - p[ids], axis=1)
+        lower = np.isin(ids, low)
+        gap = max(np.linalg.norm(W._at_length(p[h.lines[f"line_up_{s}"]], W._along(p[h.lines[f"line_up_{s}"]]),
+                                             W._along(p[h.lines[f"line_low_{s}"]])) - p[h.lines[f"line_low_{s}"]],
+                                 axis=1).max() for s in "lr") if what == "closed" else 0.0
+        check(f"landmarks placed where the head has them ({what} mouth): no line moves (#101), but a closed mouth's "
+              f"lower lip, onto the upper", off[~lower].max() < 1e-9 and off[lower].max() < gap + 1e-9,
+              f"{len(ids)} vertices, up to {off[~lower].max() * 10:.1e} mm, the lower lip {off[lower].max() * 10:.2f} mm "
+              f"(apart by {gap * 10:.2f} mm)")
+    turn = np.array([[np.cos(0.1), -np.sin(0.1), 0], [np.sin(0.1), np.cos(0.1), 0], [0, 0, 1]])
+    for what, f in (("scaled by 1.1 and moved", lambda q: 1.1 * q + [0.5, -2.0, 1.0]),
+                    ("also turned 0.1 rad", lambda q: (1.1 * q + [0.5, -2.0, 1.0]) @ turn.T)):
+        ids, goal = W.targets(h, p, {k: f(v[None])[0] for k, v in closed.items()}, lambda q: (q, None))
+        off = np.linalg.norm(goal - f(p[ids]), axis=1)
+        size = h.size(f(p))
+        check(f"the head {what}: its lines go where its landmarks take them", off.max() < 0.01 * size,
+              f"up to {off.max() / size:.2%} of the face, median {np.median(off) / size:.3%}")
     left = np.array([shown[k] for k in W.KEYS if k.endswith("_l")])
     right = np.array([shown[k[:-1] + "r"] for k in W.KEYS if k.endswith("_l")])
     check("the left ones face the right ones, at +X", (left[:, 0] > 0.05).all()
