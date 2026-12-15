@@ -486,9 +486,16 @@ try:
 
     # an option turned on after a wrap without it
     off, on = dict(match_joints=False, transfer_lods=False), dict(match_joints=True, transfer_lods=True)
+    clean_bones = bones(arm)
     err, again = wrapped(wrong, **off)
     check("without Match Joints and Update Lower LODs, they stay", err is None and np.abs(again["head"] - clean["head"]).max()
-          > 1e-3 and not {"low", "bones", "normals 1"} & set(apart(clean, again)), err or apart(clean, again))
+          > 1e-3 and not {"low", "normals 1"} & set(apart(clean, again)), err or apart(clean, again))
+    dna = XU._dna(arm)
+    skinned = {dna.definition.joint_names[j] for w, js in zip(dna.meshes[0].skin_weights, dna.meshes[0].skin_joints)
+               for j in js[w > 0]}
+    moved = {n for n, at in bones(arm).items() if np.abs(at - clean_bones[n]).max() > 1e-5}
+    check("without Match Joints, no joint of the face moves", not moved & skinned, sorted(moved & skinned))
+
     err, again = wrapped(keys, **on)
     check("both on and the landmark corrected: the character as with them at once", err is None and not apart(clean, again),
           err or apart(clean, again))
@@ -522,6 +529,38 @@ try:
     check("a head without its blend shapes: told", "assembled without its blend shapes" in BW.closing_note(
         told, 10.0, False)[0])
     check("Clear Landmarks", run(bpy.ops.mfb.expr_wrap_clear) is None and BW.PROP_LANDMARKS not in source)
+
+    # without Match Joints, the joints inside the eyeballs and the teeth still go with them (#99)
+    def parts_and_joints(dna):
+        """Each eyeball's and the teeth's centre, and the joint inside it (DNA units)."""
+        at, names, centres, joints = W.joints_at(dna), dna.definition.joint_names, [], []
+        for mesh, joint in (("eyeLeft", "FACIAL_L_Eye"), ("eyeRight", "FACIAL_R_Eye"), ("teeth", "FACIAL_C_TeethUpper")):
+            p = np.asarray(dna.meshes[dna.definition.mesh_names.index(f"{mesh}_lod0_mesh")].positions, float)
+            centres.append((p.min(0) + p.max(0)) / 2)
+            joints.append(at[names.index(joint)])
+        return np.array(centres), np.array(joints)
+    arm, st, head = start("wrap_no_joints", head_dna=head_path, lods={0})
+    first_dna = XU._dna(arm)
+    info = W.Head(first_dna.meshes[0])
+    want = reshaped(info, basis(head))
+    source = source_mesh("source", info, want)
+    put_landmarks(source, info.shown(want))
+    st.source_mesh, st.source_topology, st.match_joints, st.transfer_lods = source, "ANY", False, False
+    before = bones(arm)
+    err = run(bpy.ops.mfb.expr_neutral_from_mesh)
+    dna = XU._dna(arm)
+    (c0, j0), (c1, j1) = parts_and_joints(first_dna), parts_and_joints(dna)
+    went = np.linalg.norm(c1 - c0, axis=1)
+    off = np.linalg.norm((j1 - c1) - (j0 - c0), axis=1)
+    check("without Match Joints, the eyeballs and teeth move, and their joints with them", err is None
+          and went.min() > 1e-3 and (off < 0.05 * went).all(), err or f"moved {went.round(4)}, joints off {off.round(4)}")
+    skinned = {dna.definition.joint_names[j] for w, js in zip(dna.meshes[0].skin_weights, dna.meshes[0].skin_joints)
+               for j in js[w > 0]}
+    moved = {n for n, at in bones(arm).items() if np.abs(at - before[n]).max() > 1e-6}
+    check("but no joint of the face", moved and not moved & skinned, sorted(moved & skinned) or f"{len(moved)} moved")
+    names, world = dna.definition.joint_names, XU._space(arm, dna).points(W.joints_at(dna))
+    off = {n: float(np.linalg.norm(bones(arm)[n] - world[names.index(n)])) for n in ("FACIAL_L_Eye", "FACIAL_R_Eye")}
+    check("the bones in the eyes are where the DNA has them", max(off.values()) < 1e-5, off)
 
     # ------------------------------------------------------------------ with its body, in centimetres
     if len(character) == 2:

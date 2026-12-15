@@ -86,8 +86,8 @@ keeping its own vertices, rig and expressions.
    - The points stay on your head's object and are saved with the file. Click **Place Landmarks**
      again to add or correct some; the cross removes them all.
 4. **Click Neutral From Mesh.** It takes about 15 seconds. Then Apply Neutral runs, with the same
-   options as above. The eyeballs, teeth, tongue and eyelashes, and their joints, go with the new
-   face.
+   options as above. The eyeballs, teeth, tongue and eyelashes go with the new face, and so do the
+   joints inside them, even with **Match Joints** off.
 5. **Read the status line.** It gives the [Fit Report](#measure-the-fit-to-a-reference-mesh)
    against your head, then says whether the eyes and the mouth still close. If not, a warning gives
    the gap left, in mm: correct the landmarks of that eye or of the mouth and click again, or close

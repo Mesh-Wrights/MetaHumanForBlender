@@ -1740,6 +1740,21 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
             matched = int((np.abs(shifts).sum(1) > 1e-6).sum())
             msg.append(f"{matched} joints matched"
                        + (f", {int(fixed.sum())} shared with the body kept" if fixed.any() else ""))
+        elif pivots:
+            # The eyeballs and the teeth moved (points.update(parts)): the joints inside them go too, whatever Match
+            # Joints says. That one is about the face's own joints; an eye turning around its old centre is broken.
+            shifts = np.zeros((len(dna.definition.joint_names), 3))
+            for j, move in pivots.items():
+                shifts[j] = move
+            if start is not None:                               # they move from where they are now
+                was = W.joints_at(start) - W.joints_at(old_dna)
+                for j in pivots:
+                    shifts[j] += was[j]
+            X.apply_joint_moves(dna, shifts)
+            _move_bones(arm, dna, space, shifts, bones)
+            moved = int((np.abs(shifts).sum(1) > 1e-6).sum())
+            if moved:
+                msg.append(f"{moved} joints inside the eyes and teeth moved with them")
         gap = _seam_gap(dna, seam)
         pose_ui.replace_dna(arm, "head", dna)
         also = []
