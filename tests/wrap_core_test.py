@@ -375,20 +375,31 @@ if paths:
         e, q = dnas[1], np.asarray(dnas[1].meshes[0].positions, float)
         check("two heads get the same vertices", heads[1].vertex == h.vertex and all(
             (heads[1].lines[k] == h.lines[k]).all() for k in h.lines) and (heads[1].outside == h.outside).all())
-        given = copy.deepcopy(d)
-        meshes, joints = W.followers(d, 0, h, p, q, fixed)
-        moves = X.match_joints(d, 0, q - p, fixed=fixed)
-        for j, v in joints.items():
-            moves[j] = v
-        given.meshes[0].positions = q.astype(np.float32)
-        X.apply_joint_moves(given, moves)
-        alone = copy.deepcopy(d)
-        alone.meshes[0].positions = q.astype(np.float32)
-        X.apply_joint_moves(alone, X.match_joints(d, 0, q - p, fixed=fixed))
-        got, without = W.closing(given, 0, h), W.closing(alone, 0, h)
-        check("the second head's shape: its eyes close better with the eyes following",
-              got["left eye"][1] < without["left eye"][1] and got["right eye"][1] < without["right eye"][1],
-              {k: f"{v[1]:.2%} (without {without[k][1]:.2%})" for k, v in got.items()})
+        def closed(shape, follow):
+            """How the eyes close (W.closing) on the first head given `shape`, the eyes following it or not."""
+            given = copy.deepcopy(d)
+            moves = X.match_joints(d, 0, shape - p, fixed=fixed)
+            if follow:
+                for j, v in W.followers(d, 0, h, p, shape, fixed)[1].items():
+                    moves[j] = v
+            given.meshes[0].positions = shape.astype(np.float32)
+            X.apply_joint_moves(given, moves)
+            return {k: v[1] for k, v in W.closing(given, 0, h).items() if k.endswith("eye")}
+
+        # This head's eyes sit where its move takes them anyway: following shifts their pivots by about 2 mm, and the
+        # gaps by a tenth of a millimetre either way, less than the measure tells apart. So here: no worse.
+        got, without = closed(q, True), closed(q, False)
+        check("the second head's shape: its eyes close with the eyes following, as well as without",
+              all(got[k] < W.WIDE[k] and got[k] < without[k] + 0.001 for k in got),
+              {k: f"{v:.2%} (without {without[k]:.2%})" for k, v in got.items()})
+        # Scaled about the face, its eyes move off what the skin's joints do: following keeps them closing as before
+        middle = p.mean(0)
+        scaled = {f: [closed((q - middle) * f + middle, follow) for follow in (True, False)] for f in (0.9, 1.1)}
+        check("and scaled by 0.9 or 1.1, with the eyes following they close as they did",
+              all(abs(s[0][k] - got[k]) < 0.0015 for s in scaled.values() for k in got),
+              {f: {k: f"{s[0][k]:.2%} (without {s[1][k]:.2%})" for k in got} for f, s in scaled.items()})
+        check("but not without", all(abs(s[1][k] - without[k]) > 0.004 for s in scaled.values() for k in got))
+        meshes = W.followers(d, 0, h, p, q, fixed)[0]
         k = d.definition.mesh_names.index("eyeLeft_lod0_mesh")
         off = np.linalg.norm(meshes[k] - e.meshes[k].positions, axis=1)
         check("and its eyeball is near the one it has", np.median(off) < 0.4, f"median {10 * np.median(off):.1f} mm")
