@@ -93,7 +93,8 @@ and save the result as a new DNA file.
 
 Sculpt the body too: stronger arms, a rounder belly, longer legs. Apply Body gives the new shape to
 the character's DNA, moves the knees, elbows, hands and feet with it, and updates every level of
-detail. The neck stays joined to the head.
+detail. The neck stays joined to the head. Body From Mesh takes the shape from another mesh with
+the body's topology, such as a sculpt from another application.
 
 [Body Shape →](docs/body-shape.md)
 

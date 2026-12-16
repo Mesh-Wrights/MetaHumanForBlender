@@ -136,6 +136,10 @@ Body**: the body DNA gets the shape.
 - **Update Lower LODs**: they get the same change.
 - Warnings tell when the shape moved around joints that stay, when a limb turned (its joints keep
   their orientation), and which bound clothes to fit again.
+- **Body From Mesh** takes the shape from another mesh with the body's LOD 0 topology, in the same
+  vertex order (a sculpt from another application, a scan wrapped to the body): pick it in the field
+  next to the button. It becomes the body's Basis, then Apply Body runs. It is read as it shows, in
+  world space.
 - Each apply writes a working copy of its own, so undo gives back the DNA too.
 
 ## Pose Editor

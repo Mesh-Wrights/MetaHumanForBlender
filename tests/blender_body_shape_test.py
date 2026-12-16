@@ -10,7 +10,9 @@ else of the DNA changes, and the edited scene is what assembling the written fil
 - a sculpt across the edge of the neck, a neck raised by 2 cm (no face turns over), a longer torso, a limb that turns,
   clothes bound to the body;
 - a failure before the working copy is written gives everything back; what can't be applied is refused;
-- a body alone, split skeletons, centimetres, a twist setup deleted.
+- a body alone, split skeletons, centimetres, a twist setup deleted;
+- Body From Mesh: a mesh of the body's topology standing anywhere, read in world space; what it refuses changes
+  nothing, a refusal or failure of Apply Body gives the Basis back, undo gives back the DNA.
 """
 import sys
 import traceback
@@ -72,6 +74,41 @@ def apply(arm=None):
         return str(exc), []
     ctx.view_layer.update()
     return done, [t for k, t in said if k == {"WARNING"}]
+
+
+def from_mesh(arm, src):
+    """Body From Mesh with `src` picked: ({"FINISHED"} or {"CANCELLED"}, or why not; what it reports)."""
+    said = []
+    ctx.scene.mfb_body.source_mesh = src
+    ctx.view_layer.update()
+    try:
+        done = BU.body_from_mesh(NS(report=lambda kind, text: said.append((kind, text))), ctx, arm)
+    except XU._Refused as exc:
+        return str(exc), []
+    ctx.view_layer.update()
+    return done, said
+
+
+def scan(arm, moves=0.0, where=Matrix(), name="scan", order=None, faces=True):
+    """A mesh object of its own with the body's LOD 0 topology: the shape of the body DNA in use moved by `moves` (DNA
+    units), where the character shows its body in the world, the object standing at `where`. `order`: its vertex i is
+    the body's vertex order[i]; `faces` off: points only, no edges."""
+    dna = pose_ui.working_dna(arm, "body")
+    ctx.view_layer.update()
+    world = XU._world(arm, XU._to_blender(rig.character_space(arm, dna), dna.meshes[0].positions + moves))
+    m = np.array(where)
+    co = (world - m[:3, 3]) @ np.linalg.inv(m[:3, :3]).T
+    polys = [list(f.vertices) for f in meshes(arm)[0].data.polygons] if faces else []
+    if order is not None:
+        at = np.argsort(order)
+        co, polys = co[order], [[int(at[v]) for v in f] for f in polys]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(co.tolist(), [], polys)
+    obj = bpy.data.objects.new(name, me)
+    ctx.scene.collection.objects.link(obj)
+    obj.matrix_world = where
+    ctx.view_layer.update()
+    return obj
 
 
 def written(arm):
@@ -488,6 +525,172 @@ def main():
     check("the same sculpt then applies", done == {"FINISHED"}, done)
     arm = build("no body", lods={1})
     refused("no LOD 0 body assembled", "no assembled LOD 0 body mesh")
+
+    # ------------------------------------------------------------------------------------------------ from a mesh
+    arm = build("from mesh")
+    arm.location, arm.rotation_euler, arm.scale = (.4, .3, 0), (0, 0, .5), (1.1, 1.1, 1.1)
+    ctx.view_layer.update()
+    before, files = whole(arm), set(out.glob("*.dna"))
+    stand = Matrix.Translation((1.0, -.5, .2)) @ Matrix.Rotation(.7, 4, "Z") @ Matrix.Scale(.9, 4)
+    src = scan(arm, shin + volume, stand)
+
+    def refused_from(label, picked, words):
+        was = arm[rig.PROP_BODY_DNA]
+        got, _ = from_mesh(arm, picked)
+        check(f"Body From Mesh refuses {label}", isinstance(got, str) and words in got
+              and arm[rig.PROP_BODY_DNA] == was, got)
+    refused_from("no mesh picked", None, "Pick a mesh")
+    refused_from("the body itself", meshes(arm)[0], "own body")
+    more = scan(arm, shin + volume, stand, name="more")
+    more.data.vertices.add(1)
+    more.data.update()
+    refused_from("a mesh with a vertex more", more, "it needs the body's LOD 0 topology")
+    n = len(source.meshes[0].positions)
+    refused_from("a mesh with the body's vertices in another order",
+                 scan(arm, shin + volume, stand, name="reversed", order=np.arange(n)[::-1]), "another vertex order")
+    arm[rig.PROP_EDITING] = "body"
+    refused_from("while a pose is being edited", src, "Finish editing the pose")
+    del arm[rig.PROP_EDITING]
+    aside = bpy.data.collections.new("aside")               # its shape and place would be its last ones
+    ctx.scene.collection.children.link(aside)
+    away = scan(arm, shin + volume, stand, name="away")
+    ctx.scene.collection.objects.unlink(away)
+    aside.objects.link(away)
+    ctx.view_layer.layer_collection.children["aside"].exclude = True
+    refused_from("a mesh in a collection excluded from the view layer", away, "isn't in the view layer")
+    ctx.view_layer.layer_collection.children["aside"].exclude = False
+    away.hide_viewport = True
+    refused_from("a mesh disabled in viewports", away, "isn't evaluated in the view layer")
+    arm.scale = (1.1, 0.0, 1.1)
+    refused_from("for a character scaled to 0 on an axis", src, "has a scale of 0")
+    arm.scale = (1.1, 1.1, 1.1)
+    check("and what it refuses changes nothing", not apart(before, whole(arm)) and set(out.glob("*.dna")) == files,
+          apart(before, whole(arm)))
+
+    done, said = from_mesh(arm, src)
+    dna = written(arm)
+    off = np.linalg.norm(B.joint_points(dna) - rest - shin_j, axis=1)
+    p0 = source.meshes[0].positions.astype(float)
+    right = [np.linalg.norm(m.positions - s.positions - B.carry_to(source.meshes[0], s, shin + volume), axis=1).max()
+             for m, s in zip(dna.meshes[1:], source.meshes[1:])]
+    shown = to_dna(arm, dna, XU._basis_coords(meshes(arm)[0]).astype(float))
+    check("Body From Mesh, the mesh standing elsewhere, turned and scaled, the character too: the body DNA gets its "
+          "shape as it shows in the world, with nothing to warn of", done == {"FINISHED"}
+          and not [t for k, t in said if k == {"WARNING"}]
+          and np.abs(dna.meshes[0].positions - p0 - shin - volume).max() < 1e-3
+          and np.abs(shown - dna.meshes[0].positions).max() < 1e-4, f"{done} {said}")
+    check("and as Apply Body would: the joints in their right place, those that stay bit for bit, the lower LODs "
+          "following, nothing else changed", off[chief].max() < .1 and max(right) < 1e-3
+          and np.array_equal(dna.definition.neutral_translations[stays], source.definition.neutral_translations[stays])
+          and same_but_shape(arm, body_path), f"{off[chief].max():.3f} cm, {max(right):.5f} cm off")
+    first, kept = arm[rig.PROP_BODY_DNA], XU._basis_coords(meshes(arm)[0]).copy()
+    done, said = from_mesh(arm, src)
+    check("the same mesh again: nothing to apply, the body's Basis left exactly as it was", done == {"CANCELLED"}
+          and arm[rig.PROP_BODY_DNA] == first and np.array_equal(XU._basis_coords(meshes(arm)[0]), kept)
+          and "nothing to apply" in ctx.scene.mfb_body.status, f"{done} {said}")
+    sculpt(arm, thicker(dna, "calf_r", "foot_r", 1.0))
+    done, said = from_mesh(arm, src)
+    check("a sculpt not applied, then the mesh the DNA has: the body takes it, nothing is written",
+          done == {"FINISHED"} and "which the DNA already had" in ctx.scene.mfb_body.status
+          and arm[rig.PROP_BODY_DNA] == first
+          and np.abs(to_dna(arm, dna, XU._basis_coords(meshes(arm)[0]).astype(float)) - dna.meshes[0].positions).max()
+          < 1e-4, ctx.scene.mfb_body.status)
+
+    dna = written(arm)
+    q = dna.meshes[0].positions.astype(float)
+    rim = B.neck_edge(dna, dna.meshes[0])
+    rise = B.joint_points(dna)[ix["head"]] - B.joint_points(dna)[ix["pelvis"]]
+    weight = np.clip(1 - np.linalg.norm(q - q[rim].mean(0), axis=1) / 12.0, 0, 1)
+    raised = scan(arm, weight[:, None] * (rise / np.linalg.norm(rise)), name="raised")    # up to 1 cm, its rim too
+    done, said = from_mesh(arm, raised)
+    held, once_path = written(arm), arm[rig.PROP_BODY_DNA]
+    check("a mesh whose neck is raised: applied, the edge of the neck kept on the head", done == {"FINISHED"}
+          and np.array_equal(held.meshes[0].positions[rim], dna.meshes[0].positions[rim])
+          and np.abs(held.meshes[0].positions - dna.meshes[0].positions).max() > .1
+          and any("edge of the neck stays" in t for k, t in said if k == {"WARNING"}), said)
+    kept = XU._basis_coords(meshes(arm)[0]).copy()
+    done, said = from_mesh(arm, raised)
+    check("and the same mesh again: nothing to apply, nothing written, the body as the DNA has it", done == {"CANCELLED"}
+          and arm[rig.PROP_BODY_DNA] == once_path and np.array_equal(XU._basis_coords(meshes(arm)[0]), kept),
+          f"{done} {said}")
+
+    fore, fore_j = longer(held, "lowerarm_l", "hand_l", .1)
+    dna = held
+    points = scan(arm, fore, name="points", faces=False)
+    done, said = from_mesh(arm, points)
+    off = np.linalg.norm(B.joint_points(written(arm)) - B.joint_points(dna) - fore_j, axis=1)
+    check("a mesh of points only: applied, and its vertex order said to be unchecked", done == {"FINISHED"}
+          and off[chief].max() < .1 and any("points has no edges" in t for k, t in said if k == {"WARNING"}), said)
+
+    body = meshes(arm)[0]                   # a copy of the body taken off the rig, as the docs say, then sculpted
+    twin = body.copy()
+    twin.data, twin.name = body.data.copy(), "body copy"
+    ctx.scene.collection.objects.link(twin)
+    twin.parent = None
+    twin.matrix_world = arm.matrix_world
+    ctx.view_layer.update()
+    dna = written(arm)
+    calf = thicker(dna, "calf_l", "foot_l", 1.0)
+    XU._set_basis(twin, XU._basis_coords(twin).astype(float) + XU._to_blender(rig.character_space(arm, dna), calf))
+    done, said = from_mesh(arm, twin)
+    check("a copy of the body taken off the rig and sculpted: applied", done == {"FINISHED"}
+          and np.abs(written(arm).meshes[0].positions - dna.meshes[0].positions - calf).max() < 1e-3, f"{done} {said}")
+
+    dna, now = written(arm), arm[rig.PROP_BODY_DNA]
+    kept = XU._basis_coords(meshes(arm)[0]).copy()
+    low = meshes(arm)[1]
+    low_kept = XU._basis_coords(low).copy()
+    XU._set_basis(low, low_kept + np.float32([0.002, 0, 0]))
+    other = scan(arm, longer(dna, "calf_r", "foot_r", .1)[0], name="other")
+    refused_from("what Apply Body refuses (a LOD 1 reshaped on its own)", other, "was reshaped on its own")
+    check("and the body's Basis is given back", np.array_equal(XU._basis_coords(meshes(arm)[0]), kept)
+          and arm[rig.PROP_BODY_DNA] == now)
+    XU._set_basis(low, low_kept)
+    real = pose_ui.write_dna
+
+    def full(*a, **k):
+        raise OSError("disk full")
+    pose_ui.write_dna = full
+    try:
+        from_mesh(arm, other)
+        failed = False
+    except OSError:
+        failed = True
+    finally:
+        pose_ui.write_dna = real
+    check("a failure as the working copy is written gives the body's Basis and its DNA back", failed
+          and np.array_equal(XU._basis_coords(meshes(arm)[0]), kept) and arm[rig.PROP_BODY_DNA] == now
+          and dna_bytes(pose_ui.working_dna(arm, "body")) == dna_bytes(dna))
+    real = XU.MIO.set_positions
+    calls = []
+
+    def half(*a, **k):                                      # the first write goes through, then it fails
+        real(*a, **k)
+        if not calls:
+            calls.append(1)
+            raise MemoryError("no room")
+    XU.MIO.set_positions = half
+    try:
+        from_mesh(arm, other)
+        failed = False
+    except MemoryError:
+        failed = True
+    finally:
+        XU.MIO.set_positions = real
+    check("a failure as the mesh becomes the body's Basis gives it back", failed and calls
+          and np.array_equal(XU._basis_coords(meshes(arm)[0]), kept) and arm[rig.PROP_BODY_DNA] == now)
+    if bpy.app.background:                  # in a window, undo would stop the test runner
+        ctx.scene.mfb_body.source_mesh = other
+        once, name = whole(arm), arm.name
+        bpy.ops.ed.undo_push(message="Before")
+        done = bpy.ops.mfb.body_from_mesh()
+        arm = bpy.data.objects[name]
+        applied = arm[rig.PROP_BODY_DNA]
+        bpy.ops.ed.undo_push(message="Body From Mesh")
+        bpy.ops.ed.undo()
+        arm = bpy.data.objects[name]
+        check("Body From Mesh undone: the body and its DNA as before", done == {"FINISHED"} and applied != now
+              and arm[rig.PROP_BODY_DNA] == now and not apart(once, whole(arm)), apart(once, whole(arm)))
 
     # ----------------------------------------------------------------------------------------- the other characters
     arm = build("alone", head=False, lods={0})
