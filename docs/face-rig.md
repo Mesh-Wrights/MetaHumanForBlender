@@ -15,7 +15,12 @@ Each rig in the file has a row with two buttons:
 
 - **Face Board:** you animate the knobs on the board beside the head. This is the normal choice.
 - **Raw Attributes:** you animate the control attributes on `FACIAL_C_FacialRoot` directly.
-  These are the same curves Unreal reads.
+  These are the same curves Unreal reads. A value you set without a key stays until you change
+  it, through frame changes and renders; once an attribute is keyed, its keys play over it, as for
+  any property in Blender. Characters assembled before 1.1.1 had every attribute keyed at frame 0:
+  when such a character goes to Raw Attributes, or a file opens with it there, the add-on removes
+  those keys, once. It keeps the keys of any attribute you keyed yourself (see
+  [below](#if-something-doesnt-work) if a value still goes back).
 
 Only one of them drives the face at a time. If you move a knob and the face doesn't follow, check
 that **Face Board** is chosen here (see [below](#if-something-doesnt-work)).
@@ -148,6 +153,13 @@ character as it is.
   - **The character is baked.** Its row in the Face Rig panel says *Playing baked animation:
     Un-bake to edit*: the bake plays and the controls don't move the face. Click **Un-bake**, edit,
     then bake again.
+- **In Raw Attributes mode, a value you set goes back on the next frame or in the render.** That
+  attribute has keys, and keys play over a value set without one. Key the value (right-click it,
+  **Insert Keyframe**), or delete the attribute's keys. A character assembled before 1.1.1 can
+  still have the frame-0 keys assembly gave every attribute: the add-on leaves them when its action
+  also plays in an NLA strip or on another object, comes from a linked file, or had some of them
+  deleted. Delete the frame-0 keys of the attributes you don't animate (the `FACIAL_C_FacialRoot`
+  channels in the Dope Sheet or the Graph Editor).
 - **The knob won't move one way.** It is at the edge of its frame, or that knob only moves up and
   down.
 - **You see two rigs in the panel.** With **Combine Skeletons** off, the body rig is listed too;

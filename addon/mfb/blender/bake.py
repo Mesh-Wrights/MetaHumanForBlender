@@ -253,20 +253,8 @@ def _plan(arm, what: dict) -> list:
 def _active_paths(idb) -> set:
     """(data path, index) of each channel the datablock's own action keys."""
     ad = idb.animation_data
-    act = ad.action if ad is not None else None
-    if act is None:
-        return set()
-    fcurves = []
-    slot = getattr(ad, "action_slot", None)
-    if getattr(act, "layers", None) and slot is not None:
-        for layer in act.layers:
-            for strip in layer.strips:
-                bag = strip.channelbag(slot) if hasattr(strip, "channelbag") else None
-                if bag is not None:
-                    fcurves += list(bag.fcurves)
-    elif hasattr(act, "fcurves"):
-        fcurves = list(act.fcurves)
-    return {(fc.data_path, fc.array_index) for fc in fcurves}
+    fcurves = rig.slot_fcurves(ad.action, getattr(ad, "action_slot", None)) if ad is not None else None
+    return {(fc.data_path, fc.array_index) for fc in fcurves or ()}
 
 
 def check_playable(arm, what: dict) -> None:
