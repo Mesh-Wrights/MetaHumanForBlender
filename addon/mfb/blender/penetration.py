@@ -166,29 +166,12 @@ def _animated_ids():
                 yield tree
 
 
-def _fcurves(action, slot):
-    """The F-curves that animate the slot of `action` assigned to an ID (or an NLA strip). Blender 4.4 and later
-    have slotted actions: there `action.fcurves`, while it exists (up to 4.5), is the first slot's only, so the
-    assigned slot's channel bag is read whenever the action has slots."""
-    if hasattr(action, "slots"):
-        try:
-            from bpy_extras.anim_utils import action_get_channelbag_for_slot
-            bag = action_get_channelbag_for_slot(action, slot)
-        except (ImportError, RuntimeError, TypeError):
-            bag = None
-        if bag is not None:
-            return list(bag.fcurves)
-        if slot is not None or len(action.slots):
-            return []
-    return list(action.fcurves) if hasattr(action, "fcurves") else []    # before 4.4: no slots
+def _fcurves(action, slot) -> list:
+    """The F-curves that animate the slot of `action` assigned to an ID (or an NLA strip): rig.slot_fcurves."""
+    return list(rig.slot_fcurves(action, slot) or ())
 
 
-def _strips(strips):
-    """NLA strips, the strips inside meta strips too."""
-    for st in strips:
-        yield st
-        if st.type == "META":
-            yield from _strips(st.strips)
+_strips = rig.nla_strips                        # NLA strips, the strips inside meta strips too
 
 
 def split_path(path: str):

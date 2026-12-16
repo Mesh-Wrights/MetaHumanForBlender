@@ -244,7 +244,6 @@ def _set_raw(arm, values: dict[str, float]) -> None:
     rt = rig.runtime(arm, "head")
     root = arm.pose.bones.get(rig.FACE_ROOT)
     arm[rig.PROP_DRIVE] = "RAW"
-    rig.drop_seed_keys(arm)                     # or the next frame change puts every attribute back at 0 (#105)
     for attr in rt.raw_attrs:
         if "_q" not in attr:
             root[attr] = float(values.get(attr, 0.0))
@@ -258,7 +257,8 @@ def _set_raw(arm, values: dict[str, float]) -> None:
 def _show_raw(arm, values: dict[str, float]) -> None:
     """_set_raw for a face the user is shown (Preview Selected, Neutral, a bookmark): _set_raw evaluates it already,
     so nothing else would ask the 3D Viewports to redraw, and they could keep showing the face as it was (#33).
-    Operators that pose the face only to measure it call _set_raw alone."""
+    Operators that pose the face only to measure it call _set_raw alone, and leave the face root's keys as they are."""
+    rig.drop_seed_keys(arm)                    # or the next frame change puts every attribute back at 0 (#105)
     _set_raw(arm, values)
     ctx.redraw_3d_views()
 

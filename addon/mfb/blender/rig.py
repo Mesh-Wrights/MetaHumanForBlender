@@ -39,6 +39,8 @@ PROP_BOUND = "mfb_bound"            # mesh object bound to the rig by Bind to Bo
 PROP_BAKE = "mfb_bake"              # armature: its bake (bake.py); its rigs don't run while it plays the bake
 PROP_UNITS = "mfb_units_version"    # armature: 2 once a metre DNA in centimetres is built at 100 units per metre
 UNITS_VERSION = 2
+PROP_SEEDS_DONE = "mfb_seed_keys_done"  # armature: True once drop_seed_keys has nothing more to do (assembled from
+                                        # 1.1.1, or it ran): keys on its face root are the user's
 PROP_AIM_SWITCH = "look_at"         # aim control: 0 = board drives eyes, 1 = aim target drives eyes
 PROP_FOLLOW = "follow_head"         # board / aim control: 0 = stay in world, 1 = follow head
 FACE_ROOT = "FACIAL_C_FacialRoot"
@@ -940,6 +942,7 @@ def setup_rig(arm: bpy.types.Object, collection: bpy.types.Collection, lod: int 
             _follow_head(aim, arm, follow_bone, follow_switch(arm, "aim"))
 
     arm[PROP_RIG] = True
+    arm[PROP_SEEDS_DONE] = True                 # no seed keys: keys on the face root from now on are the user's
     forget(arm, "head")
     update_rig(arm, force=True)
     return board
@@ -962,44 +965,82 @@ def key_face_root(arm, frame: int | None = None) -> int:
     return count
 
 
-def _own_fcurves(idb):
-    """(the F-curve collection, its F-curves) of the datablock's own action: from Blender 4.4, in its slot's channel
-    bag. (None, []) without one."""
-    ad = idb.animation_data
-    act = ad.action if ad is not None else None
-    if act is None:
-        return None, []
-    slot = getattr(ad, "action_slot", None)
-    if getattr(act, "layers", None) is not None and slot is not None:
-        for layer in act.layers:
-            for strip in layer.strips:
-                bag = strip.channelbag(slot) if hasattr(strip, "channelbag") else None
-                if bag is not None:
-                    return bag.fcurves, list(bag.fcurves)
-        if not hasattr(act, "fcurves"):
-            return None, []
-    return (act.fcurves, list(act.fcurves)) if hasattr(act, "fcurves") else (None, [])
+def slot_fcurves(action, slot):
+    """The F-curve collection that animates the slot of `action` assigned to an ID (or an NLA strip), None without
+    one. Blender 4.4 and later have slotted actions: there `action.fcurves`, while it exists (up to 4.5), is the
+    first slot's only, so the assigned slot's channel bag is read whenever the action has slots."""
+    if action is None:
+        return None
+    if hasattr(action, "slots"):
+        try:
+            from bpy_extras.anim_utils import action_get_channelbag_for_slot
+            bag = action_get_channelbag_for_slot(action, slot)
+        except (ImportError, RuntimeError, TypeError):
+            bag = None
+        if bag is not None:
+            return bag.fcurves
+        if slot is not None or len(action.slots):
+            return None
+    return action.fcurves if hasattr(action, "fcurves") else None     # before 4.4: no slots
+
+
+def nla_strips(strips):
+    """NLA strips, the strips inside meta strips too."""
+    for st in strips:
+        yield st
+        if st.type == "META":
+            yield from nla_strips(st.strips)
+
+
+def _plays_elsewhere(arm, action, slot) -> bool:
+    """True when something but `arm`'s own action plays that slot of `action`: another datablock's action, or an NLA
+    strip (of `arm` too). Editing its F-curves would change that animation as well."""
+    for idb in bpy.data.user_map(subset={action}).get(action, ()):
+        ad = getattr(idb, "animation_data", None)
+        if ad is None:
+            return True                         # held some other way: leave it
+        plays = [(st.action, getattr(st, "action_slot", None)) for t in ad.nla_tracks for st in nla_strips(t.strips)]
+        if idb != arm:
+            plays.append((ad.action, getattr(ad, "action_slot", None)))
+        if any(a == action and s == slot for a, s in plays):
+            return True
+    return False
 
 
 def drop_seed_keys(arm) -> int:
     """Remove the keys assembly put on the face root before 1.1.1: every float attribute keyed once, at frame 0, at
     the neutral face's value (0, but 1 for the w of a joint's quaternion: head_qw, neck_01_qw, ...). On each frame
     change and render they put every attribute back, so in Raw Attributes mode a value set without a key (Preview
-    Selected, a bookmark, by hand) didn't last (#105). Only when all of the face root's F-curves are that, unchanged:
-    once any is keyed elsewhere, or at another value, they are the user's animation and stay. Gives how many F-curves
-    went."""
-    fcurves, curves = _own_fcurves(arm)
-    head = f'pose.bones["{FACE_ROOT}"]["'
-    seed = [fc for fc in curves if fc.data_path.startswith(head)]
+    Selected, a bookmark, by hand) didn't last (#105).
 
-    def neutral(fc) -> float:
-        return 1.0 if fc.data_path[len(head):-2].endswith("_qw") else 0.0
-    if not seed or any(len(fc.keyframe_points) != 1 or len(fc.modifiers)
-                       or tuple(fc.keyframe_points[0].co) != (0.0, neutral(fc)) for fc in seed):
+    Runs once per rig (PROP_SEEDS_DONE; a rig assembled from 1.1.1 has it already), and only when the rig's own
+    action keys every float attribute of the face root, as assembly did. Of those F-curves it removes the ones still
+    as assembly left them; one keyed elsewhere, at another value or with a modifier is the user's and stays. An
+    action that plays elsewhere too (another datablock, an NLA strip) or is linked from a library is left as it is,
+    to be looked at again next time, as is a linked or overridden rig. Gives how many F-curves went."""
+    if arm.get(PROP_SEEDS_DONE) or arm.library is not None or arm.override_library is not None:
         return 0
-    for fc in seed:
-        fcurves.remove(fc)
-    return len(seed)
+    ad = arm.animation_data
+    action = ad.action if ad is not None else None
+    slot = getattr(ad, "action_slot", None) if ad is not None else None
+    fcurves = slot_fcurves(action, slot)
+    if fcurves is not None and (action.library is not None or _plays_elsewhere(arm, action, slot)):
+        return 0
+    root = _face_root(arm)
+    gone = 0
+    if fcurves is not None and root is not None:
+        path = f'pose.bones["{FACE_ROOT}"]["{{}}"]'.format
+        curves = {fc.data_path: fc for fc in fcurves}
+        attrs = [k for k in root.keys() if isinstance(root[k], float)]
+        if attrs and all(path(k) in curves for k in attrs):
+            for k in attrs:
+                fc = curves[path(k)]
+                if (len(fc.keyframe_points) == 1 and not len(fc.modifiers)
+                        and tuple(fc.keyframe_points[0].co) == (0.0, 1.0 if k.endswith("_qw") else 0.0)):
+                    fcurves.remove(fc)
+                    gone += 1
+    arm[PROP_SEEDS_DONE] = True
+    return gone
 
 
 def key_face_board(arm, frame: int | None = None) -> int:

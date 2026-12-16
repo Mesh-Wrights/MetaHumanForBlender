@@ -242,29 +242,124 @@ check("Preview Selected in Raw Attributes mode stays through a frame change", af
       and abs(after_frame[1] - closed_z) < 1e-6 and abs(closed_z - open_z) > 1e-4)
 check("... and a render", after_render[0] == 1.0 and abs(after_render[1] - closed_z) < 1e-6)
 
-# a character assembled before 1.1.1: every face root attribute keyed at frame 0, as assembly left it
-def seed():
+# a character assembled before 1.1.1: every face root attribute keyed at frame 0, as assembly left it, and the rig not
+# marked as done (rig.PROP_SEEDS_DONE)
+def seed(done=False):
     bpy.ops.mfb.set_drive(armature=arm.name, mode="BOARD")
+    for fc in face_root_curves():
+        fcurves_bag().remove(fc)
     for k, v in assembled.items():
         root[k] = v
+    if done:
+        arm[rig.PROP_SEEDS_DONE] = True
+    else:
+        arm.pop(rig.PROP_SEEDS_DONE, None)
     return rig.key_face_root(arm, frame=0)
 
 
+def fcurves_bag():
+    from bpy_extras import anim_utils
+    ad = arm.animation_data
+    return anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot).fcurves
+
+
+check("assembly marks the rig as having no seed keys", bool(arm.get(rig.PROP_SEEDS_DONE)))
 print(f"  assembly left the face root attributes at up to {max(map(abs, assembled.values()))}")
 seeded = seed()
 check("Raw Attributes drops the keys assembly used to put on the face root", len(face_root_curves()) == seeded > 300
-      and bpy.ops.mfb.set_drive(armature=arm.name, mode="RAW") == {"FINISHED"} and not face_root_curves())
+      and bpy.ops.mfb.set_drive(armature=arm.name, mode="RAW") == {"FINISHED"} and not face_root_curves()
+      and arm.get(rig.PROP_SEEDS_DONE))
 root[blink] = 1.0
 sc.frame_set(sc.frame_current + 1)
 check("... so a value set by hand stays", float(root[blink]) == 1.0)
 
-# keys of the user's own stay and play
+# keys of the user's own stay and play; the seed keys of the other attributes go
 seed()
 root[blink] = 1.0
 root.keyframe_insert(f'["{blink}"]', frame=5, group=rig.FACE_ROOT)
 bpy.ops.mfb.set_drive(armature=arm.name, mode="RAW")
+left = face_root_curves()
 sc.frame_set(5)
 at5 = float(root[blink])
 sc.frame_set(0)
-check("but not keys of the user's: they stay and play", len(face_root_curves()) == seeded and at5 == 1.0
+check("but not keys of the user's: they stay and play, and only they stay", len(left) == 1
+      and left[0].data_path.endswith(f'["{blink}"]') and len(left[0].keyframe_points) == 2 and at5 == 1.0
       and float(root[blink]) == 0.0)
+
+# a rig assembled from 1.1.1 (marked): Key Face at frame 0, at the neutral face, is the user's and stays
+seed(done=True)
+bpy.ops.mfb.set_drive(armature=arm.name, mode="RAW")
+check("Key Face at frame 0 on a rig assembled from 1.1.1 stays", len(face_root_curves()) == seeded)
+
+# an old rig with one neutral key at frame 0 only: not every attribute keyed, so not assembly's
+seed()
+for fc in face_root_curves():
+    if not fc.data_path.endswith(f'["{blink}"]'):
+        fcurves_bag().remove(fc)
+bpy.ops.mfb.set_drive(armature=arm.name, mode="RAW")
+check("a single neutral key at frame 0 stays", len(face_root_curves()) == 1)
+
+# poses the Expression Editor makes only to measure (Sculpt Expression, Apply Collection) leave the keys
+from mfb.blender import expression_ui  # noqa: E402
+seed()
+expression_ui._set_raw(arm, {})
+measured = len(face_root_curves()), arm.get(rig.PROP_SEEDS_DONE)
+bpy.ops.mfb.expr_neutral()
+check("measuring in Raw Attributes leaves the seed keys; Neutral drops them", measured == (seeded, None)
+      and not face_root_curves())
+
+# an action that plays elsewhere too keeps its keys: another object's action, an NLA strip
+seed()
+act, slot = arm.animation_data.action, arm.animation_data.action_slot
+other = bpy.data.objects.new("seed_sharer", None)
+sc.collection.objects.link(other)
+other.animation_data_create()
+other.animation_data.action = act
+if hasattr(other.animation_data, "action_slot"):
+    other.animation_data.action_slot = slot
+shared_action = rig.drop_seed_keys(arm), len(face_root_curves()), arm.get(rig.PROP_SEEDS_DONE)
+other.animation_data.action = None
+strip = other.animation_data.nla_tracks.new().strips.new("seed", 1, act)
+if hasattr(strip, "action_slot"):
+    strip.action_slot = slot
+shared_strip = rig.drop_seed_keys(arm), len(face_root_curves())
+bpy.data.objects.remove(other)
+check("seed keys another object's action or an NLA strip plays stay", shared_action == (0, seeded, None)
+      and shared_strip == (0, seeded) and rig.drop_seed_keys(arm) == seeded and not face_root_curves())
+
+# Blender 4.4 and later: a slot of the action with no curves of its own doesn't reach another slot's
+if hasattr(act, "slots"):
+    seed()
+    act = arm.animation_data.action
+    first = arm.animation_data.action_slot
+    arm.animation_data.action_slot = act.slots.new(id_type="OBJECT", name="seed_empty")
+    dropped = rig.drop_seed_keys(arm)
+    arm.animation_data.action_slot = first
+    check("an empty slot leaves the first slot's curves", dropped == 0 and len(face_root_curves()) == seeded)
+
+# opening a file: a face in Raw Attributes mode loses the seed keys, one on the Face Board keeps them
+out = ROOT / "tests" / "out" / "face_features"
+out.mkdir(parents=True, exist_ok=True)
+
+
+def reopen():
+    global arm, root
+    name = arm.name
+    bpy.ops.wm.save_as_mainfile(filepath=str(out / "seed_keys.blend"))
+    bpy.ops.wm.open_mainfile(filepath=str(out / "seed_keys.blend"))
+    arm = bpy.data.objects[name]
+    root = arm.pose.bones[rig.FACE_ROOT]
+
+
+seed()
+reopen()
+check("opening a file keeps the seed keys of a face on the Face Board", len(face_root_curves()) == seeded
+      and not arm.get(rig.PROP_SEEDS_DONE))
+arm[rig.PROP_DRIVE] = "RAW"
+reopen()
+check("... and drops those of a face in Raw Attributes mode", not face_root_curves()
+      and arm.get(rig.PROP_SEEDS_DONE))
+seed(done=True)
+arm[rig.PROP_DRIVE] = "RAW"
+reopen()
+check("... but not Key Face at frame 0 on a rig assembled from 1.1.1", len(face_root_curves()) == seeded)
