@@ -10,7 +10,7 @@ expressions follow the new shape.
 **Expression Editor**, or use the **MetaHuman** menu in the top bar → **Expression Editor**.
 Save your .blend file first: your changes go into a working copy of the DNA next to it.
 
-![The Expression Editor on its Neutral Pose tab with numbered steps: 1 the rig picker, 2 the tabs, 3 the mode menu, 4 Match Joints, Update Lower LODs and Neck, 5 Apply Neutral, 6 Preview Selected and Neutral](images/howto/steps/expr_neutral.jpg)
+![The Expression Editor on its Neutral Pose tab with numbered steps: 1 the rig picker, 2 the tabs, 3 the mode menu, 4 Match Joints, Update Lower LODs, Eyes and Teeth Follow and Neck, 5 Apply Neutral, 6 Preview Selected and Neutral](images/howto/steps/expr_neutral.jpg)
 
 ## Reshape the face, step by step
 
@@ -27,10 +27,15 @@ Save your .blend file first: your changes go into a working copy of the DNA next
      the face. See [how joints are matched](joints-matching.md#how-joints-are-matched). The joints
      the head shares with the body (spine, neck, head, clavicles, upper arms) never move: the body
      DNA has them too, and both files have to agree. Nor do the joints inside the eyes and the
-     teeth, which stay with them: changing the Basis doesn't move the eyes or the teeth.
+     teeth, which stay with them, unless **Eyes and Teeth Follow** moves them.
    - **Update Lower LODs** (on by default) carries the change to the lower levels of detail. Each
      vertex of a lower LOD moves by a blend of the four nearest LOD 0 vertices, weighted by how
      close they are.
+   - **Eyes and Teeth Follow** (off by default) moves the eyeballs with the lids around them, and
+     the teeth, tongue and saliva with the line between the lips, the joints inside them too. Leave
+     it off for a change that shouldn't move the eyes, such as a raised lid crease: moving an
+     eyeball changes where the lids close over it. The eyelashes, the eye edge, the eye shell and
+     the other small parts on the skin always follow the skin under them.
    - **Neck** says what gives way where the head meets the body:
      - **Keep Seam** (the default): the head. Its open edge at the neck stays where the body's open
        edge is, at every LOD, and your change fades in over the 2 cm next to it (over more if it
@@ -45,7 +50,9 @@ Save your .blend file first: your changes go into a working copy of the DNA next
      A head assembled alone has no seam: leave it on Keep Seam.
 5. **Click Apply Neutral.** The status line says how far the face moved and how many LODs and
    joints were updated. If you changed nothing, it only puts the neck seam right where it isn't (the
-   files of a MetaHuman can have a tiny gap there), and says so.
+   files of a MetaHuman can have a tiny gap there), and says so. Edits you made by hand to the
+   lashes and the other small parts on the skin are kept: Apply Neutral moves them by how far the
+   skin under them moved.
 6. **Check the result:** pick an expression in the list and click **Preview Selected** to see it
    on the new face, then **Neutral** to go back to rest.
 
@@ -185,10 +192,12 @@ any topology and any UVs.
    lies within the ray distance (a hole, a wider gap), the head keeps its own base colour. The
    status line gives what the rays hit, in % of the head's UV area and of the region.
 
-   The nearest surface is picked at the head's vertices (1 to 3 mm apart on the face) and
-   followed across each face between them: a nearer piece of a source that lies within one face of
-   the head and over none of its vertices can be missed, and a farther surface shows there
-   instead.
+   Each texel of the new texture sends two rays from the head, one out and one in, along the
+   head's normal there, and takes the colour of the nearer surface they meet. So a second layer
+   close behind the first (a strip over the lips, a lining under the lids) doesn't show through,
+   and a piece smaller than one face of the head is found, down to about a texel. Where a farther
+   layer folds back over the nearer one in a tight crease, or comes out through a thin lid, it is
+   the nearest surface there, and its colour shows.
 
 Only the face region takes the transferred colour, the same region as Fit Report's, with a border
 that fades over **Feather** rings of vertices: a collar or a strand of hair on the source stays
@@ -234,6 +243,14 @@ removes the added nodes.
 - **"The faces of … suggest another vertex order than its DNA mesh"**. The character's own head, or
   one of its lower LODs, was reordered in Blender. Assemble the head again; for a lower LOD, you
   can also turn off **Update Lower LODs**.
+- **"Eyes and Teeth Follow can't find the lids and lips of the head …"**. The head's LOD 0 isn't
+  the MetaHuman topology, or its UVs were changed, so the edges around the eyes and between the
+  lips can't be found. Turn off **Eyes and Teeth Follow** and click **Apply Neutral** again: the
+  eyes and teeth then stay where they are.
+- **A warning names the lashes, the eye edge, the eye shell or another small part.** That part was
+  duplicated under the rig, or has another vertex count or vertex order than its DNA mesh, so Apply
+  Neutral left it where it was and applied the rest. Delete the copy, or assemble the head again
+  for the part to follow the skin.
 - **"… has no edges: its vertex order couldn't be checked"** (a warning). The mesh is only points,
   so nothing tells their order. The neutral was applied: check that the face looks right. To have
   the order checked, use a mesh that keeps the head's faces.

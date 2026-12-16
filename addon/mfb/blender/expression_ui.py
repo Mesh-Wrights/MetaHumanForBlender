@@ -257,7 +257,8 @@ def _set_raw(arm, values: dict[str, float]) -> None:
 def _show_raw(arm, values: dict[str, float]) -> None:
     """_set_raw for a face the user is shown (Preview Selected, Neutral, a bookmark): _set_raw evaluates it already,
     so nothing else would ask the 3D Viewports to redraw, and they could keep showing the face as it was (#33).
-    Operators that pose the face only to measure it call _set_raw alone."""
+    Operators that pose the face only to measure it call _set_raw alone, and leave the face root's keys as they are."""
+    rig.drop_seed_keys(arm)                    # or the next frame change puts every attribute back at 0 (#105)
     _set_raw(arm, values)
     ctx.redraw_3d_views()
 
@@ -382,6 +383,11 @@ class MFB_ExprState(bpy.types.PropertyGroup):
                             description="Advanced: how much of the edit propagation removes from correctives")
     match_joints: BoolProperty(name="Match Joints", default=True, description="Move joints with the reshaped face")
     transfer_lods: BoolProperty(name="Update Lower LODs", default=True)
+    follow_eyes: BoolProperty(name="Eyes and Teeth Follow", default=False, description=(
+        "Apply Neutral and Neutral From Mesh with Same Topology: move the eyeballs with the lids around them, and the "
+        "teeth, tongue and saliva with the line between the lips, the joints inside them too. Off, they and those "
+        "joints stay where they are. The lashes and the other small parts on the skin always follow it. With Any "
+        "Topology they all follow"))
     neck: EnumProperty(name="Neck", default="KEEP", description="What gives way where the head meets the body", items=(
         ("KEEP", "Keep Seam", "The head gives way: its neck edge stays on the body's, and the edit fades in over the "
                               "2 cm next to it (more for an edit that moves it over 1 cm)"),
@@ -1648,7 +1654,11 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
     applied again. Raises _Refused, with that done, when the head can't take it (see _target_head), the body can't
     follow, or a lower LOD has several meshes or another vertex count.
     `follow`, when given, says what else goes with the head: a function of (DNA before, the head's points before and
-    after, joints that never move, nearest) giving what core.wrap.followers does.
+    after, joints that never move, nearest) giving what core.wrap.followers does. Without it, the lashes and the other
+    small parts on the skin follow it, and the eyes and teeth with Eyes and Teeth Follow (_followers, #102). Each
+    takes its move on its Basis as Blender has it, so an edit made there stays, and its DNA mesh gets what it shows,
+    as the head's does. A small part the edit doesn't move is left as it is; one whose assembled object can't take
+    the move (several, another vertex count or order) is left out, with a warning.
     The joints inside the eyes and the teeth (core.wrap.rigid) keep their place in them: they go with them when a
     wrap moves them (`follow`), even with Match Joints off, which leaves the face's own joints where they are, and
     stay when nothing moves them, even with Match Joints on.
@@ -1705,17 +1715,42 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
         msg = [f"neutral moved up to {np.linalg.norm(disp, axis=1).max() * cm:.2f} cm"]
         if held is not None:
             msg.append(f"neck seam kept ({len(held.verts)} vertices)")
-        fixed = _shared_joints(arm, dna) if follow or st.match_joints else None
+        own = follow is None                                    # the head's own followers, not a wrap's
+        follow = follow or _followers(arm, st, mi)
+        fixed = _shared_joints(arm, dna)
         rest = old if start is None else start.meshes[mi].positions.astype(np.float64)
-        nearest = _nearest(rest) if follow or lods else None
-        parts, pivots = follow(start or old_dna, rest, new, fixed, nearest) if follow else ({}, {})
+        nearest = _nearest(rest)
+        parts, pivots = follow(start or old_dna, rest, new, fixed, nearest)
+        whole = {n for names, _, _ in W.rigid(dna, mi) for n in names}      # the eyes and teeth
         if not st.transfer_lods:                                # the lower LODs stay whole, as they are,
-            lod = dna.definition.mesh_names[mi].split("_lod")[1]
-            whole = {n for names, _, _ in W.rigid(dna, mi) for n in names}  # but the eyes and teeth: all their LODs
+            lod = dna.definition.mesh_names[mi].split("_lod")[1]            # but the eyes and teeth: all their LODs
             parts = {k: p for k, p in parts.items()                         # share the joints that go with them
                      if dna.definition.mesh_names[k].split("_lod")[1] == lod
                      or dna.definition.mesh_names[k].split("_lod")[0] in whole}
-        others = {k: _assembled_mesh(arm, dna, k, "head", "Assemble the head again", bare=bare) for k in parts}
+        others, left, shows = {}, [], {}
+        for k in list(parts):
+            name = dna.definition.mesh_names[k]
+            solid = name.split("_lod")[0] in whole
+            if own and not solid and np.abs(parts[k] - old_dna.meshes[k].positions).max() < still:
+                del parts[k]                                    # far from the edit: it stays, Blender's edits too
+                continue
+            instead = ("Assemble the head again" if not own else "Assemble the head again, or turn off Eyes and "
+                       "Teeth Follow" if solid else "Assemble the head again for it to follow")
+            try:
+                others[k] = _assembled_mesh(arm, dna, k, "head", instead, bare=bare)
+            except _Refused as exc:
+                if not own or solid:                            # the eyes and teeth go with the joints inside them
+                    raise
+                del parts[k]                                    # a small part on the skin: it stays where it is
+                left.append(f"{name} didn't follow: {exc}")
+                continue
+            if own and others[k] is not None:
+                # The move goes onto what Blender has (an edit made there kept), and the DNA gets what it shows, as
+                # the head's does
+                was = old_dna.meshes[k].positions
+                at = shows[k] = (_basis_coords(others[k]).astype(np.float64) + _to_blender(space, parts[k])
+                                 - _to_blender(space, was))
+                parts[k] = pose_ui.dna_positions(space, was, _to_dna(space, at), at).astype(np.float64)
         for k in (mi, *lods, *parts) if start is not None else ():
             m, was = dna.meshes[k], start.meshes[k]
             m.positions, m.normals, m.layout_normals = was.positions, was.normals, was.layout_normals
@@ -1738,6 +1773,9 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
         for k, obj in {**lods, **others}.items():
             if obj is None:
                 continue
+            if k in shows:
+                _set_basis(obj, shows[k])
+                continue
             at = _to_blender(space, dna.meshes[k].positions)
             if not sculpted:                            # only the seam is put right: what Blender has elsewhere stays
                 has = _basis_coords(obj).astype(np.float64)
@@ -1755,11 +1793,8 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
         if st.match_joints or pivots:
             # the joints inside the parts that follow (the eyes', the teeth's) go with them even with Match Joints
             # off: an eyeball moved without its joint turns around where it was
-            if st.match_joints:
+            if st.match_joints:                     # the eyes and teeth staying, so do the joints inside them (pivots)
                 shifts = X.match_joints(dna, mi, new - rest, fixed=fixed)
-                if follow is None:                  # the eyes and teeth stay: so do the joints inside them
-                    for _, _, inside in _rigid(arm, dna, mi):
-                        shifts[inside] = 0.0
             else:
                 shifts = np.zeros((len(dna.definition.joint_names), 3))
             carried = ~fixed if st.match_joints else np.zeros(len(shifts), bool)
@@ -1768,8 +1803,9 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
                 carried[j] = True
             if start is not None:                               # they move from where they are now
                 shifts[carried] += (W.joints_at(start) - W.joints_at(old_dna))[carried]
-            X.apply_joint_moves(dna, shifts)
-            _move_bones(arm, dna, space, shifts, bones)
+            if np.abs(shifts).any():                # Match Joints off, the eyes and teeth staying: no bone moves
+                X.apply_joint_moves(dna, shifts)
+                _move_bones(arm, dna, space, shifts, bones)
             matched = int((np.abs(shifts).sum(1) > 1e-6).sum())
             if st.match_joints:
                 msg.append(f"{matched} joints matched"
@@ -1802,6 +1838,8 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
         elif gap > SEAM_GAP_CM:
             op.report({"WARNING"}, f"The neck seam is up to {gap:.3f} cm off the body. Apply again with Neck on "
                                    f"Keep Seam to put it back, or on Body Follows to bring the body to it")
+        for why in left:
+            op.report({"WARNING"}, why)
     except BaseException as exc:
         if pose_ui.commits != saved:
             raise RuntimeError(f"The neutral was saved to the working copy, then this failed: {exc!r}") from exc
@@ -1814,10 +1852,27 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
                bones and (lambda: _put_bones(arm, bones)),
                geometry and geometry.restore])
         raise
-    _refresh_normals(op, dna, space, {mi: head, **lods})
+    _refresh_normals(op, dna, space, {mi: head, **lods, **others})
     if trunk:
         _refresh_normals(op, trunk.dna, trunk.space, {b: trunk.objects[b] for b in trunk.moved})
     return {"FINISHED"}
+
+
+def _followers(arm, st, mi: int):
+    """What goes with the head when Apply Neutral is given nothing else (core.wrap.followers): the lashes and the other
+    small parts on its skin; with Eyes and Teeth Follow, the eyeballs and the teeth too, and the joints inside them.
+    Without it, those joints stay where the eyes and teeth do, rather than take their parents' move from Match
+    Joints."""
+    def follow(dna, old, new, fixed, nearest):
+        head = None
+        if st.follow_eyes:
+            try:
+                head = W.Head(dna.meshes[mi])
+            except W.NotAHead as exc:
+                raise _Refused(f"Eyes and Teeth Follow can't find the lids and lips of the head ({exc}). Turn it off "
+                               f"to apply") from exc
+        return W.followers(dna, mi, head, old, new, fixed, nearest, _rigid(arm, dna, mi), carry=st.follow_eyes)
+    return follow
 
 
 def _refresh_normals(op, dna, space, objects) -> None:
@@ -2100,6 +2155,7 @@ class MFB_OT_expr_rom(_ExprOp):
         root = arm.pose.bones.get(rig.FACE_ROOT)
         rt = rig.runtime(arm, "head")
         arm[rig.PROP_DRIVE] = "RAW"
+        rig.drop_seed_keys(arm)
         attrs = [a for a in rt.raw_attrs if "_q" not in a]
         exprs = [e for c, e in sorted(graph.items()) if not e.is_psd
                  and (not self.eyes_only or any(w in e.name.lower() for w in EYE_WORDS))]
@@ -2133,7 +2189,7 @@ class MFB_OT_expr_settings_file(_ExprOp):
         if self.save:
             data = {"mode": st.mode, "propagation": st.propagation, "strength": st.strength,
                     "match_joints": st.match_joints, "transfer_lods": st.transfer_lods,
-                    "neck": st.neck, "rom_step": st.rom_step,
+                    "follow_eyes": st.follow_eyes, "neck": st.neck, "rom_step": st.rom_step,
                     "locked": [e.name for e in st.expressions if e.locked],
                     "colours": {e.name: e.colour for e in st.expressions if e.colour != "NONE"},
                     "bookmarks": [{"name": b.name, "values": json.loads(b.values)} for b in st.bookmarks]}
@@ -2142,8 +2198,9 @@ class MFB_OT_expr_settings_file(_ExprOp):
             data = json.loads(Path(self.filepath).read_text(encoding="utf-8"))
             if "neck" not in data and "keep_neck_seam" in data:          # a file saved before the Neck menu
                 data["neck"] = ("KEEP" if data["keep_neck_seam"] else "BODY" if data.get("body_follows") else "FREE")
-            for k in ("mode", "propagation", "strength", "match_joints", "transfer_lods", "neck", "rom_step"):
-                if k in data:
+            for k in ("mode", "propagation", "strength", "match_joints", "transfer_lods", "follow_eyes", "neck",
+                      "rom_step"):
+                if k in data:                               # one saved by an older version may lack some
                     setattr(st, k, data[k])
             for e in st.expressions:
                 e.locked = e.name in data.get("locked", [])
@@ -2312,7 +2369,7 @@ class MFB_PT_expression(bpy.types.Panel):
         if st.mode == "NEUTRAL":
             layout.label(text="Edit or sculpt the head's Basis, then:")
             col = layout.column(align=True)
-            col.prop(st, "match_joints"); col.prop(st, "transfer_lods")
+            col.prop(st, "match_joints"); col.prop(st, "transfer_lods"); col.prop(st, "follow_eyes")
             layout.prop(st, "neck")
             layout.operator("mfb.expr_apply_neutral", icon="CHECKMARK")
             row = layout.row(align=True)

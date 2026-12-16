@@ -2,13 +2,15 @@
 
 The selected meshes (a painted head conformed onto this one, a clothed body for the neck...) are the sources: copies
 of them as the viewport shows them. Cycles bakes from them onto a temporary copy of the head's LOD 0 mesh at its
-neutral (its Basis, in world space, so the face's current pose doesn't matter), through a cage of our own (_cage)
-so each point of the head takes the source surface nearest to it along its normal, at the chosen resolution, with no
-margin:
+neutral (its Basis, in world space, so the face's current pose doesn't matter), at the chosen resolution, with no
+margin. Each texel takes the source surface nearest to it along the head's normal there, outside or inside: the
+bakes from the sources run twice, through two cages of our own (_cages), one barely inside the head whose rays go
+out, one barely outside whose rays go in, and each texel keeps the nearer of its two hits:
 
-1. positions: each texel's own, and the point its ray hit: coverage is a hit within the Ray Distance of the head,
-   whatever colour was found there; the texels holding a position are the head's UV islands;
-2. colour: each source material's base colour, as emission, so no lighting is baked in;
+1. positions: each texel's own, and the points its two rays hit: coverage is a hit within the Ray Distance of the
+   head, whatever colour was found there; the texels holding a position are the head's UV islands;
+2. colour: each source material's base colour, as emission, so no lighting is baked in, from the side whose hit
+   was nearer;
 3. region: where the transferred colour is wanted: the head's "MFB Texture Region" vertex group (weights), or the
    face region core.fit.face_region gives, feathered across the mesh (core.texture.feather).
 
@@ -31,8 +33,7 @@ import uuid
 
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
-from mathutils.bvhtree import BVHTree
+from mathutils import Matrix
 
 from . import meshio as MIO
 from ..core import fit as F
@@ -512,29 +513,44 @@ class _Scene:
         layer.objects.active = self.active
 
 
-def _target(state, head) -> bpy.types.Object:
-    """A copy of the head's LOD 0 mesh at its neutral, in world space, without shape keys, modifiers or parent."""
+def _target(state, head) -> tuple[bpy.types.Object, np.ndarray]:
+    """A copy of the head's LOD 0 mesh at its neutral, in world space, without shape keys, modifiers or parent, with
+    its UV maps, split into the triangles Blender bakes it as; and the head's vertex normals there (of its own
+    faces, not the triangles). The bake reads a cage's point from the cage's triangle of the same number: a quad
+    the cage split the other way (a near-degenerate quad, offset) would send that texel's ray sideways. Triangles
+    split one way only."""
     world = XU._world(head, XU._basis_coords(head))
-    me = head.data.copy()
+    src = head.data
+    quad = bpy.data.meshes.new("MFB Transfer Normals (temporary)")
+    try:
+        quad.from_pydata(world.tolist(), [], [p.vertices[:] for p in src.polygons])
+        nor = MIO.vertex_normals(quad, np.float64)
+    finally:
+        bpy.data.meshes.remove(quad)
+    src.calc_loop_triangles()
+    loops = MIO.read(src.loop_triangles, "loops", 3, np.int64).ravel()
+    me = bpy.data.meshes.new("MFB Transfer Target (temporary)")
     obj = bpy.data.objects.new("MFB Transfer Target (temporary)", me)
     state.objects.append((obj, me))
     state.context.scene.collection.objects.link(obj)
-    obj.shape_key_clear()
-    MIO.set_positions(me, world)
-    me.materials.clear()
-    MIO.write(me.polygons, "material_index", np.zeros(len(me.polygons)), np.int32)
+    me.from_pydata(world.tolist(), [], MIO.triangles(src).tolist())
+    for layer in src.uv_layers:
+        uv = me.uv_layers.new(name=layer.name)
+        MIO.write(uv.data, "uv", MIO.read(layer.data, "uv", 2)[loops])
+        uv.active_render = layer.active_render
+    me.uv_layers.active_index = src.uv_layers.active_index
     me.update()
-    return obj
+    return obj, nor
 
 
-def _source_copies(state, sources) -> tuple[list, list, BVHTree]:
+def _source_copies(state, sources) -> tuple[list, list]:
     """Temporary copies of the sources as the view layer shows them (modifiers applied, the materials their faces
     show then: Geometry Nodes', and an object's own where a slot is linked to the object), placed as the sources are
     and carrying their object colour, pass index and custom properties (shaders may read them through Object Info or
-    Attribute nodes; Object Info's Random can't be kept; a sheared source is refused); the material slots each copy's faces use; and one BVH tree of them all, in world space. The bakes and the
-    cage both work on these copies, so they see the same geometry, and the user's objects and slots are untouched."""
+    Attribute nodes; Object Info's Random can't be kept; a sheared source is refused); and the material slots each
+    copy's faces use. The bakes work on these copies, so the user's objects and slots are untouched."""
     graph = state.context.evaluated_depsgraph_get()
-    objs, used_slots, co, polys = [], [], [], []
+    objs, used_slots = [], []
     for o in sources:
         ev = o.evaluated_get(graph)
         me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=graph)
@@ -565,63 +581,43 @@ def _source_copies(state, sources) -> tuple[list, list, BVHTree]:
         for i in used:
             _colour_socket(me.materials[i])
         used_slots.append(used)
-        m = kept
-        pts = MIO.positions(me, np.float64) @ np.array(m.to_3x3()).T + np.array(m.translation)
-        base = len(co)
-        co.extend(pts.tolist())
-        polys.extend(tuple(base + v for v in p.vertices) for p in me.polygons)
-    return objs, used_slots, BVHTree.FromPolygons(co, polys, epsilon=0.0)
+    return objs, used_slots
 
 
 def _ints(seq, attr) -> np.ndarray:
     return MIO.read(seq, attr, dtype=np.int32)
 
 
-def _cage(state, target, tree, reach) -> bpy.types.Object:
-    """The bake's cage: the target with each vertex moved out along its normal, so a ray from it (Blender's bake
-    casts from the cage in through the head and takes the first surface it meets) meets first the source surface
-    nearest to the head there along its normal, outside or inside, within `reach`:
+def _cages(state, target, nor, reach) -> tuple[bpy.types.Object, bpy.types.Object]:
+    """The bakes' two cages: the target with each vertex moved along the head's normal there (`nor`) by a hair, in,
+    then out. Blender's bake casts from the cage through the head point and takes the first surface it meets, so the
+    rays from the inner cage go out and meet the nearest source surface outside, those from the outer cage go in and
+    meet the nearest inside, each along the normal interpolated across the triangle. The nearer of the two is the
+    texel's. The hair is 0.1% of `reach`, and wide enough for 32-bit positions where the head lies: a source within
+    it of the head is met either way.
 
-    - a source nearer outside than inside: just past it (short of the next source surface out);
-    - a source nearer inside: barely off the head;
-    - none outside: `reach` out, where nothing lies before the head; so near the edge of a hole, rays between
-      this vertex and one past a source still start above the source.
-
-    A fixed extrusion starts every ray `reach` out: between the lips, under the nose, a ray would start beyond
-    another part's surface and take that colour instead."""
+    Starting both rays at the head is what keeps a farther surface out (#104): a cage set out per vertex, past the
+    nearest source surface there, passes above a second surface between two vertices whose heights differ, or where
+    the normals turn fast (the lid folds, the lip slit), and its rays take that one."""
     me = target.data
-    n = len(me.vertices)
     co = MIO.positions(me, np.float64)
-    nor = MIO.vertex_normals(me, np.float64)
-    lift = reach * 1e-3
-    out = np.full(n, reach)
-    for i in range(n):
-        p, d = Vector(co[i]), Vector(nor[i])
-        first = tree.ray_cast(p - d * lift, d, reach + lift)
-        inner = tree.ray_cast(p + d * lift, -d, reach + lift)
-        t_in = inner[3] - lift if inner[0] is not None else np.inf
-        if first[0] is None:
-            continue
-        t_out = first[3] - lift
-        if t_in < t_out:
-            out[i] = lift
-            continue
-        nxt = tree.ray_cast(first[0] + d * lift, d, reach)
-        room = (nxt[3] + lift) if nxt[0] is not None else reach
-        out[i] = min(reach, t_out + min(0.25 * reach, 0.45 * room))
-    cm = me.copy()
-    obj = bpy.data.objects.new("MFB Transfer Cage (temporary)", cm)
-    state.objects.append((obj, cm))
-    state.context.scene.collection.objects.link(obj)
-    MIO.set_positions(cm, co + nor * np.maximum(out, lift)[:, None])
-    cm.update()
-    return obj
+    hair = max(reach * 1e-3, 4e-6 * float(np.abs(co).max()))
+    cages = []
+    for side, name in ((-1.0, "Inner"), (1.0, "Outer")):
+        cm = me.copy()
+        obj = bpy.data.objects.new(f"MFB Transfer {name} Cage (temporary)", cm)
+        state.objects.append((obj, cm))
+        state.context.scene.collection.objects.link(obj)
+        MIO.set_positions(cm, co + nor * (side * hair))
+        cm.update()
+        cages.append(obj)
+    return cages[0], cages[1]
 
 
 def _bake(state, target, sources, image, material, cage=None, max_dist=0.0):
     """One Cycles emission bake into `image`, from the sources onto the target (or from the target itself). No
     margin: a texel no ray hit stays as it was (black), so coverage is only what the rays hit; the result is padded
-    past the islands afterwards (core.texture.pad). The cage is `cage` (see _cage), whatever the scene's bake
+    past the islands afterwards (core.texture.pad). The cage is `cage` (see _cages), whatever the scene's bake
     settings name."""
     layer = state.context.view_layer
     _target_into(material, image)
@@ -721,13 +717,13 @@ def transfer(context, arm, sources, size: int, distance_mm: float, rings: int) -
         scene = context.scene
         scene.render.engine = "CYCLES"
         scene.cycles.samples = 1
-        target = _target(state, head)
-        copies, used_slots, tree = _source_copies(state, sources)
-        cage = _cage(state, target, tree, reach)
+        target, normals = _target(state, head)
+        copies, used_slots = _source_copies(state, sources)
+        cages = _cages(state, target, normals, reach)   # rays going out, rays going in
         holder = _emitting(state.made)              # the target's material for the bakes from the sources
-        box = _box([target, cage, *copies], reach)
+        box = _box([target, *cages, *copies], reach)
 
-        # where each texel's ray hit, and the texel itself: coverage is a hit within the Ray Distance of the head
+        # where each texel's rays hit, and the texel itself: coverage is a hit within the Ray Distance of the head
         img = _new_image(state, "MFB Transfer Position (temporary)", size)
         _bake(state, target, [], img, _emitting(state.made, box=box))
         here = _read(state, img, rgb=True)
@@ -736,11 +732,18 @@ def transfer(context, arm, sources, size: int, distance_mm: float, rings: int) -
         position = _emitting(state.made, box=box)
         for o in copies:
             _set_materials(o, position)
-        img = _new_image(state, "MFB Transfer Hits (temporary)", size)
-        _bake(state, target, copies, img, holder, cage, 2 * reach)
-        hit = _read(state, img, rgb=True)
-        coverage = _covered(here, hit, island, box[1], reach)
-        del here, hit
+        far = []
+        for cage in cages:
+            img = _new_image(state, "MFB Transfer Hits (temporary)", size)
+            _bake(state, target, copies, img, holder, cage, 2 * reach)
+            hit = _read(state, img, rgb=True)
+            far.append(np.where(_covered(here, hit, island, box[1], reach),
+                                np.linalg.norm(hit - here, axis=2) * box[1], np.inf).astype(np.float32))
+            del hit
+        del here
+        coverage = np.isfinite(far[0]) | np.isfinite(far[1])
+        outside = far[0] <= far[1]                  # the nearer hit is the one going out
+        del far
 
         cache = {}
         for o, mats, used in zip(copies, painted, used_slots):
@@ -748,9 +751,18 @@ def transfer(context, arm, sources, size: int, distance_mm: float, rings: int) -
                 if mats[i] not in cache:
                     cache[mats[i]] = _emission_copy(mats[i], state.made, flat)
                 o.data.materials[i] = cache[mats[i]]
-        img = _new_image(state, "MFB Transfer Colour (temporary)", size)
-        _bake(state, target, copies, img, holder, cage, 2 * reach)
-        colour = _read(state, img, rgb=True)
+        colour = None
+        for cage, mine in zip(cages, (outside, ~outside)):
+            if not (coverage & mine).any():         # no texel takes this side
+                continue
+            img = _new_image(state, "MFB Transfer Colour (temporary)", size)
+            _bake(state, target, copies, img, holder, cage, 2 * reach)
+            side = _read(state, img, rgb=True)
+            colour = side if colour is None else np.where(mine[..., None], side, colour)
+            del side
+        if colour is None:
+            colour = np.zeros((size, size, 3), np.float32)
+        del outside
 
         attr = target.data.color_attributes.new(REGION_ATTR, "FLOAT_COLOR", "POINT")
         MIO.set_colours(attr, _rgba(region))
@@ -791,8 +803,8 @@ def _set_materials(obj, mat):
 
 def _covered(here, hit, island, size, reach) -> np.ndarray:
     """Coverage, per texel: its ray hit a source (`hit`, the position bake from the sources, 0 for no hit) within
-    `reach` of the texel itself (`here`); both positions are encoded in a cube of side `size`. The cage may start
-    rays up to `reach` out and they run 2 x `reach`, so a hit deeper than `reach` inside the head is dropped here."""
+    `reach` of the texel itself (`here`); both positions are encoded in a cube of side `size`. The rays start at the
+    head and run 2 x `reach`, so a hit farther than `reach` either way is dropped here."""
     return (hit.max(axis=2) > 0) & island & (np.linalg.norm(hit - here, axis=2) * size <= reach * (1 + 1e-3))
 
 
@@ -822,9 +834,8 @@ def _rgba(values) -> np.ndarray:
 class MFB_OT_texture_transfer(bpy.types.Operator):
     """Bake the base colour of the selected meshes onto the head's UVs, into a new texture the head material shows
     (its base colour texture and wrinkle maps stay as they are). Each point takes the colour of the selected mesh
-    nearest to it along its normal (picked at the head's vertices, so a nearer piece smaller than one face of the
-    head can be missed), within the Ray Distance and the face region (or the head's MFB Texture Region vertex
-    group): elsewhere the head keeps its own base colour"""
+    nearest to it along its normal, outside or inside, within the Ray Distance and the face region (or the head's
+    MFB Texture Region vertex group): elsewhere the head keeps its own base colour"""
     bl_idname = "mfb.expr_texture_transfer"
     bl_label = "Transfer Texture"
     bl_options = {"REGISTER", "UNDO"}

@@ -17,7 +17,7 @@ from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
 from mfb.blender import expression_ui as XU, pose_ui, rig  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble  # noqa: E402
-from mfb.core import dna_edit as E, expression as X  # noqa: E402
+from mfb.core import dna_edit as E, expression as X, normals as N, wrap as W  # noqa: E402
 from mfb.dna.reader import read_dna  # noqa: E402
 
 head_path, out = sys.argv[sys.argv.index("--") + 1:][:2]
@@ -252,6 +252,160 @@ try:
     check("neutral reshape stored, joints matched, LODs carried", abs(moved - 1.0) < 0.05 and abs(lod_shift - 0.1) < 0.01,
           f"face root moved {moved:.3f} mm, LOD1 moved {lod_shift * 10:.3f} mm")
 
+    # --- the skin around the eyes raised: what sits on it follows, the eyeballs only with Eyes and Teeth Follow (#102)
+    def lod0(d, name):
+        return np.array(d.meshes[d.definition.mesh_names.index(f"{name}_lod0_mesh")].positions, float)
+
+    def eye_world(name):
+        o = next(o for o in arm.children if o.type == "MESH" and o.data.name.split(".")[0] == f"{name}_lod0_mesh")
+        p = XU._world(o, XU._basis_coords(o))
+        return (p.min(0) + p.max(0)) / 2
+
+    def lift_eyes():
+        """The head's Basis 2 mm up within 18 mm of each eyeball's centre, fading out by 30 mm; then Apply Neutral."""
+        p = XU._world(head, XU._basis_coords(head))
+        d = np.min([np.linalg.norm(p - eye_world(n), axis=1) for n in ("eyeLeft", "eyeRight")], axis=0)
+        t = np.clip((0.030 - d) / 0.012, 0, 1)
+        XU._set_basis(head, XU._local(head, p + (t * t * (3 - 2 * t))[:, None] * [0, 0, 0.002]))
+        before = XU._dna(arm)
+        return before, bpy.ops.mfb.expr_apply_neutral(), XU._dna(arm)
+
+    def followed(before, after, name):
+        """How far the mesh moved against the head skin nearest to it (medians, DNA units)."""
+        h0 = np.array(before.meshes[mi].positions, float)
+        skin = np.linalg.norm(np.array(after.meshes[mi].positions, float) - h0, axis=1)
+        tree = __import__("mathutils").kdtree.KDTree(len(h0))
+        for i, v in enumerate(h0):
+            tree.insert(v, i)
+        tree.balance()
+        r = lod0(before, name)
+        own = np.linalg.norm(lod0(after, name) - r, axis=1)
+        return float(np.median(own)), float(np.median([skin[tree.find(v)[1]] for v in r]))
+
+    def eye_joints(d):
+        at, names = W.joints_at(d), d.definition.joint_names
+        return np.array([at[names.index(j)] for j in ("FACIAL_L_Eye", "FACIAL_R_Eye")])
+
+    def ball_centres(d):
+        return np.array([(lambda p: (p.min(0) + p.max(0)) / 2)(lod0(d, n)) for n in ("eyeLeft", "eyeRight")])
+
+    st.match_joints = st.transfer_lods = True
+    check("Eyes and Teeth Follow is off by default", not getattr(st, "follow_eyes", True))
+    before, done, after = lift_eyes()
+    for name in ("eyelashes", "eyeEdge", "eyeshell"):
+        own, skin = followed(before, after, name)
+        check(f"Apply Neutral: {name} follows the skin under it", done == {"FINISHED"} and skin > 0.1
+              and abs(own - skin) < 0.1 * skin, f"moved {own * 10:.3f} mm, the skin under it {skin * 10:.3f} mm")
+    balls = max(np.abs(lod0(after, n) - lod0(before, n)).max() for n in ("eyeLeft", "eyeRight"))
+    drift = np.linalg.norm(eye_joints(after) - eye_joints(before), axis=1).max()
+    check("without Eyes and Teeth Follow, the eyeballs and their joints stay", balls < 1e-6 and drift < 1e-6,
+          f"eyeballs {balls * 10:.4f} mm, eye joints {drift * 10:.4f} mm")
+    st.follow_eyes = True
+    before, done, after = lift_eyes()
+    went = np.linalg.norm(ball_centres(after) - ball_centres(before), axis=1)
+    off = np.linalg.norm((eye_joints(after) - ball_centres(after)) - (eye_joints(before) - ball_centres(before)), axis=1)
+    own, skin = followed(before, after, "eyelashes")
+    check("with it, the eyeballs follow the lids, their joints with them", done == {"FINISHED"} and went.min() > 0.05
+          and (off < 0.05 * went).all() and abs(own - skin) < 0.1 * skin,
+          f"eyeballs moved {went.round(3)}, joints off {off.round(4)} cm; lashes {own:.3f}, skin {skin:.3f} cm")
+
+    def assembled(name):
+        return next(o for o in arm.children if o.type == "MESH" and o.data.name.split(".")[0] == f"{name}_lod0_mesh")
+
+    def corner_normals(obj):
+        """(Blender's corner normals of the object, those its DNA mesh gives) for the working DNA."""
+        d, me = XU._dna(arm), obj.data
+        m = d.meshes[int(obj["mfb_mesh_index"])]
+        n = np.empty(len(me.loops) * 3, np.float32)
+        me.corner_normals.foreach_get("vector", n)
+        return n.reshape(-1, 3), XU._space(arm, d).directions(m.normals[m.layout_normals[np.concatenate(m.faces)]])
+
+    worst = {n: float(N.angles(*corner_normals(assembled(n))).max()) for n in ("eyelashes", "eyeshell", "eyeEdge")}
+    check("the parts that followed the lids have the normals their DNA meshes give", max(worst.values()) < 0.1,
+          ", ".join(f"{n} up to {a:.3f} degrees off" for n, a in worst.items()))
+
+    # the line between the lips lifted: with Eyes and Teeth Follow the teeth and the joints inside them go with it,
+    # the eyes stay
+    line = W.Head(XU._dna(arm).meshes[mi]).loops["line"]
+    p = XU._world(head, XU._basis_coords(head))
+    t = np.clip((0.045 - np.linalg.norm(p - p[line].mean(0), axis=1)) / 0.015, 0, 1)
+    XU._set_basis(head, XU._local(head, p + (t * t * (3 - 2 * t))[:, None] * [0, 0, 0.002]))
+    before = XU._dna(arm)
+    done, after = bpy.ops.mfb.expr_apply_neutral(), XU._dna(arm)
+    lips = (np.array(after.meshes[mi].positions, float) - np.array(before.meshes[mi].positions, float))[line].mean(0)
+    teeth = (lod0(after, "teeth") - lod0(before, "teeth")).mean(0)
+    j = before.definition.joint_names.index("FACIAL_C_TeethUpper")
+    upper = W.joints_at(after)[j] - W.joints_at(before)[j]
+    balls = np.linalg.norm(ball_centres(after) - ball_centres(before), axis=1).max()
+    drift = np.linalg.norm(eye_joints(after) - eye_joints(before), axis=1).max()
+    size = np.linalg.norm(lips)
+    check("with it, the teeth and FACIAL_C_TeethUpper follow the lips, the eyes stay", done == {"FINISHED"}
+          and size > 0.15 and np.linalg.norm(teeth - lips) < 0.1 * size and np.linalg.norm(upper - lips) < 0.1 * size
+          and balls < 1e-3 and drift < 1e-3, f"lips {lips.round(3)}, teeth {teeth.round(3)}, FACIAL_C_TeethUpper "
+          f"{upper.round(3)} cm; eyeballs {balls:.1e}, eye joints {drift:.1e} cm")
+    st.follow_eyes = False
+
+    # --- the lashes edited in Blender only, then the chin sculpted: the edit stays, and the lashes, far from the chin,
+    # don't move. Then the lids lifted: the lashes move from where Blender has them, and their DNA mesh gets that
+    lashes = assembled("eyelashes")
+    edited = XU._world(lashes, XU._basis_coords(lashes))
+    edited[::2, 2] -= 0.001                                     # every other vertex 1 mm down
+    XU._set_basis(lashes, XU._local(lashes, edited))
+    edited = XU._basis_coords(lashes).copy()
+    p = XU._world(head, XU._basis_coords(head))
+    eye = (eye_world("eyeLeft") + eye_world("eyeRight")) / 2
+    front = np.sign(eye[1] - p[:, 1].mean())                    # the way the face looks, along Y
+    band = np.flatnonzero((np.abs(p[:, 2] - (eye[2] - 0.11)) < 0.01) & (np.abs(p[:, 0] - eye[0]) < 0.01))
+    chin = p[band[np.argmax(front * p[band, 1])]]
+    t = np.clip((0.030 - np.linalg.norm(p - chin, axis=1)) / 0.010, 0, 1)
+    XU._set_basis(head, XU._local(head, p + (t * t * (3 - 2 * t))[:, None] * [0, 0.002 * front, 0]))
+    before = XU._dna(arm)
+    done, after = bpy.ops.mfb.expr_apply_neutral(), XU._dna(arm)
+    reshaped = np.linalg.norm(np.array(after.meshes[mi].positions) - before.meshes[mi].positions, axis=1).max()
+    kept = float(np.abs(XU._basis_coords(lashes) - edited).max())
+    same = float(np.abs(lod0(after, "eyelashes") - lod0(before, "eyelashes")).max())
+    check("the chin sculpted: an edit of the lashes in Blender stays, and the lashes don't move, there or in the DNA",
+          done == {"FINISHED"} and reshaped > 0.15 and kept == 0 and same == 0,
+          f"chin moved {reshaped * 10:.2f} mm; lashes {kept * 1000:.4f} mm in Blender, {same * 10:.4f} in the DNA")
+    has = XU._world(lashes, XU._basis_coords(lashes))
+    before, done, after = lift_eyes()
+    move = XU._world(lashes, XU._basis_coords(lashes)) - has
+    space = XU._space(arm, after)
+    shown = float(np.abs(XU._to_blender(space, lod0(after, "eyelashes")) - XU._basis_coords(lashes)).max())
+    check("the lids lifted: the edited lashes go up with them, the edit kept, and their DNA mesh is what Blender shows",
+          done == {"FINISHED"} and np.median(move[:, 2]) > 0.001 and np.abs(move[:, :2]).max() < 1e-5
+          and shown < 1e-6, f"up {np.median(move[:, 2]) * 1000:.3f} mm (median), across up to "
+          f"{np.abs(move[:, :2]).max() * 1000:.4f} mm; the DNA's {shown * 1000:.5f} mm from Blender's")
+
+    # a copy of the lashes under the armature: they stay, with a warning, and the rest is applied. A copy of an eyeball
+    # with Eyes and Teeth Follow on refuses, as for the head
+    twin = lashes.copy()
+    lashes.users_collection[0].objects.link(twin)
+    try:
+        before, done, after = lift_eyes()
+        stayed = float(np.abs(lod0(after, "eyelashes") - lod0(before, "eyelashes")).max())
+        edge = float(np.abs(lod0(after, "eyeEdge") - lod0(before, "eyeEdge")).max())
+        check("a copy of the lashes: they stay, and Apply Neutral goes on for the rest", done == {"FINISHED"}
+              and stayed == 0 and edge > 0.05, f"lashes {stayed * 10:.4f} mm, eye edge {edge * 10:.3f} mm")
+    finally:
+        bpy.data.objects.remove(twin)
+    ball = assembled("eyeLeft")
+    twin = ball.copy()
+    ball.users_collection[0].objects.link(twin)
+    st.follow_eyes = True
+    p, why = XU._basis_coords(head).copy(), ""
+    try:
+        before = XU._dna(arm)
+        lift_eyes()
+    except RuntimeError as exc:                     # an operator's ERROR report raises in the background
+        why = str(exc)
+    finally:
+        bpy.data.objects.remove(twin)
+        st.follow_eyes = False
+        XU._set_basis(head, p)
+    check("a copy of an eyeball with Eyes and Teeth Follow on: refused, the DNA as it was",
+          "2 meshes for eyeLeft_lod0_mesh" in why and XU._dna(arm) is before, why)
+
     # --- skin weights, copy joints
     st.mode = "SKIN"
     vg = head.vertex_groups[0]
@@ -283,10 +437,17 @@ try:
     check("bookmarks: presets, apply, export, import", n_eyes > 10 and applied == 1.0 and len(st.bookmarks) > n_eyes)
     bpy.ops.mfb.expr_rom()
     check("range-of-motion keys", bpy.context.scene.frame_end > 400, f"{bpy.context.scene.frame_end} frames")
+    st.follow_eyes = True
     bpy.ops.mfb.expr_settings_file(save=True, filepath=str(out / "settings.json"))
-    st.propagation = "CARRY"
+    st.propagation, st.follow_eyes = "CARRY", False
     bpy.ops.mfb.expr_settings_file(save=False, filepath=str(out / "settings.json"))
-    check("settings save and load", st.propagation == "KEEP" and json.loads((out / "settings.json").read_text())["locked"])
+    saved = json.loads((out / "settings.json").read_text())
+    check("settings save and load", st.propagation == "KEEP" and st.follow_eyes and saved["locked"])
+    del saved["follow_eyes"]
+    (out / "settings_old.json").write_text(json.dumps(saved))
+    st.follow_eyes = False
+    bpy.ops.mfb.expr_settings_file(save=False, filepath=str(out / "settings_old.json"))
+    check("a settings file without Eyes and Teeth Follow leaves it as it is", not st.follow_eyes)
     st.file_path = str(out / "edited_head.dna")
     bpy.ops.mfb.expr_save_dna()
     back = read_dna(out / "edited_head.dna", meshes={mi})
