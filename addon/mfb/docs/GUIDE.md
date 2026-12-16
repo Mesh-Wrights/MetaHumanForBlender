@@ -93,7 +93,8 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   say), or, with **Any Topology**, from any head (a sculpt, a scan, a generated model): place it over
   the character's, click **Place Landmarks** and then the points it asks for (left and right are the character's; <kbd>Enter</kbd>
   finishes), then **Neutral From Mesh**. The head is wrapped onto it, with its eyes, teeth and
-  lashes (the joints inside the eyes and teeth go with them, even with Match Joints off), and the
+  lashes (the joints inside the eyes and teeth go with them, even with Match Joints off, but the
+  lower lip's turn, which sits on the jaw's hinge and stays with the jaw), and the
   status line gives the fit and whether the eyes and mouth still close. **Face
   Region Only** leaves out the skull, for a head with hair. Correct the landmarks and click again:
   the new wrap replaces the last one. **Fit Report** measures how far

@@ -151,6 +151,90 @@ probe = np.zeros((head.count, 3))
 probe[7] = 1.0
 check("the solver's diagonal is the bending's", np.abs(plate(probe)[7] - plate.diagonal[7]).max() < 1e-6 * plate.diagonal[7])
 
+# --- the head onto itself (#101): landmarks where it has them, on its own surface, move nothing. Nor do those of the
+# head turned, scaled and moved anything but with it, the details of its lines turned too
+own = ellipsoid(np.ones(3), np.zeros(3))            # the made-up head's surface: its vertices are on it
+size = head.size(ball)
+shown = head.shown(ball)
+on_lines = np.unique(np.concatenate(list(head.lines.values())))
+ids, goal = W.targets(head, ball, shown, own)
+check("landmarks where the head has them, on its own surface: no line moves (#101)",
+      np.isin(on_lines, ids).all() and np.abs(goal - ball[ids]).max() < 1e-9 * size,
+      f"{len(ids)} vertices held, up to {np.abs(goal - ball[ids]).max() / size:.1e} of the face")
+itself = W.wrap(head, ball, shown, own)
+off = np.linalg.norm(itself - ball, axis=1)
+check("the head wrapped onto itself stays as it is: its lines, all its points, nothing turned over",
+      off[on_lines].max() < 1e-6 * size and off.max() < 1e-6 * size and not W.folds(head, ball, itself).any(),
+      f"lines up to {off[on_lines].max() / size:.1e} of the face, all up to {off.max() / size:.1e}")
+
+def turned_by(angle):
+    """A turn of `angle` radians about an axis that is none of X, Y or Z."""
+    axis = np.array([0.3, 0.8, 0.5]) / np.linalg.norm([0.3, 0.8, 0.5])
+    k = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+    return np.eye(3) + np.sin(angle) * k + (1 - np.cos(angle)) * k @ k
+
+
+for angle in (0.1, 0.4):                            # misplaced refuses past 25 degrees (0.44 rad)
+    def moved(q, t=turned_by(angle)):
+        return (1.3 * np.asarray(q) + [0.2, -0.4, 0.1]) @ t.T
+    ids, goal = W.targets(head, ball, {k: moved(v[None])[0] for k, v in shown.items()}, lambda q: (q, None))
+    off = np.linalg.norm(goal - moved(ball[ids]), axis=1)
+    check(f"the head turned by {angle} rad, scaled and moved: its lines go with it, their details turned too",
+          off.max() < 1e-9 * 1.3 * size, f"up to {off.max() / (1.3 * size):.1e} of the face")
+ear = {**shown, "ear_top_l": shown["ear_top_l"] + [0.0, 0.0, 0.12 * size]}  # placed far from where it goes
+ids, goal = W.targets(head, ball, ear, own)
+held = dict(zip(ids.tolist(), goal))
+off = max(float(np.abs(held[i] - ball[i]).max()) for i in on_lines.tolist())
+check("a landmark elsewhere doesn't turn the lines: an ear's, misplaced", off < 1e-9 * size,
+      f"up to {off / size:.1e} of the face")
+
+# --- joints at one place (#101): the lower lip's turn on the jaw's hinge, in a DNA in cm or in m
+NAMES = ["root", "jaw", "hinge", "near", "neck", "on_neck"]
+
+
+def skeleton(unit, hinge=(0.0, 0.0, 0.0)):
+    """A stand-in for a DNA: the jaw and the neck followed by vertices, the hinge and on_neck at their places (the
+    hinge `hinge` cm off), near 50 micrometres from the jaw, all under a root at the origin. In `unit` (cm or m)."""
+    s = 1.0 if unit == "cm" else 0.01
+    at = np.array([[0, 0, 0], [0, -2, -3], np.add([0, -2, -3], hinge), [0, -2, -2.995], [0, 0, -6], [0, 0, -6.0]]) * s
+    mesh = SimpleNamespace(skin_weights=[np.array([1.0])] * 3 + [np.array([0.6, 0.4])],
+                           skin_joints=[np.array([1]), np.array([1]), np.array([4]), np.array([4, 1])])
+    return SimpleNamespace(
+        definition=SimpleNamespace(joint_names=NAMES, joint_parents=np.zeros(len(NAMES), np.intp),
+                                   neutral_translations=at, neutral_rotations=np.zeros((len(NAMES), 3))),
+        descriptor=SimpleNamespace(rotation_unit="degrees", translation_unit=unit), meshes=[mesh])
+
+
+skin_move = np.array([[0, 0, -1.0], [0, 0, -1.0], [1.0, 0, 0], [0.5, 0, -0.5]])        # in cm
+neck_fixed = np.array([n == "neck" for n in NAMES])
+jn = {n: i for i, n in enumerate(NAMES)}
+in_cm = X.match_joints(skeleton("cm"), 0, skin_move, fixed=neck_fixed)
+check("a joint no vertex follows moves as the one at its very place: the lower lip's turn with the jaw",
+      np.abs(in_cm[jn["hinge"]] - in_cm[jn["jaw"]]).max() < 1e-12 and np.abs(in_cm[jn["jaw"]]).max() > 0.5,
+      in_cm[jn["hinge"]].tolist())
+check("one 50 micrometres away is at another place: it moves as its parent",
+      np.abs(in_cm[jn["near"]] - in_cm[jn["root"]]).max() < 1e-12
+      and np.abs(in_cm[jn["near"]] - in_cm[jn["jaw"]]).max() > 0.1, in_cm[jn["near"]].tolist())
+check("one at the place of a joint that doesn't move stays too, whatever that joint's vertices do",
+      np.abs(in_cm[jn["on_neck"]]).max() == 0 and np.abs(in_cm[jn["neck"]]).max() == 0, in_cm[jn["on_neck"]].tolist())
+in_m = X.match_joints(skeleton("m"), 0, skin_move * 0.01, fixed=neck_fixed)
+check("the same in a DNA in metres: one place within a micrometre, not within a micrometre of a metre",
+      np.abs(in_m - 0.01 * in_cm).max() < 1e-12 and abs(X.same_place(skeleton("m")) - 1e-6) < 1e-18
+      and abs(X.same_place(skeleton("cm")) - 1e-4) < 1e-16, f"up to {np.abs(in_m - 0.01 * in_cm).max():.1e} m off")
+apart = skeleton("cm", hinge=(0, 0.7, 0))           # a wrap of 1.1.0 took the lower lip's turn 7 mm off the hinge
+assembled = X._joints_at(skeleton("cm"))            # where the DNA assembled has the joints
+rejoined = X.rejoin(apart, 0, X.match_joints(apart, 0, skin_move, fixed=neck_fixed, rest=assembled), assembled,
+                    keep=neck_fixed)
+ends = X._joints_at(apart) + rejoined
+unjoined = X._joints_at(apart) + X.match_joints(apart, 0, skin_move, fixed=neck_fixed)
+check("a pivot pulled apart goes back together, with the DNA assembled to tell it; without, it stays apart",
+      np.abs(ends[jn["hinge"]] - ends[jn["jaw"]]).max() < 1e-12
+      and np.abs(ends[jn["jaw"]] - unjoined[jn["jaw"]]).max() < 1e-12
+      and np.linalg.norm(unjoined[jn["hinge"]] - unjoined[jn["jaw"]]) > 0.5,
+      f"{np.linalg.norm(ends[jn['hinge']] - ends[jn['jaw']]):.1e} cm apart, "
+      f"{np.linalg.norm(unjoined[jn['hinge']] - unjoined[jn['jaw']]):.2f} without")
+check("and one that doesn't move keeps its place", np.abs(rejoined[jn["neck"]]).max() == 0)
+
 # --- wrap the made-up head onto an ellipsoid over it
 radii, centre = np.array([1.15, 1.3, 1.1]), np.array([0.02, -0.05, 0.08])
 surface = ellipsoid(radii, centre)
@@ -334,6 +418,47 @@ if paths:
                                  for e in zip(v[:-1].tolist(), v[1:].tolist())))
     shown = h.shown(p)
     check("every landmark has its place on it", set(shown) == set(W.KEYS) and W.misplaced(h, p, shown) == "")
+    closed = {k: v for k, v in shown.items() if not k.startswith("line_low")}
+    low = np.concatenate([h.lines["line_low_l"], h.lines["line_low_r"]])
+    for what, placed in (("open", shown), ("closed", closed)):
+        ids, goal = W.targets(h, p, placed, lambda q: (q, None))
+        off = np.linalg.norm(goal - p[ids], axis=1)
+        lower = np.isin(ids, low)
+        gap = max(np.linalg.norm(W._at_length(p[h.lines[f"line_up_{s}"]], W._along(p[h.lines[f"line_up_{s}"]]),
+                                             W._along(p[h.lines[f"line_low_{s}"]])) - p[h.lines[f"line_low_{s}"]],
+                                 axis=1).max() for s in "lr") if what == "closed" else 0.0
+        check(f"landmarks placed where the head has them ({what} mouth): no line moves (#101), but a closed mouth's "
+              f"lower lip, onto the upper", off[~lower].max() < 1e-9 and off[lower].max() < gap + 1e-9,
+              f"{len(ids)} vertices, up to {off[~lower].max() * 10:.1e} mm, the lower lip {off[lower].max() * 10:.2f} mm "
+              f"(apart by {gap * 10:.2f} mm)")
+    # the head turned, scaled and moved, every landmark placed where it has them: its lines go with it exactly, the
+    # details of the lines turned too. With the mouth closed, but the lower lip, which goes onto the upper
+    turn = np.array([[np.cos(0.4), -np.sin(0.4), 0], [np.sin(0.4), np.cos(0.4), 0], [0, 0, 1]])
+    for what, f in (("scaled by 1.1 and moved", lambda q: 1.1 * q + [0.5, -2.0, 1.0]),
+                    ("also turned 0.4 rad", lambda q: (1.1 * q + [0.5, -2.0, 1.0]) @ turn.T)):
+        size = h.size(f(p))
+        for mouth, placed in (("open", shown), ("closed", closed)):
+            ids, goal = W.targets(h, p, {k: f(v[None])[0] for k, v in placed.items()}, lambda q: (q, None))
+            off = np.linalg.norm(goal - f(p[ids]), axis=1)
+            lower = np.isin(ids, low) if mouth == "closed" else np.zeros(len(ids), bool)
+            check(f"the head {what}, its mouth {mouth}: its lines go with it" + (", but the lower lip, onto the upper"
+                  if mouth == "closed" else ""), off[~lower].max() < 1e-9 * size
+                  and (off[lower].max() < 1.1 * gap + 1e-9 * size if lower.any() else True),
+                  f"up to {off[~lower].max() / size:.1e} of the face"
+                  + (f", the lower lip {off[lower].max() * 10:.2f} mm" if lower.any() else ""))
+    metres = copy.copy(d)                               # the same head in metres: the same joints at one place
+    metres.descriptor = copy.copy(d.descriptor)
+    metres.descriptor.translation_unit_id = 1
+    metres.definition = copy.copy(d.definition)
+    metres.definition.neutral_translations = np.asarray(d.definition.neutral_translations, np.float64) * 0.01
+    metres.meshes = [None if m is None else copy.copy(m) for m in d.meshes]
+    for m in (m for m in metres.meshes if m is not None):
+        m.positions = np.asarray(m.positions, np.float64) * 0.01
+    pairs = [X.shared_pivots(x, 0) for x in (d, metres)]
+    check("in a DNA in metres, the same joints share a pivot, and are the teeth's", metres.descriptor.translation_unit
+          == "m" and all((a == b).all() for a, b in zip(*pairs)) and len(pairs[0][0]) > 0
+          and all((a[2] == b[2]).all() for a, b in zip(W.rigid(d, 0), W.rigid(metres, 0))),
+          f"{len(pairs[0][0])} pairs in cm, {len(pairs[1][0])} in m")
     left = np.array([shown[k] for k in W.KEYS if k.endswith("_l")])
     right = np.array([shown[k[:-1] + "r"] for k in W.KEYS if k.endswith("_l")])
     check("the left ones face the right ones, at +X", (left[:, 0] > 0.05).all()
@@ -359,6 +484,18 @@ if paths:
     check("the eyes and the teeth are among what follows", {"FACIAL_L_Eye", "FACIAL_R_Eye", "FACIAL_L_EyelidUpperA",
                                                             "FACIAL_C_TeethUpper", "FACIAL_C_Tongue1"} <= names
           and not {"FACIAL_C_Jaw", "head"} & names)
+    # the lower lip's turn sits on the jaw's hinge: it stays with the jaw however the mouth grows, not with the teeth,
+    # which grow about the lips (#101)
+    wide = p.copy()
+    wide[:, 0] *= 1.1                                       # a mouth 10% wider: the teeth grow by 10% about the lips
+    wide[:, 1] -= 0.3                                       # and 3 mm lower, the jaw with it
+    hinge, jaw = (d.definition.joint_names.index(n) for n in ("FACIAL_C_LowerLipRotation", "FACIAL_C_Jaw"))
+    _, joints = W.followers(d, 0, h, p, wide, fixed)
+    moves = X.match_joints(d, 0, wide - p, fixed=fixed)
+    check("the lower lip's turn isn't the teeth's: Match Joints moves it with the jaw, whose hinge it is",
+          hinge not in joints and "FACIAL_C_TeethLower" in {d.definition.joint_names[j] for j in joints}
+          and np.abs(moves[hinge] - moves[jaw]).max() < 1e-9 and np.abs(moves[jaw]).max() > 0.01,
+          f"the jaw moved {np.round(moves[jaw], 3)}, the lower lip's turn {np.round(moves[hinge], 3)}")
     bad = copy.copy(d.meshes[0])
     bad.uvs = np.asarray(bad.uvs) * 0.5
     try:

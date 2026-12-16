@@ -8,8 +8,11 @@ move the face, the eyes and the mouth still close, and the Fit Report is written
 same on a character with its body, in centimetres: the neck seam stays on the body, and Face Region Only keeps the
 hair of the source out of the skull. Between the two, a head wrapped with Match Joints off: the joints inside the
 eyes and the teeth still follow them, at every LOD, wrapped again too, and Joints Matching leaves them there;
-the face's own stay. With Same Topology, the eyes, the teeth and the joints inside them stay (#99).
+the face's own stay. With Same Topology, the eyes, the teeth and the joints inside them stay (#99). Wrapped onto its
+own surface, a head keeps its lines, nothing turns over and its eyes close as they did; a lower lip's turn pulled off
+the jaw's hinge, as a wrap of 1.1.0 left it, goes back on it (#101).
 """
+import copy
 import sys
 import traceback
 from pathlib import Path
@@ -547,7 +550,11 @@ try:
     centre = (was["eyeLeft",].min(0) + was["eyeLeft",].max(0)) / 2
     radius = np.linalg.norm(was["eyeLeft",] - centre, axis=1).mean()
     in_eye = [n for n in names if n not in on_head and np.linalg.norm(before[n] - centre) < radius]
-    in_teeth = sorted(skin("teeth", "saliva") - on_head)
+    # a joint of the teeth's at the very place of one of the face's is the jaw's hinge (the lower lip's turn): it goes
+    # with the jaw, not the teeth (#101)
+    hinge = {n: o for n in skin("teeth", "saliva") - on_head for o in on_head
+             if np.linalg.norm(before[n] - before[o]) < 1e-6}
+    in_teeth = sorted(skin("teeth", "saliva") - on_head - set(hinge))
 
     def kept(joints, which):
         """How far the joints are, at most, from where the part's own scale and move takes them; and that scale."""
@@ -601,6 +608,12 @@ try:
           err is None and face_moved() > 1e-4 and max(eye, teeth) < 1e-5,
           f"{err or ''}the face's up to {1000 * face_moved():.1f} mm, the eye's {eye:.1e} m off, "
           f"the teeth's {teeth:.1e}")
+    after = bones(arm)
+    apart_mm = {n: 1000 * float(np.linalg.norm(after[n] - after[o])) for n, o in hinge.items()}
+    check("and the lower lip's turn stays on the jaw's hinge, however wide the mouth grew (#101)",
+          hinge == {"FACIAL_C_LowerLipRotation": "FACIAL_C_Jaw"} and max(apart_mm.values()) < 1e-3
+          and np.linalg.norm(after["FACIAL_C_Jaw"] - before["FACIAL_C_Jaw"]) > 1e-4,
+          f"{hinge}: {apart_mm} mm apart")
     # which joints are inside an eyeball: those the DNA assembled has there. An eyeball moved and grown without the
     # face's joints (a wrap with Match Joints off) would take in the lids' and lashes' around it
     dna = XU._dna(arm)
@@ -649,6 +662,81 @@ try:
     check("off, then Joints Matching: the same", err is None and by_matching > 1e-3 and inside_moved() < 1e-7,
           f"{err or ''}Joints Matching moved the face's joints up to {1000 * by_matching:.2f} mm, the eyes' and "
           f"teeth's are {inside_moved():.1e} m from where they were")
+
+    # ------------------------------------------------------------------ the head onto its own surface (#101)
+    # each of its triangles split in three at its centre: the same surface in another topology, with the 30 landmarks
+    # a closed mouth takes where the head has them. Its lines stay, but the lower lip's, which goes onto the upper's;
+    # nothing turns over, and the eyes and mouth close as they did
+    arm, st, head = start("identity", head_dna=head_path, lods={0})
+    dna = XU._dna(arm)
+    info = W.Head(dna.meshes[0])
+    p = basis(head)
+    head.data.calc_loop_triangles()
+    tri = np.array([t.vertices[:] for t in head.data.loop_triangles])
+    middle = len(p) + np.arange(len(tri))
+    me = bpy.data.meshes.new("exact")
+    me.from_pydata(np.concatenate([p, p[tri].mean(1)]).tolist(), [], np.concatenate(
+        [np.column_stack([tri[:, i], tri[:, (i + 1) % 3], middle]) for i in range(3)]).tolist())
+    exact = bpy.data.objects.new("exact", me)
+    ctx.scene.collection.objects.link(exact)
+    ctx.view_layer.update()
+    put_landmarks(exact, info.shown(p))
+    shut = W.closing(dna, 0, info)
+    st.source_mesh, st.source_topology, st.wrap_face_only = exact, "ANY", True
+    st.match_joints = st.transfer_lods = True
+    err = run(bpy.ops.mfb.expr_neutral_from_mesh)
+    after = XU._dna(arm)
+    mm = XU._cm_per_unit(after) * 10.0
+    was, now = (np.asarray(d.meshes[0].positions, np.float64) for d in (dna, after))
+    shift = np.linalg.norm(now - was, axis=1) * mm
+    lower = np.concatenate([info.lines[f"line_low_{s}"][1:] for s in "lr"])     # their corners are the upper's too
+    lines = np.setdiff1d(np.concatenate(list(info.lines.values())), lower)
+    gap = max(np.linalg.norm(W._at_length(was[info.lines[f"line_up_{s}"]], W._along(was[info.lines[f"line_up_{s}"]]),
+                                         W._along(was[info.lines[f"line_low_{s}"]])) - was[info.lines[f"line_low_{s}"]],
+                             axis=1).max() for s in "lr") * mm
+    turned_over = int(W.folds(info, was, now).sum())
+    closes = W.closing(after, 0, info)
+    eyes = max(abs(closes[k][0] - shut[k][0]) * mm for k in ("left eye", "right eye"))
+    check("the head wrapped onto its own surface: its lines stay, nothing turns over, the eyes close as they did (#101)",
+          err is None and shift[lines].max() < 0.01 and shift[lower].max() < gap + 0.01 and turned_over == 0
+          and eyes < 0.05 and closes["mouth"][0] <= shut["mouth"][0] + 1e-6,
+          f"{err or ''}lines up to {shift[lines].max():.4f} mm, the lower lip {shift[lower].max():.2f} (the lips "
+          f"{gap:.2f} apart), median {np.median(shift):.4f}, max {shift.max():.2f}; {turned_over} faces turned over; "
+          f"eyes closing {eyes:.3f} mm off, the mouth {shut['mouth'][0] * mm:.2f} then {closes['mouth'][0] * mm:.2f}")
+
+    # a character wrapped by 1.1.0: its lower lip's turn went with the teeth, 7 mm off the jaw's hinge. Apply Neutral
+    # and Joints Matching put it back on the hinge, which the DNA assembled has it on
+    jn = after.definition.joint_names
+    hinge, jaw = jn.index("FACIAL_C_LowerLipRotation"), jn.index("FACIAL_C_Jaw")
+
+    def pull_apart():
+        d, space = copy.deepcopy(XU._dna(arm)), XU._space(arm, XU._dna(arm))
+        off = np.zeros((len(jn), 3))
+        off[hinge] = [0.0, 0.0, 0.7 / XU._cm_per_unit(d)]
+        XU.X.apply_joint_moves(d, off)
+        XU._move_bones(arm, d, space, off)
+        pose_ui.replace_dna(arm, "head", d)
+        XU.ex_commit(ctx, "the lower lip's turn pulled off the jaw's hinge")
+
+    def hinge_off():
+        """How far the lower lip's turn is from the jaw's hinge, in mm: in the DNA, and as the bones have it."""
+        at, b = W.joints_at(XU._dna(arm)), bones(arm)
+        return (float(np.linalg.norm(at[hinge] - at[jaw])) * XU._cm_per_unit(XU._dna(arm)) * 10,
+                1000 * float(np.linalg.norm(b["FACIAL_C_LowerLipRotation"] - b["FACIAL_C_Jaw"])))
+    pull_apart()
+    split = hinge_off()
+    world = basis(head)
+    chin = np.linalg.norm(world - world[info.vertex["chin"]], axis=1) < 0.02
+    XU._set_basis(head, XU._local(head, world + np.where(chin, 0.001, 0.0)[:, None] * [0.0, -1.0, 0.0]))
+    err = run(bpy.ops.mfb.expr_apply_neutral)
+    applied = hinge_off()
+    pull_apart()
+    err = err or run(bpy.ops.mfb.expr_match_joints)
+    matched = hinge_off()
+    check("a lower lip's turn pulled off the jaw's hinge goes back on it: Apply Neutral, Joints Matching (#101)",
+          err is None and min(split) > 6.9 and max(*applied, *matched) < 1e-3,
+          f"{err or ''}{split[0]:.2f} mm off, then {applied[0]:.1e} mm (bones {applied[1]:.1e}) after Apply Neutral, "
+          f"{matched[0]:.1e} (bones {matched[1]:.1e}) after Joints Matching")
 
     # ------------------------------------------------------------------ with its body, in centimetres
     if len(character) == 2:

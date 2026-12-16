@@ -267,10 +267,73 @@ def propagate(dna: DNA, graph, control: int, mesh_index: int, rest_delta: np.nda
 # --------------------------------------------------------------------------- neutral, joints, LODs
 
 
+SAME_PLACE_CM = 1e-4       # joints nearer than this (1 µm) are at one place, as the DNA put them
+
+
+def same_place(dna: DNA) -> float:
+    """SAME_PLACE_CM in the DNA's units (its translations are in cm or in m)."""
+    from .space import UNIT_TO_METRES
+    return SAME_PLACE_CM / 100.0 / UNIT_TO_METRES.get(dna.descriptor.translation_unit, 0.01)
+
+
+def _joints_at(dna: DNA) -> np.ndarray:
+    """(J, 3) where the joints are at rest, in the DNA's space."""
+    from .skeleton import local_matrices, world_matrices
+    d = dna.definition
+    return world_matrices(local_matrices(d.neutral_translations, d.neutral_rotations,
+                                         degrees=dna.descriptor.rotation_unit == "degrees"), d.joint_parents)[:, :3, 3]
+
+
+def _skinned(dna: DNA, mesh_index: int, min_weight: float) -> np.ndarray:
+    """(J bools) the joints that some vertex of the mesh follows, by a weight of `min_weight` at least."""
+    out = np.zeros(len(dna.definition.joint_names), bool)
+    for w, j in zip(dna.meshes[mesh_index].skin_weights, dna.meshes[mesh_index].skin_joints):
+        w = np.asarray(w)
+        out[np.asarray(j)[(w >= min_weight) & (w > 0)]] = True
+    return out
+
+
+def shared_pivots(dna: DNA, mesh_index: int, rest: np.ndarray | None = None,
+                  min_weight: float = 0.05) -> tuple[np.ndarray, np.ndarray]:
+    """(joints no vertex of the mesh follows, for each the one some do at its very place): the pairs the DNA puts on
+    one pivot, such as the lower lip's turn on the jaw's hinge. Where they are is told by `rest` (J, 3, DNA units): the
+    joints of the DNA the character was assembled from, which has them together even where an earlier edit pulled
+    them apart; the DNA's own joints by default."""
+    ok = _skinned(dna, mesh_index, min_weight)
+    lone, has = np.flatnonzero(~ok), np.flatnonzero(ok)
+    if not (len(lone) and len(has)):
+        return np.zeros(0, np.intp), np.zeros(0, np.intp)
+    at = _joints_at(dna) if rest is None else np.asarray(rest, np.float64)
+    gap = np.linalg.norm(at[lone][:, None, :] - at[has][None, :, :], axis=2)
+    k = gap.argmin(1)
+    twin = gap[np.arange(len(lone)), k] <= same_place(dna)
+    return lone[twin], has[k[twin]]
+
+
+def rejoin(dna: DNA, mesh_index: int, moves: np.ndarray, rest: np.ndarray | None = None,
+           keep: np.ndarray | None = None) -> np.ndarray:
+    """`moves` (J, 3, DNA units, for the DNA's joints as they are), each pair of shared_pivots that is apart ending at
+    one place: the first goes where the second does. That puts back a pivot an earlier edit pulled apart (a wrap of
+    1.1.0 moved the lower lip's turn with the teeth, away from the jaw's hinge). `keep` (J bools): joints left with
+    their move, such as those shared with the body, or those a part carries. Changes `moves` and returns it."""
+    lone, twin = shared_pivots(dna, mesh_index, rest)
+    if keep is not None:
+        lone, twin = lone[~keep[lone]], twin[~keep[lone]]
+    if len(lone):
+        at = _joints_at(dna)
+        apart = np.linalg.norm(at[twin] - at[lone], axis=1) > same_place(dna)
+        lone, twin = lone[apart], twin[apart]
+        moves[lone] = at[twin] + moves[twin] - at[lone]
+    return moves
+
+
 def match_joints(dna: DNA, mesh_index: int, displacement: np.ndarray, min_weight: float = 0.05,
-                 fixed: np.ndarray | None = None) -> np.ndarray:
+                 fixed: np.ndarray | None = None, rest: np.ndarray | None = None) -> np.ndarray:
     """Least-squares joint moves (J, 3) for a neutral-mesh displacement (P, 3), in DNA units. `fixed` (J bools):
-    joints that don't move (those the head shares with the body), whatever their vertices do."""
+    joints that don't move (those the head shares with the body), whatever their vertices do. A joint no vertex
+    follows moves as the one at its very place that some do (the lower lip's turn at the jaw's hinge; see
+    shared_pivots, which `rest` goes to), else as the mean of its descendants that some do, else as its parent. To
+    also put back together a pair that is apart, see rejoin."""
     m = dna.meshes[mesh_index]
     J = len(dna.definition.joint_names)
     num = np.zeros((J, 3)); den = np.zeros(J)
@@ -281,9 +344,17 @@ def match_joints(dna: DNA, mesh_index: int, displacement: np.ndarray, min_weight
     out = np.zeros((J, 3))
     ok = den > 0
     out[ok] = num[ok] / den[ok, None]
-    # joints with no skinned vertices: mean of their skinned descendants, else their parent's move
+    # joints with no skinned vertices: the move of a skinned one at their very place (two joints the DNA puts on one
+    # pivot stay on it; one that doesn't move keeps the other there too), else the mean of their skinned descendants,
+    # else their parent's move
     from .skeleton import topo_order
-    parents = dna.definition.joint_parents
+    d = dna.definition
+    set_ = ok.copy()
+    lone, twin = shared_pivots(dna, mesh_index, rest, min_weight)
+    held = np.zeros(J, bool) if fixed is None else np.asarray(fixed, bool)
+    out[lone] = np.where(held[twin, None], 0.0, out[twin])
+    set_[lone] = True
+    parents = d.joint_parents
     order = topo_order(parents)
     acc = np.where(ok[:, None], out, 0.0); cnt = ok.astype(float)
     for j in reversed(order):
@@ -291,7 +362,7 @@ def match_joints(dna: DNA, mesh_index: int, displacement: np.ndarray, min_weight
         if p != j:
             acc[p] += acc[j]; cnt[p] += cnt[j]
     for j in order:
-        if ok[j]:
+        if set_[j]:
             continue
         p = int(parents[j])
         if cnt[j] > 0:

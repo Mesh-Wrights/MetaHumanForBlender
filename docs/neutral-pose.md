@@ -96,7 +96,8 @@ keeping its own vertices, rig and expressions.
 4. **Click Neutral From Mesh.** It takes about 15 seconds. Then Apply Neutral runs, with the same
    options as above. The eyeballs, teeth, tongue and eyelashes, and their joints, go with the new
    face. The joints inside the eyes and the teeth always follow them: with **Match Joints** off,
-   only the face's own joints stay where they were. The eyes and the teeth move at every LOD, even
+   only the face's own joints stay where they were. The lower lip's turn is the exception: it sits on
+   the jaw's hinge and moves with the jaw, not the teeth. The eyes and the teeth move at every LOD, even
    with **Update Lower LODs** off, because all their LODs share those joints.
 5. **Read the status line.** It gives the [Fit Report](#measure-the-fit-to-a-reference-mesh)
    against your head, then says whether the eyes and the mouth still close. If not, a warning gives
@@ -282,6 +283,11 @@ removes the added nodes.
   eyes or the mouth, so nothing is said about them: check them by eye.
 - **"… doesn't have the MetaHuman head's LOD 0 topology"** (Any Topology). The character's DNA has
   a head of another topology or UV layout: its landmarks can't be found.
+- **The lower lip opens around the wrong point after a wrap made with 1.1.0.** That version moved
+  the lower lip's turn with the teeth, off the jaw's hinge. Click **Neutral From Mesh** again, or
+  **Apply Neutral** after your next edit, with **Match Joints** on: the turn goes back on the hinge.
+  This needs the DNA file the character was assembled from, at the same place, to know which joints
+  share a pivot.
 - **The expression list is empty.** Click the refresh button next to the rig picker.
 - **"Pick a reference mesh…"**, **"… is the head itself"** or **"… has no faces"** (Fit
   Report). Pick another mesh than `head_lod0_mesh`, one with faces.
