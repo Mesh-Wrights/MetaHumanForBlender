@@ -7,7 +7,9 @@ so each point of the head takes the source surface nearest to it along its norma
 margin:
 
 1. positions: each texel's own, and the point its ray hit: coverage is a hit within the Ray Distance of the head,
-   whatever colour was found there; the texels holding a position are the head's UV islands;
+   whatever colour was found there; the texels holding a position are the head's UV islands. A texel whose ray
+   passed a nearer source surface before its hit (the cage between two vertices can start rays beyond one, along
+   the lids and the lips: #104) takes its colour from the texels around it that met the nearest (_farther);
 2. colour: each source material's base colour, as emission, so no lighting is baked in;
 3. region: where the transferred colour is wanted: the head's "MFB Texture Region" vertex group (weights), or the
    face region core.fit.face_region gives, feathered across the mesh (core.texture.feather).
@@ -44,6 +46,7 @@ REGION_GROUP = "MFB Texture Region"
 PROP = "mfb_texture_transfer"   # on the head material: what the transfer relinked; on its nodes: the record's token
 OUT_NODE = "MFB Transferred Base Color"  # the image node holding the transferred texture
 REGION_ATTR = "MFB Texture Region"      # on the temporary target mesh only
+NEAR_ATTR = "MFB Nearest Source"       # likewise: how far the nearest source surface is (_farther)
 
 
 class Refused(Exception):
@@ -577,7 +580,7 @@ def _ints(seq, attr) -> np.ndarray:
     return MIO.read(seq, attr, dtype=np.int32)
 
 
-def _cage(state, target, tree, reach) -> bpy.types.Object:
+def _cage(state, target, tree, reach) -> tuple[bpy.types.Object, np.ndarray]:
     """The bake's cage: the target with each vertex moved out along its normal, so a ray from it (Blender's bake
     casts from the cage in through the head and takes the first surface it meets) meets first the source surface
     nearest to the head there along its normal, outside or inside, within `reach`:
@@ -588,21 +591,27 @@ def _cage(state, target, tree, reach) -> bpy.types.Object:
       this vertex and one past a source still start above the source.
 
     A fixed extrusion starts every ray `reach` out: between the lips, under the nose, a ray would start beyond
-    another part's surface and take that colour instead."""
+    another part's surface and take that colour instead.
+
+    Also gives how far the nearest source surface is from each vertex along its normal, either way (2 x `reach`
+    where none is): see _farther."""
     me = target.data
     n = len(me.vertices)
     co = MIO.positions(me, np.float64)
     nor = MIO.vertex_normals(me, np.float64)
     lift = reach * 1e-3
     out = np.full(n, reach)
+    near = np.full(n, 2 * reach)
     for i in range(n):
         p, d = Vector(co[i]), Vector(nor[i])
         first = tree.ray_cast(p - d * lift, d, reach + lift)
         inner = tree.ray_cast(p + d * lift, -d, reach + lift)
         t_in = inner[3] - lift if inner[0] is not None else np.inf
         if first[0] is None:
+            near[i] = min(near[i], t_in)
             continue
         t_out = first[3] - lift
+        near[i] = min(t_in, t_out)
         if t_in < t_out:
             out[i] = lift
             continue
@@ -615,7 +624,30 @@ def _cage(state, target, tree, reach) -> bpy.types.Object:
     state.context.scene.collection.objects.link(obj)
     MIO.set_positions(cm, co + nor * np.maximum(out, lift)[:, None])
     cm.update()
-    return obj
+    return obj, np.maximum(near, 0.0)
+
+
+def _farther(here, hit, covered, expected, tree, size, lo, reach) -> np.ndarray:
+    """The texels whose ray took a source surface farther from the head than the nearest along the ray, either way
+    (h x w booleans). `here`, `hit`: the texel's and its hit's position, encoded in the cube (`lo`, `size`);
+    `expected`: how far the nearest surface is there, as the vertices around have it. Only texels that hit much
+    farther than that are cast again, from the texel towards its hit and away from it."""
+    far = np.linalg.norm(hit - here, axis=2) * size
+    suspect = covered & (far > 1.1 * expected + 2e-3 * reach)
+    wrong = np.zeros(covered.shape, bool)
+    lo = np.asarray(lo, np.float64)
+    for y, x in zip(*np.nonzero(suspect)):
+        o = here[y, x].astype(np.float64) * size + lo
+        d = hit[y, x].astype(np.float64) * size + lo - o
+        length = float(np.linalg.norm(d))
+        if length <= 0.0:
+            continue
+        d /= length
+        short = length - max(2e-3 * reach, 0.02 * length)   # a surface met before that is nearer than the hit
+        p, v = Vector(o), Vector(d)
+        if tree.ray_cast(p, v, short)[0] is not None or tree.ray_cast(p, -v, short)[0] is not None:
+            wrong[y, x] = True
+    return wrong
 
 
 def _bake(state, target, sources, image, material, cage=None, max_dist=0.0):
@@ -723,7 +755,7 @@ def transfer(context, arm, sources, size: int, distance_mm: float, rings: int) -
         scene.cycles.samples = 1
         target = _target(state, head)
         copies, used_slots, tree = _source_copies(state, sources)
-        cage = _cage(state, target, tree, reach)
+        cage, near = _cage(state, target, tree, reach)
         holder = _emitting(state.made)              # the target's material for the bakes from the sources
         box = _box([target, cage, *copies], reach)
 
@@ -740,7 +772,13 @@ def transfer(context, arm, sources, size: int, distance_mm: float, rings: int) -
         _bake(state, target, copies, img, holder, cage, 2 * reach)
         hit = _read(state, img, rgb=True)
         coverage = _covered(here, hit, island, box[1], reach)
-        del here, hit
+        attr = target.data.color_attributes.new(NEAR_ATTR, "FLOAT_COLOR", "POINT")
+        MIO.set_colours(attr, _rgba(np.clip(near / (2 * reach), 0.0, 1.0)))
+        img = _new_image(state, "MFB Transfer Nearest (temporary)", size)
+        _bake(state, target, [], img, _emitting(state.made, attribute=attr.name))
+        expected = _read(state, img) * 2 * reach
+        wrong = _farther(here, hit, coverage, expected, tree, box[1], box[0], reach)
+        del here, hit, expected
 
         cache = {}
         for o, mats, used in zip(copies, painted, used_slots):
@@ -751,6 +789,11 @@ def transfer(context, arm, sources, size: int, distance_mm: float, rings: int) -
         img = _new_image(state, "MFB Transfer Colour (temporary)", size)
         _bake(state, target, copies, img, holder, cage, 2 * reach)
         colour = _read(state, img, rgb=True)
+        if wrong.any():                             # from the texels around that met the nearest surface
+            right = coverage & ~wrong
+            colour = np.where(wrong[..., None], T.pad(colour, right, max(4, size // 256)), colour)
+            reached = T.pad(right[..., None].astype(np.float32), right, max(4, size // 256))[..., 0] > 0
+            coverage &= ~wrong | reached
 
         attr = target.data.color_attributes.new(REGION_ATTR, "FLOAT_COLOR", "POINT")
         MIO.set_colours(attr, _rgba(region))

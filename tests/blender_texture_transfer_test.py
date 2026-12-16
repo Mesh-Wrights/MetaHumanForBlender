@@ -830,6 +830,46 @@ try:
           and b3.inputs["Base Color"].links[0].from_node.get(TT.PROP), at(px7, P3))
     run(bpy.ops.mfb.expr_texture_restore)
 
+    # --- two sources, one in front of the other: each texel takes the nearer, also along the lids and the lips,
+    # where the cage between two vertices starts rays beyond the nearer one (#104). Offset along the vertex normals,
+    # the farther source folds back over the nearer one in the tightest creases, where it is the nearest: so a few
+    # texels stay blue. Before the fix, on the archetype at 1024: 0.58% all over, 1.06% along the lips
+    from mfb.core import wrap as W
+    near_lips = np.zeros(len(world), bool)
+    shape = W.Head(dna_mesh)
+    for k in ("line", "lip"):
+        near_lips[shape.loops[k]] = True
+    near_lips = np.linalg.norm(world[:, None, :] - world[near_lips][None, :, :], axis=2).min(1) < 0.4 * cm
+
+    def layer(name, mm, rgb, keep=None):
+        polys = [list(p.vertices) for p in me.polygons]
+        if keep is not None:
+            polys = [p for p in polys if keep[p].all()]
+        m_ = bpy.data.meshes.new(name)
+        m_.from_pydata((world + 0.1 * cm * mm * normals).tolist(), [], polys)
+        m_.materials.append(flat_mat(name, rgb))
+        o_ = bpy.data.objects.new(name, m_)
+        bpy.context.scene.collection.objects.link(o_)
+        return o_
+    for case, red_mm, blue_mm, far, most in (
+            ("all over: 0.3 mm out, 1.2 mm out", 0.3, 1.2, None, 0.3),
+            ("along the lips: 0.3 mm out, 0.6 mm out", 0.3, 0.6, near_lips, 0.3)):
+        red = layer("Red layer", red_mm, (1.0, 0.0, 0.0))
+        blue = layer("Blue layer", blue_mm, (0.0, 0.0, 1.0), far)
+        select_only(head, red, blue)
+        bpy.context.view_layer.objects.active = head
+        r = run(bpy.ops.mfb.expr_texture_transfer)
+        px8 = linear_px(transferred(mat)) if TT.PROP in mat else np.zeros((S, S, 3))
+        reds = (px8[..., 0] > 0.5) & (px8[..., 2] < 0.1)
+        blues = (px8[..., 2] > px8[..., 0]) & (px8[..., 2] > 0.5)
+        share = 100.0 * blues.sum() / max(1, reds.sum() + blues.sum())
+        check(f"two sources, {case}: the texels take the nearer, but where the farther folds back over it",
+              r == {"FINISHED"} and reds.sum() > 100000 and share < most,
+              f"{r}: {int(reds.sum())} red texels, {int(blues.sum())} blue ({share:.2f}%, under {most}%)")
+        run(bpy.ops.mfb.expr_texture_restore)
+        for o_ in (red, blue):
+            bpy.data.meshes.remove(o_.data)
+
     # --- an unsaved .blend: the image is packed, and kept by a fake user (Restore leaves it without another)
     packed = bpy.data.images.new("MFB packed check", 8, 8, float_buffer=True)   # as the transfer makes it
     packed.pixels.foreach_set(np.full(8 * 8 * 4, 0.5, np.float32))
