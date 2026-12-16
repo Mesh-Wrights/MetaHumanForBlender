@@ -15,7 +15,10 @@ Each rig in the file has a row with two buttons:
 
 - **Face Board:** you animate the knobs on the board beside the head. This is the normal choice.
 - **Raw Attributes:** you animate the control attributes on `FACIAL_C_FacialRoot` directly.
-  These are the same curves Unreal reads.
+  These are the same curves Unreal reads. A value you set without a key stays until you change
+  it, through frame changes and renders; once an attribute is keyed, its keys play over it, as for
+  any property in Blender. Characters assembled before 1.1.1 had every attribute keyed at frame 0:
+  switching to Raw Attributes removes those keys, as long as none of them was changed.
 
 Only one of them drives the face at a time. If you move a knob and the face doesn't follow, check
 that **Face Board** is chosen here (see [below](#if-something-doesnt-work)).

@@ -313,6 +313,8 @@ class MFB_OT_set_drive(bpy.types.Operator):
             self.report({"ERROR"}, rig.baked_message(arm))
             return {"CANCELLED"}
         arm[rig.PROP_DRIVE] = self.mode
+        if self.mode == "RAW":
+            rig.drop_seed_keys(arm)
         rig.update_rig(arm, force=True)
         return {"FINISHED"}
 

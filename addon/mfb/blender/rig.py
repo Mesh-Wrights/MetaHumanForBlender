@@ -906,7 +906,9 @@ def setup_rig(arm: bpy.types.Object, collection: bpy.types.Collection, lod: int 
     arm[PROP_LOD] = lod
     arm[PROP_DRIVE] = "BOARD"
 
-    # face-root attributes Unreal reads as animation curves, keyed at frame 0
+    # face-root attributes Unreal reads as animation curves (export_ue.bake_face_curves reads them on each frame).
+    # Not keyed: a key would put each one back at its value on every frame change, and in Raw Attributes mode a value
+    # set without one (Preview Selected, a bookmark, by hand) would last until the next frame change or render (#105)
     root = _face_root(arm)
     if root is not None:
         for name in dna.definition.raw_control_names:
@@ -940,7 +942,6 @@ def setup_rig(arm: bpy.types.Object, collection: bpy.types.Collection, lod: int 
     arm[PROP_RIG] = True
     forget(arm, "head")
     update_rig(arm, force=True)
-    key_face_root(arm, frame=0)
     return board
 
 
@@ -959,6 +960,46 @@ def key_face_root(arm, frame: int | None = None) -> int:
             root.keyframe_insert(f'["{key}"]', frame=frame, group=FACE_ROOT)
             count += 1
     return count
+
+
+def _own_fcurves(idb):
+    """(the F-curve collection, its F-curves) of the datablock's own action: from Blender 4.4, in its slot's channel
+    bag. (None, []) without one."""
+    ad = idb.animation_data
+    act = ad.action if ad is not None else None
+    if act is None:
+        return None, []
+    slot = getattr(ad, "action_slot", None)
+    if getattr(act, "layers", None) is not None and slot is not None:
+        for layer in act.layers:
+            for strip in layer.strips:
+                bag = strip.channelbag(slot) if hasattr(strip, "channelbag") else None
+                if bag is not None:
+                    return bag.fcurves, list(bag.fcurves)
+        if not hasattr(act, "fcurves"):
+            return None, []
+    return (act.fcurves, list(act.fcurves)) if hasattr(act, "fcurves") else (None, [])
+
+
+def drop_seed_keys(arm) -> int:
+    """Remove the keys assembly put on the face root before 1.1.1: every float attribute keyed once, at frame 0, at
+    the neutral face's value (0, but 1 for the w of a joint's quaternion: head_qw, neck_01_qw, ...). On each frame
+    change and render they put every attribute back, so in Raw Attributes mode a value set without a key (Preview
+    Selected, a bookmark, by hand) didn't last (#105). Only when all of the face root's F-curves are that, unchanged:
+    once any is keyed elsewhere, or at another value, they are the user's animation and stay. Gives how many F-curves
+    went."""
+    fcurves, curves = _own_fcurves(arm)
+    head = f'pose.bones["{FACE_ROOT}"]["'
+    seed = [fc for fc in curves if fc.data_path.startswith(head)]
+
+    def neutral(fc) -> float:
+        return 1.0 if fc.data_path[len(head):-2].endswith("_qw") else 0.0
+    if not seed or any(len(fc.keyframe_points) != 1 or len(fc.modifiers)
+                       or tuple(fc.keyframe_points[0].co) != (0.0, neutral(fc)) for fc in seed):
+        return 0
+    for fc in seed:
+        fcurves.remove(fc)
+    return len(seed)
 
 
 def key_face_board(arm, frame: int | None = None) -> int:
@@ -1006,8 +1047,12 @@ def _hold_edits() -> None:
 
 @bpy.app.handlers.persistent
 def _on_load(*_args) -> None:
-    """A newly opened file has new objects: drop cached rigs, then evaluate once."""
+    """A newly opened file has new objects: drop cached rigs, then evaluate once. A face in Raw Attributes mode loses
+    the keys assembly used to put on its face root (drop_seed_keys)."""
     clear_cache()
+    for arm in bpy.data.objects:
+        if arm.type == "ARMATURE" and arm.get(PROP_RIG) and arm.get(PROP_DRIVE) == "RAW" and not baked(arm):
+            drop_seed_keys(arm)
     _hold_edits()
     _on_update()
 

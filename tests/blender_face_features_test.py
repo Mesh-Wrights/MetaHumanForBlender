@@ -25,6 +25,7 @@ res = assemble(AssembleOptions(head_dna=head, name="T"))
 arm = res["armatures"]["head"]
 root = arm.pose.bones[rig.FACE_ROOT]
 floats = [k for k in root.keys() if isinstance(root[k], float)]
+assembled = {k: float(root[k]) for k in floats}     # what assembly before 1.1.1 keyed at frame 0
 def fcurves_of(obj):
     ad = obj.animation_data
     if not ad or not ad.action:
@@ -198,3 +199,72 @@ check("Reset Face keeps the switches", abs(sw_board.mfb_switch - 0.5) < 1e-6 and
       and abs(rig.look_at(arm) - 1.0) < 1e-6)
 
 print("key board:", rig.key_face_board(arm, frame=10), "channels keyed")
+
+# Raw Attributes: a value set without a key stays through a frame change and a render; keys still play (#105)
+sc = bpy.context.scene
+blink = rig.raw_attr_name("CTRL_expressions.eyeBlinkL")
+check("assembly keys no face root attribute", not [fc for fc in fcurves if rig.FACE_ROOT in fc.data_path])
+lid = arm.pose.bones["FACIAL_L_EyelidUpperA"]
+
+
+def lid_z():
+    bpy.context.view_layer.update()
+    return (arm.matrix_world @ lid.matrix).translation.z
+
+
+def render():
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.render.resolution_x = sc.render.resolution_y = 32
+    if sc.camera is None:
+        cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+        sc.collection.objects.link(cam)
+        sc.camera = cam
+    bpy.ops.render.render()
+
+
+def face_root_curves():
+    return [fc for fc in fcurves_of(arm) if fc.data_path.startswith(f'pose.bones["{rig.FACE_ROOT}"]')]
+
+
+st = sc.mfb_expr
+st.armature = arm
+bpy.ops.mfb.expr_refresh()
+st.expr_index = [e.name for e in st.expressions].index("eyeBlinkL")
+open_z = lid_z()
+bpy.ops.mfb.expr_preview()
+closed_z = lid_z()
+sc.frame_set(sc.frame_current + 1)
+after_frame = float(root[blink]), lid_z()
+render()
+after_render = float(root[blink]), lid_z()
+print(f"  lid z open {open_z:.5f}, previewed {closed_z:.5f}, next frame {after_frame}, rendered {after_render}")
+check("Preview Selected in Raw Attributes mode stays through a frame change", after_frame[0] == 1.0
+      and abs(after_frame[1] - closed_z) < 1e-6 and abs(closed_z - open_z) > 1e-4)
+check("... and a render", after_render[0] == 1.0 and abs(after_render[1] - closed_z) < 1e-6)
+
+# a character assembled before 1.1.1: every face root attribute keyed at frame 0, as assembly left it
+def seed():
+    bpy.ops.mfb.set_drive(armature=arm.name, mode="BOARD")
+    for k, v in assembled.items():
+        root[k] = v
+    return rig.key_face_root(arm, frame=0)
+
+
+print(f"  assembly left the face root attributes at up to {max(map(abs, assembled.values()))}")
+seeded = seed()
+check("Raw Attributes drops the keys assembly used to put on the face root", len(face_root_curves()) == seeded > 300
+      and bpy.ops.mfb.set_drive(armature=arm.name, mode="RAW") == {"FINISHED"} and not face_root_curves())
+root[blink] = 1.0
+sc.frame_set(sc.frame_current + 1)
+check("... so a value set by hand stays", float(root[blink]) == 1.0)
+
+# keys of the user's own stay and play
+seed()
+root[blink] = 1.0
+root.keyframe_insert(f'["{blink}"]', frame=5, group=rig.FACE_ROOT)
+bpy.ops.mfb.set_drive(armature=arm.name, mode="RAW")
+sc.frame_set(5)
+at5 = float(root[blink])
+sc.frame_set(0)
+check("but not keys of the user's: they stay and play", len(face_root_curves()) == seeded and at5 == 1.0
+      and float(root[blink]) == 0.0)

@@ -244,6 +244,7 @@ def _set_raw(arm, values: dict[str, float]) -> None:
     rt = rig.runtime(arm, "head")
     root = arm.pose.bones.get(rig.FACE_ROOT)
     arm[rig.PROP_DRIVE] = "RAW"
+    rig.drop_seed_keys(arm)                     # or the next frame change puts every attribute back at 0 (#105)
     for attr in rt.raw_attrs:
         if "_q" not in attr:
             root[attr] = float(values.get(attr, 0.0))
@@ -2100,6 +2101,7 @@ class MFB_OT_expr_rom(_ExprOp):
         root = arm.pose.bones.get(rig.FACE_ROOT)
         rt = rig.runtime(arm, "head")
         arm[rig.PROP_DRIVE] = "RAW"
+        rig.drop_seed_keys(arm)
         attrs = [a for a in rt.raw_attrs if "_q" not in a]
         exprs = [e for c, e in sorted(graph.items()) if not e.is_psd
                  and (not self.eyes_only or any(w in e.name.lower() for w in EYE_WORDS))]
