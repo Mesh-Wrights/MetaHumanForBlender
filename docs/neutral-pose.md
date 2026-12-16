@@ -89,7 +89,8 @@ keeping its own vertices, rig and expressions.
 4. **Click Neutral From Mesh.** It takes about 15 seconds. Then Apply Neutral runs, with the same
    options as above. The eyeballs, teeth, tongue and eyelashes, and their joints, go with the new
    face. The joints inside the eyes and the teeth always follow them: with **Match Joints** off,
-   only the face's own joints stay where they were. The eyes and the teeth move at every LOD, even
+   only the face's own joints stay where they were. The lower lip's turn is the exception: it sits on
+   the jaw's hinge and moves with the jaw, not the teeth. The eyes and the teeth move at every LOD, even
    with **Update Lower LODs** off, because all their LODs share those joints.
 5. **Read the status line.** It gives the [Fit Report](#measure-the-fit-to-a-reference-mesh)
    against your head, then says whether the eyes and the mouth still close. If not, a warning gives

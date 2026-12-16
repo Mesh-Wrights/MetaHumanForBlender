@@ -267,10 +267,15 @@ def propagate(dna: DNA, graph, control: int, mesh_index: int, rest_delta: np.nda
 # --------------------------------------------------------------------------- neutral, joints, LODs
 
 
+SAME_PLACE = 1e-4          # DNA units (cm): joints nearer than this are at one place, as the DNA put them
+
+
 def match_joints(dna: DNA, mesh_index: int, displacement: np.ndarray, min_weight: float = 0.05,
                  fixed: np.ndarray | None = None) -> np.ndarray:
     """Least-squares joint moves (J, 3) for a neutral-mesh displacement (P, 3), in DNA units. `fixed` (J bools):
-    joints that don't move (those the head shares with the body), whatever their vertices do."""
+    joints that don't move (those the head shares with the body), whatever their vertices do. A joint no vertex
+    follows moves as the one at its very place that some do (the lower lip's turn at the jaw's hinge), else as the
+    mean of its descendants that some do, else as its parent."""
     m = dna.meshes[mesh_index]
     J = len(dna.definition.joint_names)
     num = np.zeros((J, 3)); den = np.zeros(J)
@@ -281,9 +286,21 @@ def match_joints(dna: DNA, mesh_index: int, displacement: np.ndarray, min_weight
     out = np.zeros((J, 3))
     ok = den > 0
     out[ok] = num[ok] / den[ok, None]
-    # joints with no skinned vertices: mean of their skinned descendants, else their parent's move
-    from .skeleton import topo_order
-    parents = dna.definition.joint_parents
+    # joints with no skinned vertices: the move of a skinned one at their very place (two joints the DNA puts on one
+    # pivot stay on it), else the mean of their skinned descendants, else their parent's move
+    from .skeleton import local_matrices, topo_order, world_matrices
+    d = dna.definition
+    set_ = ok.copy()
+    lone, has = np.flatnonzero(~ok), np.flatnonzero(ok)
+    if len(lone) and len(has):
+        at = world_matrices(local_matrices(d.neutral_translations, d.neutral_rotations,
+                                           degrees=dna.descriptor.rotation_unit == "degrees"), d.joint_parents)[:, :3, 3]
+        gap = np.linalg.norm(at[lone][:, None, :] - at[has][None, :, :], axis=2)
+        k = gap.argmin(1)
+        twin = gap[np.arange(len(lone)), k] <= SAME_PLACE
+        out[lone[twin]] = out[has[k[twin]]]
+        set_[lone[twin]] = True
+    parents = d.joint_parents
     order = topo_order(parents)
     acc = np.where(ok[:, None], out, 0.0); cnt = ok.astype(float)
     for j in reversed(order):
@@ -291,7 +308,7 @@ def match_joints(dna: DNA, mesh_index: int, displacement: np.ndarray, min_weight
         if p != j:
             acc[p] += acc[j]; cnt[p] += cnt[j]
     for j in order:
-        if ok[j]:
+        if set_[j]:
             continue
         p = int(parents[j])
         if cnt[j] > 0:

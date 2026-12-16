@@ -547,7 +547,11 @@ try:
     centre = (was["eyeLeft",].min(0) + was["eyeLeft",].max(0)) / 2
     radius = np.linalg.norm(was["eyeLeft",] - centre, axis=1).mean()
     in_eye = [n for n in names if n not in on_head and np.linalg.norm(before[n] - centre) < radius]
-    in_teeth = sorted(skin("teeth", "saliva") - on_head)
+    # a joint of the teeth's at the very place of one of the face's is the jaw's hinge (the lower lip's turn): it goes
+    # with the jaw, not the teeth (#101)
+    hinge = {n: o for n in skin("teeth", "saliva") - on_head for o in on_head
+             if np.linalg.norm(before[n] - before[o]) < 1e-6}
+    in_teeth = sorted(skin("teeth", "saliva") - on_head - set(hinge))
 
     def kept(joints, which):
         """How far the joints are, at most, from where the part's own scale and move takes them; and that scale."""
@@ -601,6 +605,12 @@ try:
           err is None and face_moved() > 1e-4 and max(eye, teeth) < 1e-5,
           f"{err or ''}the face's up to {1000 * face_moved():.1f} mm, the eye's {eye:.1e} m off, "
           f"the teeth's {teeth:.1e}")
+    after = bones(arm)
+    apart_mm = {n: 1000 * float(np.linalg.norm(after[n] - after[o])) for n, o in hinge.items()}
+    check("and the lower lip's turn stays on the jaw's hinge, however wide the mouth grew (#101)",
+          hinge == {"FACIAL_C_LowerLipRotation": "FACIAL_C_Jaw"} and max(apart_mm.values()) < 1e-3
+          and np.linalg.norm(after["FACIAL_C_Jaw"] - before["FACIAL_C_Jaw"]) > 1e-4,
+          f"{hinge}: {apart_mm} mm apart")
     # which joints are inside an eyeball: those the DNA assembled has there. An eyeball moved and grown without the
     # face's joints (a wrap with Match Joints off) would take in the lids' and lashes' around it
     dna = XU._dna(arm)

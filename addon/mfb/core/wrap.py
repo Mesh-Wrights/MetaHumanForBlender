@@ -18,7 +18,7 @@ from itertools import combinations
 
 import numpy as np
 
-from .expression import boundary_loops, lod_transfer
+from .expression import SAME_PLACE, boundary_loops, lod_transfer
 from .riglogic import RigLogic
 from .skeleton import euler_to_matrix, local_matrices, world_matrices
 
@@ -265,24 +265,30 @@ def targets(head: Head, points: np.ndarray, placed: dict, surface) -> tuple[np.n
     landmarks there (scaled as the line is), so landmarks placed where the head has them move nothing (#101). The
     lower lip of a closed mouth (its edge not placed) goes onto the upper lip's line, at the same share of the way."""
     goal: dict[int, np.ndarray] = {}
+    made: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     closed = not set(LOWER_LIP) <= set(placed)
-    for k, line in _LINES.items():
+
+    def shape(k: str) -> tuple[np.ndarray, np.ndarray]:
+        """Line k's new shape, as (share of the way, point) along it: put on the source once, so both lips of a
+        closed mouth take theirs from the same one."""
+        if k not in made:
+            line, rest = _LINES[k], points[head.lines[k]]
+            along = _along(rest)
+            own = [0.0, *((i + 1) / (len(line.mids) + 1) for i in range(len(line.mids))), 1.0]
+            mine = curve(_at_length(rest, along, own))      # the head's line, as its landmarks have it
+            c = curve(np.array([placed[key] for key in (line.start, *line.mids, line.end)]))
+            length = np.linalg.norm(np.diff(c, axis=0), axis=1).sum()
+            was = np.linalg.norm(np.diff(mine, axis=0), axis=1).sum()
+            u = np.union1d(np.linspace(0.0, 1.0, 129), along)
+            detail = _at_length(rest, along, u) - _at_length(mine, _along(mine), u)     # its shape off that curve
+            to = _at_length(c, _along(c), u) + detail * (length / was if was > 0 else 1.0)
+            to[1:-1] = surface(to[1:-1])[0]                 # the line runs on the source, not across its hollows
+            made[k] = u, to
+        return made[k]
+    for k in _LINES:
         chain = head.lines[k]
-        at = _along(points[chain])
-        if closed and k.startswith("line_low"):
-            k, line = k.replace("line_low", "line_up"), _LINES[k.replace("line_low", "line_up")]
-        rest = points[head.lines[k]]                        # the line this one goes onto: its own, or the upper lip's
-        along = _along(rest)
-        keys = [line.start, *line.mids, line.end]
-        own = [0.0, *((i + 1) / (len(line.mids) + 1) for i in range(len(line.mids))), 1.0]
-        mine = curve(_at_length(rest, along, own))          # the head's line, as its landmarks have it
-        c = curve(np.array([placed[key] for key in keys]))
-        length = np.linalg.norm(np.diff(c, axis=0), axis=1).sum()
-        was = np.linalg.norm(np.diff(mine, axis=0), axis=1).sum()
-        detail = _at_length(rest, along, at) - _at_length(mine, _along(mine), at)   # its shape off that curve
-        to = _at_length(c, _along(c), at) + detail * (length / was if was > 0 else 1.0)
-        to[1:-1] = surface(to[1:-1])[0]                     # the line runs on the source, not across its hollows
-        for i, q in zip(chain.tolist(), to):
+        u, to = shape(k.replace("line_low", "line_up") if closed else k)
+        for i, q in zip(chain.tolist(), _at_length(to, u, _along(points[chain]))):
             goal[i] = q
     for key, i in head.vertex.items():
         if key in placed:
@@ -646,13 +652,17 @@ def rigid(dna, mesh_index: int) -> list[tuple[tuple[str, ...], int, np.ndarray]]
     """The parts that move whole, with the joints inside them, for those the DNA has: [(their names, the mesh of the
     first at the LOD of the head's mesh `mesh_index`, (J,) bools: the joints inside)]. The joints inside are those no
     vertex of that head mesh follows: in an eyeball, those within it (the eye, its lids' pivots); in the teeth, those
-    that move the teeth or the saliva at any LOD (the teeth's and the tongue's). Every LOD of these parts shares them.
+    that move the teeth or the saliva at any LOD (the teeth's and the tongue's), but for one at the very place of a
+    joint the head mesh follows: the lower lip's turn, at the jaw's hinge, goes with the jaw (see
+    expression.match_joints), or a mouth made wider pushes the hinge back. Every LOD of these parts shares them.
     Which joints are within an eyeball is told by where they are: ask the DNA from before an eyeball moved without the
     face's joints, or others fall within it."""
     d = dna.definition
     lod = d.mesh_names[mesh_index].split("_lod")[1]
     parts, at = _parts(dna), joints_at(dna)
     head = _skinned(dna.meshes[mesh_index], len(at))
+    gap = np.linalg.norm(at[:, None, :] - at[head][None, :, :], axis=2) if head.any() else np.full((len(at), 1), np.inf)
+    hinge = gap.min(1) <= SAME_PLACE                                # at a place a joint of the head's is
     out = []
     for names in (("eyeLeft",), ("eyeRight",), ("teeth", "saliva")):
         k = next((k for k in parts.get(names[0], []) if d.mesh_names[k].split("_lod")[1] == lod), None)
@@ -666,6 +676,7 @@ def rigid(dna, mesh_index: int) -> list[tuple[tuple[str, ...], int, np.ndarray]]
             inside = np.zeros(len(at), bool)
             for i in (i for n in names for i in parts.get(n, [])):
                 inside |= _skinned(dna.meshes[i], len(at))
+            inside &= ~hinge
         out.append((names, k, inside & ~head))
     return out
 

@@ -380,6 +380,18 @@ if paths:
     check("the eyes and the teeth are among what follows", {"FACIAL_L_Eye", "FACIAL_R_Eye", "FACIAL_L_EyelidUpperA",
                                                             "FACIAL_C_TeethUpper", "FACIAL_C_Tongue1"} <= names
           and not {"FACIAL_C_Jaw", "head"} & names)
+    # the lower lip's turn sits on the jaw's hinge: it stays with the jaw however the mouth grows, not with the teeth,
+    # which grow about the lips (#101)
+    wide = p.copy()
+    wide[:, 0] *= 1.1                                       # a mouth 10% wider: the teeth grow by 10% about the lips
+    wide[:, 1] -= 0.3                                       # and 3 mm lower, the jaw with it
+    hinge, jaw = (d.definition.joint_names.index(n) for n in ("FACIAL_C_LowerLipRotation", "FACIAL_C_Jaw"))
+    _, joints = W.followers(d, 0, h, p, wide, fixed)
+    moves = X.match_joints(d, 0, wide - p, fixed=fixed)
+    check("the lower lip's turn isn't the teeth's: Match Joints moves it with the jaw, whose hinge it is",
+          hinge not in joints and "FACIAL_C_TeethLower" in {d.definition.joint_names[j] for j in joints}
+          and np.abs(moves[hinge] - moves[jaw]).max() < 1e-9 and np.abs(moves[jaw]).max() > 0.01,
+          f"the jaw moved {np.round(moves[jaw], 3)}, the lower lip's turn {np.round(moves[hinge], 3)}")
     bad = copy.copy(d.meshes[0])
     bad.uvs = np.asarray(bad.uvs) * 0.5
     try:
