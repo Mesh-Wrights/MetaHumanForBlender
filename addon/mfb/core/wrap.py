@@ -18,7 +18,7 @@ from itertools import combinations
 
 import numpy as np
 
-from .expression import SAME_PLACE, boundary_loops, lod_transfer
+from .expression import boundary_loops, lod_transfer, same_place
 from .riglogic import RigLogic
 from .skeleton import euler_to_matrix, local_matrices, world_matrices
 
@@ -262,11 +262,16 @@ def targets(head: Head, points: np.ndarray, placed: dict, surface) -> tuple[np.n
     """(head vertices, where they go) for the landmarks `placed` on the source ({key: point}). Along a line, the
     vertices keep their spacing, and the line its own shape between its landmarks: the curve through the placed ones
     (`curve`) gives where it runs, and each vertex keeps how far it is from the curve through the head's own
-    landmarks there (scaled as the line is), so landmarks placed where the head has them move nothing (#101). The
-    lower lip of a closed mouth (its edge not placed) goes onto the upper lip's line, at the same share of the way."""
+    landmarks there, scaled as the line is and turned as the landmarks of the eyes and the mouth are, all together:
+    landmarks placed where the head has them move nothing (#101), nor do those of the head turned, scaled and moved
+    anything but with it, and a landmark elsewhere (an ear's) doesn't turn them. The lower lip of a closed mouth (its
+    edge not placed) goes onto the upper lip's line, at the same share of the way."""
     goal: dict[int, np.ndarray] = {}
     made: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     closed = not set(LOWER_LIP) <= set(placed)
+    shown = head.shown(points)
+    keys = list(dict.fromkeys(k for o in _LINES.values() for k in (o.start, *o.mids, o.end) if k in placed))
+    turn = similarity(np.array([shown[k] for k in keys]), np.array([placed[k] for k in keys], np.float64))[1]
 
     def shape(k: str) -> tuple[np.ndarray, np.ndarray]:
         """Line k's new shape, as (share of the way, point) along it: put on the source once, so both lips of a
@@ -281,7 +286,7 @@ def targets(head: Head, points: np.ndarray, placed: dict, surface) -> tuple[np.n
             was = np.linalg.norm(np.diff(mine, axis=0), axis=1).sum()
             u = np.union1d(np.linspace(0.0, 1.0, 129), along)
             detail = _at_length(rest, along, u) - _at_length(mine, _along(mine), u)     # its shape off that curve
-            to = _at_length(c, _along(c), u) + detail * (length / was if was > 0 else 1.0)
+            to = _at_length(c, _along(c), u) + detail @ turn.T * (length / was if was > 0 else 1.0)
             to[1:-1] = surface(to[1:-1])[0]                 # the line runs on the source, not across its hollows
             made[k] = u, to
         return made[k]
@@ -662,7 +667,7 @@ def rigid(dna, mesh_index: int) -> list[tuple[tuple[str, ...], int, np.ndarray]]
     parts, at = _parts(dna), joints_at(dna)
     head = _skinned(dna.meshes[mesh_index], len(at))
     gap = np.linalg.norm(at[:, None, :] - at[head][None, :, :], axis=2) if head.any() else np.full((len(at), 1), np.inf)
-    hinge = gap.min(1) <= SAME_PLACE                                # at a place a joint of the head's is
+    hinge = gap.min(1) <= same_place(dna)                           # at a place a joint of the head's is
     out = []
     for names in (("eyeLeft",), ("eyeRight",), ("teeth", "saliva")):
         k = next((k for k in parts.get(names[0], []) if d.mesh_names[k].split("_lod")[1] == lod), None)

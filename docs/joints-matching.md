@@ -39,7 +39,10 @@ Each joint moves by the average movement of the vertices it skins. Vertices coun
 weight the joint has on them (the weight is squared), and weights under 0.05 are left out. A joint
 that skins no vertices moves with a skinned joint at its exact place (the lower lip's turn shares
 the jaw's hinge, so the two stay together), or else follows its skinned child joints, or else its
-parent. The joints keep their orientation; only their positions change.
+parent. Which joints share a place is read from the DNA the head was assembled from. Two that
+an earlier edit pulled apart go back together: a wrap made with version 1.1.0 moved the lower
+lip's turn with the teeth, off the jaw's hinge. The joints keep their orientation; only their
+positions change.
 
 The joints the head shares with the body (spine_04, spine_05, neck_01, neck_02, head, the
 clavicles, the upper arms and their corrective joints) never move: the body DNA has them too, and
