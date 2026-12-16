@@ -83,9 +83,9 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
 ## Expression Editor
 - **Neutral Pose**: edit or sculpt the head's Basis, then **Apply Neutral**. Joints follow
   (least-squares matching; the joints the head shares with the body stay, and so do those inside
-  the eyes and teeth) and lower LODs are updated. The lashes and the other small parts on the skin
-  follow it; **Eyes and Teeth Follow** moves the eyeballs, teeth and tongue with the lids and lips
-  too. **Neck** says what
+  the eyes and teeth unless **Eyes and Teeth Follow** moves them) and lower LODs are updated. The
+  lashes and the other small parts on the skin follow it; **Eyes and Teeth Follow** moves the
+  eyeballs, teeth and tongue with the lids and lips too. **Neck** says what
   gives way where the head meets the body: on **Keep Seam** the head's neck edge stays on the
   body's, at every LOD; on **Body Follows**, to reshape the neckline on purpose, the
   body's goes where the head's is, and both DNAs are written together; on **Free**, neither.
