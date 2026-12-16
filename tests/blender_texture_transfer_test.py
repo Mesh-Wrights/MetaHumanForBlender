@@ -625,8 +625,8 @@ try:
     r = run(bpy.ops.mfb.expr_texture_restore)
     check("Restore with nothing recorded: refused", r != {"FINISHED"}, r)
 
-    # --- the Ray Distance holds inside too, wherever the cage starts: patches of the head around P4, one 15 mm inside
-    # with the narrow hole, and under it one 27 mm inside (beyond the 20 mm): the hole must show the base colour
+    # --- the Ray Distance holds inside too: patches of the head around P4, one 15 mm inside with the narrow hole, and
+    # under it one 27 mm inside (beyond the 20 mm, within the rays' 40 mm): the hole must show the base colour
     def flat_mat(name, rgb):
         m_ = bpy.data.materials.new(name)
         m_.use_nodes = True
@@ -675,8 +675,8 @@ try:
         o_.pass_index = 7
         return o_
 
-    # studs: tiny triangles 2 mm out at the vertices around P4, shortening the cage there (rays start about 7 mm out,
-    # so the 27 mm deep patch is within their 40 mm) while the faces between them stay clear
+    # studs: tiny triangles 2 mm out at the vertices around P4, far smaller than a face of the head: the nearest source
+    # where they lie, the patch 15 mm inside elsewhere
     stud_v = np.unique([v for poly in under_p4 for v in poly])
     tang = np.cross(normals[stud_v], [0.0, 0.0, 1.0])
     tang /= np.linalg.norm(tang, axis=1)[:, None]
@@ -729,7 +729,7 @@ try:
     deep_hits = (far > 2.4) & (far < 3.0)
     print(f"[INFO] in the hole's core ({int(core5.sum())} texels), rays that reached the deep patch: "
           f"{int(deep_hits.sum())}; nearer hits: {int(((far > 0) & (far <= 2.4)).sum())}")
-    check("under the hole, the rays from the shortened cage did reach the deep patch (27 mm in) ...",
+    check("under the hole, the rays going in did reach the deep patch (27 mm in) ...",
           r == {"FINISHED"} and deep_hits.mean() > 0.5, round(float(deep_hits.mean()), 3))
     is_cyan = np.all(np.abs(px5 - CYAN) < 0.03, axis=2)
     check("... and the hit was dropped: no magenta around the hole, its core shows the base colour (or a stud)",
@@ -829,6 +829,114 @@ try:
           r == {"FINISHED"} and near(at(px7, P3), float(T.srgb_to_linear(np.float32(0.6))), 0.01)
           and b3.inputs["Base Color"].links[0].from_node.get(TT.PROP), at(px7, P3))
     run(bpy.ops.mfb.expr_texture_restore)
+
+    # --- two sources, one in front of the other, from #104: each texel takes the nearer along the head's normal, also
+    # along the lids and the lips, where a cage set out per vertex started rays beyond the nearer one. Judged per texel
+    # against ray casts of our own (mathutils, along the head's normal interpolated across Blender's triangles), on
+    # texels wholly inside the face region. Offset along the vertex normals, the farther source folds back over the
+    # nearer one in the tightest creases, or (a lining) comes out through the lids: there it is the nearest, and
+    # should show. At 1024 on the archetype, the texels that took the other colour were, before (main / the first
+    # fix): outer 0.56% / 0.31%, lips 0.78% / 0.062%, lips at 4 mm 0.61% / 0.052%, crossing 0.53% / 0.27%, close strip
+    # 0.78% / 0.74%; texels showing neither colour 0.014 to 0.12% / 0.13 to 0.18%. Now at most 0.008% and 0.003%
+    from mfb.core import wrap as W
+    near_lips = np.zeros(len(world), bool)
+    shape = W.Head(dna_mesh)
+    for k in ("line", "lip"):
+        near_lips[shape.loops[k]] = True
+    near_lips = np.linalg.norm(world[:, None, :] - world[near_lips][None, :, :], axis=2).min(1) < 0.4 * cm
+
+    def layer(name, mm, rgb, keep=None):
+        polys = [list(p.vertices) for p in me.polygons]
+        if keep is not None:
+            polys = [p for p in polys if keep[p].all()]
+        m_ = bpy.data.meshes.new(name)
+        m_.from_pydata((world + 0.1 * cm * np.broadcast_to(mm, len(world))[:, None] * normals).tolist(), [], polys)
+        m_.materials.append(flat_mat(name, rgb))
+        o_ = bpy.data.objects.new(name, m_)
+        bpy.context.scene.collection.objects.link(o_)
+        m_.calc_loop_triangles()
+        return o_
+
+    me.calc_loop_triangles()                        # the texels the bake fills: centres in one of Blender's triangles
+    tl = np.array([t.loops[:] for t in me.loop_triangles])
+    tv, tuv = lv[tl], luv[tl].astype(np.float64) * S
+    owner_tri = np.full((S, S), -1, np.int64)
+    bary = np.zeros((S, S, 3))
+    for t, (a, b, c) in enumerate(tuv):
+        x0, y0 = np.floor(np.minimum(np.minimum(a, b), c)).astype(int).clip(0, S - 1)
+        x1, y1 = np.ceil(np.maximum(np.maximum(a, b), c)).astype(int).clip(0, S - 1)
+        yy, xx = np.mgrid[y0:y1 + 1, x0:x1 + 1]
+        d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(d) < 1e-12:
+            continue
+        l1 = ((b[1] - c[1]) * (xx + 0.5 - c[0]) + (c[0] - b[0]) * (yy + 0.5 - c[1])) / d
+        l2 = ((c[1] - a[1]) * (xx + 0.5 - c[0]) + (a[0] - c[0]) * (yy + 0.5 - c[1])) / d
+        ins = (l1 > 1e-6) & (l2 > 1e-6) & (1 - l1 - l2 > 1e-6)
+        owner_tri[yy[ins], xx[ins]] = np.where(owner_tri[yy[ins], xx[ins]] < 0, t, -2)   # -2: in two triangles
+        bary[yy[ins], xx[ins]] = np.stack([l1[ins], l2[ins], 1 - l1[ins] - l2[ins]], 1)
+    one = owner_tri >= 0
+    inner_px = one & ~grow(~one, 1)                 # not on an island's edge
+    feathered = T.feather(region.astype(np.float64), np.array([e.vertices[:] for e in me.edges]), st.transfer_feather)
+    jy, jx = np.nonzero(inner_px)
+    jt = owner_tri[jy, jx]
+    whole = (feathered[tv[jt]] > 0.999).all(axis=1)
+    jy, jx, jt = jy[whole], jx[whole], jt[whole]
+    jb = bary[jy, jx]
+    jp = np.einsum("nk,nkd->nd", jb, world[tv[jt]])
+    jn = np.einsum("nk,nkd->nd", jb, normals[tv[jt]].astype(np.float64))
+    jn /= np.linalg.norm(jn, axis=1)[:, None]
+
+    def nearest_colour(objs, reach):
+        """Per judged texel: 0 or 1, the object whose surface is nearest along the normal, either way, within reach;
+        -1 for none."""
+        co, tris, whose = [], [], []
+        for k, o_ in enumerate(objs):
+            base = len(co)
+            co.extend(v.co[:] for v in o_.data.vertices)
+            tris.extend(tuple(base + v for v in t_.vertices) for t_ in o_.data.loop_triangles)
+            whose.extend([k] * len(o_.data.loop_triangles))
+        tree = BVHTree.FromPolygons(co, tris, epsilon=0.0)
+        whose = np.array(whose)
+        got_ = np.full(len(jp), -1)
+        for i in range(len(jp)):
+            p, n = Vector(jp[i]), Vector(jn[i])
+            hits = [h for h in (tree.ray_cast(p, n, reach), tree.ray_cast(p, -n, reach)) if h[0] is not None]
+            if hits:
+                got_[i] = whose[min(hits, key=lambda h: h[3])[2]]
+        return got_
+
+    print(f"[INFO] two sources: {len(jp)} texels judged, wholly inside the face region")
+    for case, red_mm, blue_mm, blue_keep, ray_mm in (
+            ("outer: 0.3 mm out, 1.2 mm out", 0.3, 1.2, None, 20.0),
+            ("lips: 0.3 mm out, a strip 0.6 mm out", 0.3, 0.6, near_lips, 20.0),
+            ("lips at a 4 mm Ray Distance", 0.3, 0.6, near_lips, 4.0),
+            ("crossing: 1.5 mm x sin(x / 20 mm), a lining 3 mm in", 1.5 * np.sin((world[:, 0] - world[:, 0].mean())
+                                                                            / (2 * cm)), -3.0, None, 20.0),
+            ("close: 0.30 mm out, a strip 0.35 mm out", 0.30, 0.35, near_lips, 20.0)):
+        red = layer("Red layer", red_mm, (1.0, 0.0, 0.0))
+        blue = layer("Blue layer", blue_mm, (0.0, 0.0, 1.0), blue_keep)
+        select_only(head, red, blue)
+        bpy.context.view_layer.objects.active = head
+        st.transfer_distance_mm = ray_mm
+        r = run(bpy.ops.mfb.expr_texture_transfer)
+        st.transfer_distance_mm = 20.0
+        px8 = linear_px(transferred(mat)) if TT.PROP in mat else np.zeros((S, S, 3))
+        want = nearest_colour((red, blue), ray_mm * cm / 10)
+        g = px8[jy, jx]
+        is_red = (g[:, 0] > 0.9) & (g[:, 1] < 0.1) & (g[:, 2] < 0.1)
+        is_blue = (g[:, 2] > 0.9) & (g[:, 0] < 0.1) & (g[:, 1] < 0.1)
+        has = want >= 0
+        other = int((has & (((want == 0) & is_blue) | ((want == 1) & is_red))).sum())
+        neither = int((has & ~is_red & ~is_blue).sum())
+        n = max(1, int(has.sum()))
+        print(f"[INFO] two sources, {case}: {int(has.sum())} texels with a source within reach, the farther one "
+              f"nearest at {int((want == 1).sum())}; took the other colour {other}, neither {neither}")
+        check(f"two sources, {case}: each texel takes the nearer (the other colour under 0.03%, neither under 0.01%)",
+              r == {"FINISHED"} and has.sum() > 100000 and 100.0 * other / n < 0.03 and 100.0 * neither / n < 0.01,
+              f"{r}: other {other} ({100.0 * other / n:.4f}%), neither {neither} ({100.0 * neither / n:.4f}%)")
+        run(bpy.ops.mfb.expr_texture_restore)
+        for o_ in (red, blue):
+            bpy.data.meshes.remove(o_.data)
 
     # --- an unsaved .blend: the image is packed, and kept by a fake user (Restore leaves it without another)
     packed = bpy.data.images.new("MFB packed check", 8, 8, float_buffer=True)   # as the transfer makes it

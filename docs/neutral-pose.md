@@ -184,10 +184,12 @@ any topology and any UVs.
    lies within the ray distance (a hole, a wider gap), the head keeps its own base colour. The
    status line gives what the rays hit, in % of the head's UV area and of the region.
 
-   The nearest surface is picked at the head's vertices (1 to 3 mm apart on the face) and
-   followed across each face between them: a nearer piece of a source that lies within one face of
-   the head and over none of its vertices can be missed, and a farther surface shows there
-   instead.
+   Each texel of the new texture sends two rays from the head, one out and one in, along the
+   head's normal there, and takes the colour of the nearer surface they meet. So a second layer
+   close behind the first (a strip over the lips, a lining under the lids) doesn't show through,
+   and a piece smaller than one face of the head is found, down to about a texel. Where a farther
+   layer folds back over the nearer one in a tight crease, or comes out through a thin lid, it is
+   the nearest surface there, and its colour shows.
 
 Only the face region takes the transferred colour, the same region as Fit Report's, with a border
 that fades over **Feather** rings of vertices: a collar or a strand of hair on the source stays
