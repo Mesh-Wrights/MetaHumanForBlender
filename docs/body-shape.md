@@ -2,8 +2,8 @@
 
 *Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Joints Matching](joints-matching.md). Next: [Pose Editor](pose-editor.md).*
 
-Body Shape gives your character the body you resculpted in Blender: thicker or thinner anywhere,
-longer or shorter arms, hands, legs and feet. The joints of the limbs move with the new shape, so
+Body Shape gives your character the body you resculpted in Blender, or one from another mesh with
+the body's topology: thicker or thinner anywhere, longer or shorter arms, hands, legs and feet. The joints of the limbs move with the new shape, so
 the knee stays in the knee, and every level of detail follows.
 
 **Open it:** in the 3D Viewport press <kbd>N</kbd>, open the **MetaHuman** tab and expand
@@ -28,6 +28,17 @@ Save your .blend file first: your changes go into a working copy of the body's D
    which ones went the furthest. Warnings, if any, are in Blender's status bar and the Info
    editor.
 5. **Check it in a pose:** bend the knee or the elbow you changed.
+
+**From a mesh:** to take the body from a sculpt made in another application, or from a scan
+wrapped to the body's topology, pick it in the field next to **Body From Mesh** and click **Body
+From Mesh**, instead of steps 2 and 4. The mesh becomes the Basis of the body mesh (its other shape
+keys, if any, move with it, as in Edit Mode), then Apply Body runs, with steps 3 and 5 as above. It
+needs the body's LOD 0 vertex count, in the same vertex order: start from a copy of
+`body_lod0_mesh` taken off the rig (**Object > Parent > Clear and Keep Transformation**), or from
+the body exported with its vertex order kept. It is read as it shows, in
+world space, with its modifiers and shape keys: place it over the character, keep it in the view
+layer, and keep the character's rig at rest if the mesh follows the rig. Applying the same mesh again
+changes nothing: the edge of the neck is held the same way each time.
 
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> gives back the body and its DNA as they were: each Apply Body, like every
 edit, writes a working copy of its own (`<name>_edit.dna`, then `<name>_edit_2.dna`…).
@@ -82,6 +93,26 @@ knees in a few poses, and touch them up in the [Pose Editor](pose-editor.md) if 
   **Body Rig** off: assemble it again.
 - **"The shape of body_lod0_mesh has not changed".** You reshaped another mesh, or another shape
   key than **Basis**, or the change is in a modifier (Multires, for example): apply it first.
+- **"… has the shape of …, which the DNA already had"** or **"The body DNA already has the shape of
+  …: nothing to apply"** (Body From Mesh). Nothing is written: the body DNA has what the mesh gives
+  already. The body mesh shows it, in place of a sculpt you hadn't applied, if there was one.
+- **"… has a scale of 0 on an axis…"** (Body From Mesh). The character's armature, or an object it
+  is parented to, is flattened: the mesh's points can't be put in its space. Give it another scale.
+- **"… isn't in the view layer…"** or **"… isn't evaluated in the view layer…"** (Body From Mesh).
+  The mesh is in a collection excluded from the view layer, or disabled in viewports: Blender then
+  keeps its last placement, without its modifiers. Include its collection (its checkbox in the
+  Outliner), or turn off **Disable in Viewports** (its monitor icon).
+- **"Pick a mesh with the body's LOD 0 topology…"** or **"… is …'s own body"** (Body From Mesh).
+  Pick a mesh in the field next to **Body From Mesh**: a copy of the body, not the body itself.
+- **"… has N vertices, the body of … M"** (Body From Mesh). The mesh doesn't have the body's LOD 0
+  topology: vertices were added or deleted, or it is another mesh (another LOD, a garment).
+- **"The faces of … suggest another vertex order than the body of …"** (Body From Mesh). The mesh
+  has the body's vertex count, but its vertices were renumbered, by an export or a remesh for
+  example. Start again from a copy of the body, and keep its vertex order (in another application,
+  export and import with the vertex order kept).
+- **"… has no edges: its vertex order couldn't be checked"** (a warning, Body From Mesh). The mesh
+  is only points, so nothing tells whether they are in the body's order. Check the result in a
+  pose.
 - **"… is in Edit Mode" or "Go back to Object Mode first".** Leave Edit, Sculpt or Pose Mode.
 - **"… its topology was changed".** Vertices or faces were added, deleted or reordered: assemble the
   body again.

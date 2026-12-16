@@ -4,6 +4,8 @@ Apply Body stores the body's reshaped LOD 0 mesh (its Basis) in the body DNA's w
 LODs and moves the joints of the arms, hands, legs and feet with it (core.body says how). The joints of the torso,
 shoulders, hips, neck and head stay, and so does the edge of the neck, which meets the head: the head's DNA has them
 too. Each apply writes a working copy of its own, so undo gives back the DNA as well as the scene.
+Body From Mesh takes the shape from another mesh with the body's LOD 0 topology (a body sculpted elsewhere, a scan
+wrapped to it): the mesh becomes the body's Basis, then Apply Body runs.
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ from bpy.props import BoolProperty, PointerProperty, StringProperty
 from ..core import body as B
 from ..core import expression as X
 from ..core import normals as N
-from . import build, penetration, pose_ui, rig
+from . import build, fit_report, penetration, pose_ui, rig
 from . import expression_ui as XU
 
 TURNED_DEGREES = 3.0        # a limb that turns by more is reported
@@ -35,6 +37,10 @@ class MFB_BodyState(bpy.types.PropertyGroup):
                                            "The torso, shoulder, hip, neck and head joints always stay")
     transfer_lods: BoolProperty(name="Update Lower LODs", default=True,
                                 description="Give the body's lower levels of detail the same change")
+    source_mesh: PointerProperty(type=bpy.types.Object, name="Mesh", poll=lambda s, o: o.type == "MESH",
+                                 description="A mesh with the body's LOD 0 topology, in the same vertex order, for "
+                                             "Body From Mesh: a body sculpted in another application, a scan "
+                                             "wrapped to the body...")
     status: StringProperty()
 
 
@@ -163,12 +169,15 @@ def _warnings(arm, fit, turned, reach: float, cm_per_unit: float) -> list[str]:
     return out
 
 
-def apply_body(op, context, arm) -> set:
+def apply_body(op, context, arm, whole: bool = False) -> set:
     """Store the body's LOD 0 mesh (its Basis) in the body DNA, with its lower LODs (Update Lower LODs) and its joints
     (Match Joints). The edit is measured from the DNA in use. The neck's open edge stays, positions and normals, and
     an edit that reaches it fades out next to it, on the mesh too. All or nothing: if anything fails before the working
     copy is written, the DNA, the meshes and the bones are given back. Raises XU._Refused, changing nothing, when the
-    body can't take it."""
+    body can't take it.
+    `whole`: the Basis is a whole new shape (Body From Mesh), not a sculpt of the DNA's: the fade next to the neck is
+    measured on it, and it is new only if it differs from the DNA once the neck is held, so the same shape gives the
+    same DNA however often it is applied. Nothing to apply then returns CANCELLED without a report."""
     st = _st(context)
     _check_rig(context, arm)
     old_dna = pose_ui.working_dna(arm, "body")
@@ -187,11 +196,12 @@ def apply_body(op, context, arm) -> set:
     edge = B.neck_edge(old_dna, mesh)
     reach = float(np.linalg.norm(shown[edge] - old[edge], axis=1).max()) if len(edge) else 0.0
     reach = reach * cm_per_unit if reach > still else 0.0
-    new = XU._hold(old, shown, edge, old[edge], cm_per_unit)
+    new = XU._hold(shown if whole else old, shown, edge, old[edge], cm_per_unit)
     moves = new - old
-    if np.abs(shown - old).max() < still:
-        st.status = f"The shape of {obj.name} has not changed"
-        op.report({"INFO"}, st.status + " (its Basis is read, not its other shape keys nor its modifiers)")
+    if np.abs((new if whole else shown) - old).max() < still:
+        if not whole:
+            st.status = f"The shape of {obj.name} has not changed"
+            op.report({"INFO"}, st.status + " (its Basis is read, not its other shape keys nor its modifiers)")
         return {"CANCELLED"}
 
     for k in lower:
@@ -255,6 +265,67 @@ def apply_body(op, context, arm) -> set:
     return {"FINISHED"}
 
 
+def body_from_mesh(op, context, arm) -> set:
+    """Make the picked mesh (st.source_mesh) the body's shape: it becomes the Basis of the body's LOD 0 mesh (the other
+    shape keys keep their offsets from it), then Apply Body runs. The mesh needs the body's LOD 0 vertex count and
+    order, and is read as it shows (modifiers and shape keys applied), in world space: it must be in the view layer
+    and evaluated there. Apply Body takes it as a whole new shape (`whole`): the same mesh gives the same DNA, however
+    often it is applied. When the DNA already has what it gives, nothing is written and the body shows the DNA's shape
+    (the Basis is left exactly as it was if it showed that already). If Apply Body refuses it or fails before the
+    working copy is written, the Basis is given back too. Raises XU._Refused, changing nothing, when the mesh or the
+    body can't take it."""
+    st = _st(context)
+    _check_rig(context, arm)
+    dna = pose_ui.working_dna(arm, "body")
+    mi = (_skins(dna) or [-1])[0]
+    obj = _body_mesh(arm, dna, mi, skin=True) if mi >= 0 else None
+    if obj is None:
+        raise XU._Refused(f"{arm.name} has no assembled LOD 0 body mesh")
+    src = st.source_mesh
+    if src is None or src.type != "MESH":
+        raise XU._Refused("Pick a mesh with the body's LOD 0 topology, in the field next to Body From Mesh")
+    if src == obj or src.data == obj.data:
+        raise XU._Refused(f"{src.name} is {arm.name}'s own body: pick a copy or another mesh")
+    hidden = fit_report.not_shown(context, src)     # it would keep its last placement, without its modifiers
+    if hidden:
+        raise XU._Refused(hidden)
+    co = XU._evaluated_coords(context, src)
+    n = len(dna.meshes[mi].positions)
+    if len(co) != n:
+        raise XU._Refused(f"{src.name} has {len(co)} vertices, the body of {arm.name} {n}: it needs the body's LOD 0 "
+                          f"topology, in the same vertex order")
+    bare = set()
+    if XU._reordered(src.name, dna.meshes[mi], XU._evaluated_topology(context, src)[1], bare):
+        raise XU._Refused(f"The faces of {src.name} suggest another vertex order than the body of {arm.name}: start "
+                          f"again from a copy of the body, and keep its vertex order")
+    # the body mesh has its points in its armature's space (_body_mesh), whose transform the view layer keeps up to date
+    if abs(np.linalg.det(np.array(arm.matrix_world.to_3x3()))) < 1e-12:
+        raise XU._Refused(f"{arm.name} has a scale of 0 on an axis, its own or a parent's: give it another scale "
+                          f"first")
+    local = XU._local(arm, XU._world(src, co))
+    space = rig.character_space(arm, dna)
+    before, saved, was = XU._Geometry([obj]), pose_ui.commits, XU._to_dna(space, XU._basis_coords(obj))
+    try:
+        XU._set_basis(obj, local)
+        done = apply_body(op, context, arm, whole=True)
+        if done == {"CANCELLED"}:               # the DNA has what the mesh gives: the body shows it
+            if np.abs(was - dna.meshes[mi].positions).max() >= XU.NEUTRAL_TOL_CM / XU._cm_per_unit(dna):
+                XU._set_basis(obj, XU._to_blender(space, dna.meshes[mi].positions))
+                st.status = f"{obj.name} has the shape of {src.name}, which the DNA already had"
+                done = {"FINISHED"}
+            else:
+                before.restore()
+                st.status = f"The body DNA already has the shape of {src.name}: nothing to apply"
+            op.report({"INFO"}, st.status)
+    except BaseException:
+        if pose_ui.commits == saved:            # nothing written: the body is given back as it was before the mesh
+            before.restore()
+        raise
+    if done == {"FINISHED"}:
+        XU._warn_unchecked(op, bare)
+    return done
+
+
 class MFB_OT_body_apply(bpy.types.Operator):
     """Store the reshaped body (its LOD 0 mesh) in the character's body DNA, move the joints of the arms, hands, legs
     and feet with it and update the lower LODs"""
@@ -269,6 +340,25 @@ class MFB_OT_body_apply(bpy.types.Operator):
     def execute(self, context):
         try:
             return apply_body(self, context, body_rig(context))
+        except XU._Refused as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+
+
+class MFB_OT_body_from_mesh(bpy.types.Operator):
+    """Make the picked mesh the body's shape: it replaces the Basis of the body's LOD 0 mesh, then Apply Body runs.
+    It needs the body's LOD 0 vertex count and order, and is read as it shows, in world space"""
+    bl_idname = "mfb.body_from_mesh"
+    bl_label = "Body From Mesh"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return body_rig(context) is not None
+
+    def execute(self, context):
+        try:
+            return body_from_mesh(self, context, body_rig(context))
         except XU._Refused as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
@@ -297,11 +387,14 @@ class MFB_PT_body(bpy.types.Panel):
         col.prop(st, "match_joints")
         col.prop(st, "transfer_lods")
         layout.operator("mfb.body_apply", icon="CHECKMARK")
+        row = layout.row(align=True)
+        row.prop(st, "source_mesh", text="")
+        row.operator("mfb.body_from_mesh", icon="MESH_DATA")
         if st.status:
             layout.label(text=st.status, icon="INFO")
 
 
-CLASSES = (MFB_BodyState, MFB_OT_body_apply, MFB_PT_body)
+CLASSES = (MFB_BodyState, MFB_OT_body_apply, MFB_OT_body_from_mesh, MFB_PT_body)
 
 
 def register():
