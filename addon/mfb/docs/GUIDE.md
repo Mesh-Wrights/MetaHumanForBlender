@@ -97,7 +97,9 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   lower lip's turn, which sits on the jaw's hinge and stays with the jaw), and the
   status line gives the fit and whether the eyes and mouth still close. **Face
   Region Only** leaves out the skull, for a head with hair. Correct the landmarks and click again:
-  the new wrap replaces the last one. **Fit Report** measures how far
+  the new wrap replaces the last one. The empty icon next to **Place Landmarks** places them at
+  the selected empties named after their keys (see *Landmarks* below; **Replace** removes the
+  others). **Fit Report** measures how far
   the head's neutral lies from a reference mesh of any topology, over the front of the face: median,
   90th percentile and largest distance in mm, and, with **Colour the Head**, the distances on the
   head (Solid shading, Color > Attribute). **Region to Vertex Group** makes the measured region a
@@ -125,6 +127,66 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
 - Branch selection, isolate, colours, previews of downstream shapes, bookmarks (with eye and
   full-face presets), range-of-motion animation, settings files, **Save MetaHuman DNA**,
   **Export FBX** (Y-up or Z-up).
+
+### Landmarks (Neutral From Mesh, Any Topology)
+Place Landmarks needs clicks in a 3D Viewport. From a script or in background mode, set them with
+`wrap.set_landmarks(obj, {key: (x, y, z)}, space="LOCAL")` (from `bl_ext.user_default.mfb.blender`;
+`space="WORLD"` reads the points through the object's `matrix_world`). It replaces the landmarks
+placed before and returns the needed keys still missing, `[]` once they are all there (Neutral From
+Mesh still checks where they are); a wrong key or point raises `ValueError` and changes nothing.
+`bpy.ops.mfb.expr_wrap_from_empties()` places them at the selected empties instead, keeping those no
+empty names unless `replace=True`, and puts what is still needed on the status line. They are stored on the object as `mfb_wrap_landmarks`, `{key: [x, y, z]}`
+in its own space, and Neutral From Mesh moves each to the nearest point of its surface. Left and
+right are the character's. The three *open mouth* points go together: all three, or none.
+
+| Key | Where | Needed |
+|---|---|---|
+| `nose_tip` | Tip of the nose | needed |
+| `nose_bridge` | Bridge of the nose, between the eyes | needed |
+| `chin` | Front of the chin | needed |
+| `eye_in_l` | Left eye: inner corner | needed |
+| `lid_up_l0` | Left eye: edge of the upper lid, inner side | needed |
+| `lid_up_l1` | Left eye: edge of the upper lid, middle | needed |
+| `lid_up_l2` | Left eye: edge of the upper lid, outer side | needed |
+| `eye_out_l` | Left eye: outer corner | needed |
+| `lid_low_l0` | Left eye: edge of the lower lid, inner side | needed |
+| `lid_low_l1` | Left eye: edge of the lower lid, middle | needed |
+| `lid_low_l2` | Left eye: edge of the lower lid, outer side | needed |
+| `eye_in_r` | Right eye: inner corner | needed |
+| `lid_up_r0` | Right eye: edge of the upper lid, inner side | needed |
+| `lid_up_r1` | Right eye: edge of the upper lid, middle | needed |
+| `lid_up_r2` | Right eye: edge of the upper lid, outer side | needed |
+| `eye_out_r` | Right eye: outer corner | needed |
+| `lid_low_r0` | Right eye: edge of the lower lid, inner side | needed |
+| `lid_low_r1` | Right eye: edge of the lower lid, middle | needed |
+| `lid_low_r2` | Right eye: edge of the lower lid, outer side | needed |
+| `mouth_l` | Mouth: left corner | needed |
+| `mouth_r` | Mouth: right corner | needed |
+| `line_up_l` | Line between the lips: halfway to the left corner | needed |
+| `line_up_c` | Line between the lips: middle | needed |
+| `line_up_r` | Line between the lips: halfway to the right corner | needed |
+| `line_low_l` | Open mouth only, edge of the lower lip: left half | open mouth |
+| `line_low_c` | Open mouth only, edge of the lower lip: middle | open mouth |
+| `line_low_r` | Open mouth only, edge of the lower lip: right half | open mouth |
+| `lip_up_l` | Upper lip, its border with the skin: left peak | needed |
+| `lip_up_c` | Upper lip, its border with the skin: dip in the middle | needed |
+| `lip_up_r` | Upper lip, its border with the skin: right peak | needed |
+| `lip_low_l` | Lower lip, its border with the skin: left half | needed |
+| `lip_low_c` | Lower lip, its border with the skin: middle | needed |
+| `lip_low_r` | Lower lip, its border with the skin: right half | needed |
+| `nose_base` | Base of the nose, where it meets the upper lip | optional |
+| `wing_l` | Left wing of the nose: widest point | optional |
+| `wing_r` | Right wing of the nose: widest point | optional |
+| `nostril_front_l` | Left nostril: front of its rim | optional |
+| `nostril_back_l` | Left nostril: back of its rim | optional |
+| `nostril_front_r` | Right nostril: front of its rim | optional |
+| `nostril_back_r` | Right nostril: back of its rim | optional |
+| `ear_top_l` | Left ear: top | optional |
+| `ear_back_l` | Left ear: rearmost point | optional |
+| `ear_lobe_l` | Left ear: bottom of the lobe | optional |
+| `ear_top_r` | Right ear: top | optional |
+| `ear_back_r` | Right ear: rearmost point | optional |
+| `ear_lobe_r` | Right ear: bottom of the lobe | optional |
 
 ## Body Shape
 Resculpt the body's LOD 0 mesh (its Basis; same vertices), go back to Object Mode, then **Apply

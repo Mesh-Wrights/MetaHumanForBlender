@@ -2,14 +2,18 @@
 
 Place Landmarks asks for the points of core.wrap.LANDMARKS on the source mesh, one click each. They are stored on
 the source object (`mfb_wrap_landmarks`: {key: point in the object's own space}), so they move with it, are saved
-with the file, and serve again. neutral_from_mesh then wraps the head onto the source's surface (core.wrap.wrap) and
-applies the result like any other neutral: lower LODs, joints, neck seam; the eyes, teeth and lashes go with it. It
-ends with a Fit Report against the source and with how well the eyes and the mouth still close. Another wrap takes the
-place of the last one: it starts from the DNA file that one started from (`mfb_wrap_from`), never written again.
+with the file, and serve again. A script sets them with set_landmarks, without a viewport, and Landmarks From Empties
+takes them from empties named after their keys. neutral_from_mesh then wraps the head onto the source's surface
+(core.wrap.wrap) and applies the result like any other neutral: lower LODs, joints, neck seam; the eyes, teeth and
+lashes go with it. It ends with a Fit Report against the source and with how well the eyes and the mouth still close.
+Another wrap takes the place of the last one: it starts from the DNA file that one started from (`mfb_wrap_from`),
+never written again.
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
+import re
 from pathlib import Path
 
 import bpy
@@ -34,6 +38,61 @@ def landmarks(obj) -> dict[str, np.ndarray]:
     """The landmarks placed on a source mesh, in its own space."""
     stored = obj.get(PROP_LANDMARKS)
     return {k: np.array(stored[k], np.float64) for k in W.KEYS if k in stored} if stored is not None else {}
+
+
+SPACES = ("LOCAL", "WORLD")
+
+
+def set_landmarks(obj, points: dict, space: str = "LOCAL") -> list[str]:
+    """Set the landmarks of a source mesh from a script, without a viewport: `points` is a mapping {key: (x, y, z)},
+    with the keys of core.wrap.KEYS, and takes the place of every landmark placed before; {} removes them all. `space`
+    is what the points are in: "LOCAL", the object's own space, in which they are stored, or "WORLD", read through
+    the object's matrix_world as it is now (after moving the object in the same script, call
+    bpy.context.view_layer.update() first). Neutral From Mesh puts each on the nearest point of the mesh's surface.
+
+    Returns the needed keys still missing, in the order Place Landmarks asks for them: [] once they are all there.
+    Neutral From Mesh then checks where they are, and can still refuse them. Raises TypeError for an object that
+    isn't a mesh or points that aren't a mapping, and ValueError for a key that isn't a landmark's, a point that
+    isn't three finite numbers, or another space; nothing is changed then."""
+    if not isinstance(obj, bpy.types.Object) or obj.type != "MESH":
+        raise TypeError(f"{getattr(obj, 'name', obj)!r} is not a mesh object")
+    if not hasattr(points, "keys"):         # a list or an iterator would read as no landmark and remove them all
+        raise TypeError(f"points is a {type(points).__name__}: give a dict of {{key: (x, y, z)}}")
+    points = {k: points[k] for k in points.keys()}          # a dict, or the property of another source
+    if space not in SPACES:
+        raise ValueError(f"space {space!r}: give 'LOCAL' or 'WORLD'")
+    unknown = [k for k in points if k not in W.KEYS]
+    if unknown:
+        raise ValueError("Not the key of a landmark: " + ", ".join(map(_unknown, unknown)))
+    placed = {}
+    for k in (k for k in W.KEYS if k in points):
+        try:
+            p = np.array(points[k], np.float64)
+        except (TypeError, ValueError):
+            p = None
+        if p is None or p.shape != (3,) or not np.isfinite(p).all():
+            raise ValueError(f"{k}: {points[k]!r} is not three finite numbers")
+        placed[k] = p
+    if space == "WORLD" and placed:
+        placed = dict(zip(placed, _to_local(obj, list(placed.values()))))
+    _store(obj, placed)
+    return W.missing(placed)
+
+
+def _to_local(obj, world) -> np.ndarray:
+    """World-space points in the object's own space; ValueError when its matrix_world can't be inverted."""
+    try:
+        local = XU._local(obj, np.array(world, np.float64).reshape(-1, 3))
+    except np.linalg.LinAlgError:
+        local = None
+    if local is None or not np.isfinite(local).all():
+        raise ValueError(f"{obj.name} is scaled to nothing: its matrix_world can't be inverted")
+    return local
+
+
+def _unknown(key) -> str:
+    near = difflib.get_close_matches(str(key).lower(), W.KEYS, n=1)
+    return repr(key) + (f" (did you mean {near[0]!r}?)" if near else "")
 
 
 def _store(obj, placed: dict) -> None:
@@ -173,8 +232,8 @@ def _wrap_and_apply(op, context):
     on, _ = s.surface([placed[k] for k in keys])
     off = np.linalg.norm(on - [placed[k] for k in keys], axis=1)
     if off.max() > 0.02 * s.parts.size(start):
-        raise XU._Refused(f"{s.source.name} has changed under its landmarks: place this one again: "
-                          f"{LABEL[keys[int(off.argmax())]]}")
+        raise XU._Refused(f"{s.source.name} has changed under its landmarks, or one is off its surface: place this "
+                          f"one again: {LABEL[keys[int(off.argmax())]]}")
     if s.options.transfer_lods:                             # _apply_neutral asks again, once the head has changed
         XU._lod_meshes(s.arm, XU._dna(s.arm), int(s.head["mfb_mesh_index"]))
     XU._end_game_preview(op, s.arm)
@@ -296,6 +355,12 @@ class MFB_OT_wrap_landmarks(bpy.types.Operator):
         context.window_manager.modal_handler_add(self)
         self.area.tag_redraw()
         return {"RUNNING_MODAL"}
+
+    def execute(self, context):     # called with no mouse event: from a script, or in background mode (blender -b)
+        self.report({"ERROR"}, "Place Landmarks takes clicks in a 3D Viewport. From a script, call "
+                               "wrap.set_landmarks, or select empties named after the landmarks and run "
+                               "Landmarks From Empties (mfb.expr_wrap_from_empties)")
+        return {"CANCELLED"}
 
     def modal(self, context, event):
         try:
@@ -446,6 +511,59 @@ def _draw(op) -> None:
         return
 
 
+_COPY = re.compile(r"\.\d{3,}$")       # what Blender adds to the name of a copy: nose_tip.001
+
+
+class MFB_OT_wrap_from_empties(bpy.types.Operator):
+    """Place landmarks on the picked mesh where the selected empties are, each empty named after its landmark's key
+    (nose_tip, eye_in_l...; the .001 of a copy left out). The others stay, unless Replace is on"""
+    bl_idname = "mfb.expr_wrap_from_empties"
+    bl_label = "Landmarks From Empties"
+    bl_options = {"REGISTER", "UNDO"}
+
+    replace: bpy.props.BoolProperty(name="Replace", description="Remove the landmarks no selected empty is named after")
+
+    @classmethod
+    def poll(cls, context):
+        return XU._st(context).source_mesh is not None
+
+    def execute(self, context):
+        source = XU._st(context).source_mesh
+        context.view_layer.update()                 # empties a script has just made or moved, where they are now
+        found, other = {}, []
+        for obj in sorted(context.selected_objects, key=lambda o: o.name):
+            if obj.type != "EMPTY":
+                continue
+            key = _COPY.sub("", obj.name)
+            if key not in W.KEYS:
+                other.append(obj.name)
+            elif key in found:
+                self.report({"ERROR"}, f"{found[key].name} and {obj.name} are both for the landmark {key}: select "
+                                       f"one of them")
+                return {"CANCELLED"}
+            else:
+                found[key] = obj
+        if not found:
+            self.report({"ERROR"}, "Select empties named after the landmarks they place, such as nose_tip or eye_in_l "
+                                   "(the guide lists them)")
+            return {"CANCELLED"}
+        keys = list(found)
+        try:
+            points = dict(zip(keys, _to_local(source, [found[k].matrix_world.translation for k in keys])))
+        except ValueError as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        set_landmarks(source, points if self.replace else {**landmarks(source), **points})
+        placed = landmarks(source)
+        said = (f"Landmarks on {source.name}: {len(found)} from empties, {len(placed)} placed. "
+                f"{to_place(placed) or 'Ready to wrap'}")
+        if other:
+            said += f". Not named after a landmark, left out: {', '.join(other[:3])}{'...' if len(other) > 3 else ''}"
+        XU._st(context).status = said
+        self.report({"WARNING" if other else "INFO"}, said)
+        return {"FINISHED"}
+
+
 class MFB_OT_wrap_clear(bpy.types.Operator):
     """Remove every landmark placed on the picked mesh"""
     bl_idname = "mfb.expr_wrap_clear"
@@ -462,7 +580,7 @@ class MFB_OT_wrap_clear(bpy.types.Operator):
         return {"FINISHED"}
 
 
-CLASSES = (MFB_OT_wrap_landmarks, MFB_OT_wrap_clear)
+CLASSES = (MFB_OT_wrap_landmarks, MFB_OT_wrap_from_empties, MFB_OT_wrap_clear)
 
 
 def register():

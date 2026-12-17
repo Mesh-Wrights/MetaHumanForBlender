@@ -93,6 +93,10 @@ keeping its own vertices, rig and expressions.
      upper lid. They decide whether the eyes still close.
    - The points stay on your head's object and are saved with the file. Click **Place Landmarks**
      again to add or correct some; the cross removes them all.
+   - **From empties:** name an empty after each landmark's key, as [the table](#the-landmarks)
+     gives it, select the empties and click the empty icon next to **Place Landmarks**. Each
+     landmark goes where its empty is, and the others stay, unless you turn on **Replace** in the
+     Adjust Last Operation panel. A copy's `.001` doesn't count: `nose_tip.001` places `nose_tip`.
 4. **Click Neutral From Mesh.** It takes about 15 seconds. Then Apply Neutral runs, with the same
    options as above. The eyeballs, teeth, tongue and eyelashes, and their joints, go with the new
    face. The joints inside the eyes and the teeth always follow them: with **Match Joints** off,
@@ -122,6 +126,111 @@ skip their points.
 
 The head's open edge at the neck doesn't move, and your head's shape fades in from there to the
 jaw. The fit follows the surface you give it, noise included: smooth a rough scan first.
+
+### Set the landmarks from a script
+
+Place Landmarks takes clicks in a 3D Viewport. Run from a script or in background mode
+(`blender -b`), it stops with an error that says what to use instead: `set_landmarks`.
+
+```python
+import bpy
+# "user_default" is the extension repository the add-on is installed in
+from bl_ext.user_default.mfb.blender import wrap
+
+rig = bpy.data.objects["Ada_rig"]       # the character's head armature
+head = bpy.data.objects["Scan"]         # the head to wrap it onto
+points = {                              # in world space, one point for each key of the table below
+    "nose_tip": (0.0, -0.118, 1.652),
+    "chin": (0.0, -0.097, 1.531),
+    # ... and the other needed ones
+}
+st = bpy.context.scene.mfb_expr
+st.armature, st.source_mesh, st.source_topology = rig, head, "ANY"
+missing = wrap.set_landmarks(head, points, space="WORLD")
+if missing:
+    print("Still needed:", missing)
+else:
+    bpy.ops.mfb.expr_neutral_from_mesh()
+```
+
+- The keys are those of [the table](#the-landmarks). `set_landmarks` replaces every landmark
+  placed before and returns the needed keys still missing: `[]` once they are all there. Neutral
+  From Mesh then checks where they are, as it does for clicked ones, and can still refuse them:
+  see [If something doesn't work](#if-something-doesnt-work). To add to those placed, pass
+  `{**wrap.landmarks(head), **new}` in `"LOCAL"`.
+- `space="LOCAL"`, the default, takes the points in the object's own space, as they are stored.
+  `"WORLD"` reads them through the object's `matrix_world` as it is then: if the script has just
+  moved the object, call `bpy.context.view_layer.update()` first.
+- A point doesn't have to be exactly on the surface. Neutral From Mesh moves each one to the
+  nearest point of the mesh, and refuses one further than 2% of the face's height (from the bridge
+  of the nose to the chin).
+- It raises `ValueError` for a key that isn't in the table, a point that isn't three finite
+  numbers, or another space, and `TypeError` for an object that isn't a mesh or points that aren't
+  a mapping: a dict, or another head's `mfb_wrap_landmarks`, which copies its landmarks. Nothing is
+  changed then.
+- With empties instead, select them and run `bpy.ops.mfb.expr_wrap_from_empties()`. Unlike
+  `set_landmarks`, it keeps the landmarks no empty is named after, unless you pass
+  `replace=True`, and it returns `{'FINISHED'}`: what is placed and what is still needed is on the
+  status line, `bpy.context.scene.mfb_expr.status`. It reads where the empties are at that moment,
+  so it works right after a script has made or moved them.
+
+The landmarks are stored on the object as the custom property `mfb_wrap_landmarks`:
+`{key: [x, y, z]}`, in the object's own space and units. `wrap.landmarks(head)` reads them back.
+
+### The landmarks
+
+In the order Place Landmarks asks for them. Left and right are the character's own: its left is
+on the right of the screen when it faces you. The 30 *needed* ones are needed for every wrap. The
+three *open mouth* ones go together: place all three on an open mouth, and none on a closed one.
+
+| Key | Where | Needed |
+|---|---|---|
+| `nose_tip` | Tip of the nose | needed |
+| `nose_bridge` | Bridge of the nose, between the eyes | needed |
+| `chin` | Front of the chin | needed |
+| `eye_in_l` | Left eye: inner corner | needed |
+| `lid_up_l0` | Left eye: edge of the upper lid, inner side | needed |
+| `lid_up_l1` | Left eye: edge of the upper lid, middle | needed |
+| `lid_up_l2` | Left eye: edge of the upper lid, outer side | needed |
+| `eye_out_l` | Left eye: outer corner | needed |
+| `lid_low_l0` | Left eye: edge of the lower lid, inner side | needed |
+| `lid_low_l1` | Left eye: edge of the lower lid, middle | needed |
+| `lid_low_l2` | Left eye: edge of the lower lid, outer side | needed |
+| `eye_in_r` | Right eye: inner corner | needed |
+| `lid_up_r0` | Right eye: edge of the upper lid, inner side | needed |
+| `lid_up_r1` | Right eye: edge of the upper lid, middle | needed |
+| `lid_up_r2` | Right eye: edge of the upper lid, outer side | needed |
+| `eye_out_r` | Right eye: outer corner | needed |
+| `lid_low_r0` | Right eye: edge of the lower lid, inner side | needed |
+| `lid_low_r1` | Right eye: edge of the lower lid, middle | needed |
+| `lid_low_r2` | Right eye: edge of the lower lid, outer side | needed |
+| `mouth_l` | Mouth: left corner | needed |
+| `mouth_r` | Mouth: right corner | needed |
+| `line_up_l` | Line between the lips: halfway to the left corner | needed |
+| `line_up_c` | Line between the lips: middle | needed |
+| `line_up_r` | Line between the lips: halfway to the right corner | needed |
+| `line_low_l` | Open mouth only, edge of the lower lip: left half | open mouth |
+| `line_low_c` | Open mouth only, edge of the lower lip: middle | open mouth |
+| `line_low_r` | Open mouth only, edge of the lower lip: right half | open mouth |
+| `lip_up_l` | Upper lip, its border with the skin: left peak | needed |
+| `lip_up_c` | Upper lip, its border with the skin: dip in the middle | needed |
+| `lip_up_r` | Upper lip, its border with the skin: right peak | needed |
+| `lip_low_l` | Lower lip, its border with the skin: left half | needed |
+| `lip_low_c` | Lower lip, its border with the skin: middle | needed |
+| `lip_low_r` | Lower lip, its border with the skin: right half | needed |
+| `nose_base` | Base of the nose, where it meets the upper lip | optional |
+| `wing_l` | Left wing of the nose: widest point | optional |
+| `wing_r` | Right wing of the nose: widest point | optional |
+| `nostril_front_l` | Left nostril: front of its rim | optional |
+| `nostril_back_l` | Left nostril: back of its rim | optional |
+| `nostril_front_r` | Right nostril: front of its rim | optional |
+| `nostril_back_r` | Right nostril: back of its rim | optional |
+| `ear_top_l` | Left ear: top | optional |
+| `ear_back_l` | Left ear: rearmost point | optional |
+| `ear_lobe_l` | Left ear: bottom of the lobe | optional |
+| `ear_top_r` | Right ear: top | optional |
+| `ear_back_r` | Right ear: rearmost point | optional |
+| `ear_lobe_r` | Right ear: bottom of the lobe | optional |
 
 ## Reshape the neckline
 
@@ -275,8 +384,14 @@ removes the added nodes.
   stretches the last one left may stay, without a message.
 - **"… is one of …'s own meshes"** (Any Topology). The mesh picked belongs to the character the wrap
   changes, or shares its mesh data. Pick another mesh.
-- **"… has changed under its landmarks"** (Any Topology). The mesh was edited after you placed
-  them: place again the one named.
+- **"… has changed under its landmarks, or one is off its surface"** (Any Topology). The mesh was
+  edited after you placed them, or a landmark set from a script or an empty is further from the
+  surface than 2% of the face's height: place again the one named.
+- **"Place Landmarks takes clicks in a 3D Viewport"**. It was run from a script or in background
+  mode: [set the landmarks from a script](#set-the-landmarks-from-a-script) instead.
+- **"Select empties named after the landmarks …"** or **"… are both for the landmark …"**. Landmarks
+  From Empties found no selected empty named after a key of [the table](#the-landmarks), or two
+  for one key (`nose_tip` and `nose_tip.001`): select one empty for each landmark.
 - **"The eyes or the mouth no longer close fully"** (Any Topology). See step 5. Eyes wider open, or
   larger, than the original head's leave a gap even with exact landmarks.
 - **"Closing not checked"** (Any Topology). The character's DNA lacks the controls that close the

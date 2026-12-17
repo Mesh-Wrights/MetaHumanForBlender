@@ -5,7 +5,9 @@ python tests/wrap_core_test.py [<head.dna> [<another head.dna>]]
 The maths run on a small made-up head. With head DNAs, it also finds the landmarks on their LOD 0 meshes, checks
 that two heads get the same vertices, and gives the first head the shape of the second.
 """
+import ast
 import copy
+import re
 import sys
 from itertools import combinations
 from pathlib import Path
@@ -110,6 +112,42 @@ needed_uv = {m.key: m.uv for m in W.LANDMARKS if m.uv is not None}
 check("the landmarks of both sides mirror each other", all(
     abs(needed_uv[k][0] + needed_uv[k[:-1] + "r"][0] - 1) < 1e-9 and needed_uv[k][1] == needed_uv[k[:-1] + "r"][1]
     for k in needed_uv if k.endswith("_l")))
+
+
+def doc_text(path):
+    return (Path(__file__).resolve().parents[1] / path).read_text(encoding="utf-8")
+
+
+def table_rows(text):
+    """The rows of the landmark table in a doc, below its header, up to the first line that isn't a row."""
+    lines = text.splitlines()
+    rows = []
+    for line in lines[lines.index("| Key | Where | Needed |") + 2:]:
+        if not line.startswith("|"):
+            break
+        rows.append(line)
+    return rows
+
+
+# the docs list every landmark as the code has it, so a script knows what to write (#103)
+expected = [f"| `{m.key}` | {m.label} | "
+            f"{'needed' if m.needed else 'open mouth' if m.key in W.LOWER_LIP else 'optional'} |" for m in W.LANDMARKS]
+for doc in ("docs/neutral-pose.md", "addon/mfb/docs/GUIDE.md"):
+    rows = table_rows(doc_text(doc))
+    wrong = [(got, want) for got, want in zip(rows, expected) if got != want]
+    check(f"{doc} lists every landmark, in order, with its label and whether it is needed", rows == expected,
+          f"{len(rows)} rows for {len(expected)}; first wrong: {wrong[:1]}" if rows != expected else len(rows))
+examples = re.findall(r"```python\n(.*?)```", doc_text("docs/neutral-pose.md"), re.S)
+bad = []
+for example in examples:
+    try:
+        ast.parse(example)
+    except SyntaxError as exc:
+        bad.append(f"{exc.msg}, line {exc.lineno}")
+check("the how-to's script examples are Python", examples and not bad, bad or len(examples))
+howto = " ".join(doc_text("docs/neutral-pose.md").split())
+check("and counts them right", f"{len(W.NEEDED)} points are needed" in howto and f"The {len(W.NEEDED)} *needed*"
+      in howto and f"{len(W.KEYS) - len(W.NEEDED)} are optional" in howto, f"{len(W.NEEDED)} of {len(W.KEYS)}")
 
 # --- lines
 angle = np.linspace(0, np.pi, 5)
