@@ -45,7 +45,8 @@ with the body's weights, the **Penetration Report** finds where the skin shows t
 pose or over a range of frames, **Push Out** moves them back above the skin, and **Find Covered Skin**
 marks the skin they hide, so that Unreal removes it.
 
-**Bind to Garment** keeps buttons, pockets and belts on the cloth they sit on.
+**Bind to Garment** keeps buttons, pockets and belts on the cloth they sit on, and **Refit to
+Character** fits clothes made for one MetaHuman onto another's body, at the same distance from its skin.
 
 ![The Character Assembler: a gallery of MetaHumans by picture, and the assembled character standing in the viewport](docs/images/howto/assembler.jpg)
 

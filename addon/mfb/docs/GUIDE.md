@@ -35,6 +35,17 @@ they sit on, so they follow the cloth. Select the pieces, then the garment last.
 Part** (on) is for hard pieces: each separate part takes the weights of one point. Turn it off for soft
 pieces. **Update** copies the weights again after the garment's are painted, for the selected pieces and
 every piece of the selected garments, with each one's options.
+**Refit to Character** (under Bind to Body): copies the selected garments, made on one character
+(**From**), onto another character's body (**To**), each vertex at the same distance from the skin, and
+binds the copies to its rig; the garments don't change. Both LOD 0 bodies need the same faces in the same
+vertex order. They are read at rest, by their Basis, each in its own rig's space and units, with the LOD 0
+heads when both have matching ones. Shape keys move with the garments; modifiers and drivers that read the
+first character's rig, body or head read the other's on the copies, and the modifiers' distances follow the
+other's units (metres or centimetres). **Keep Weights** keeps the garments' own
+weights (the new rig must deform with every joint they use); otherwise the copies take the new body's, as
+Bind to Body gives them. **Rigid Parts**: a vertex group whose separate parts keep their shape. **Loose
+At** (20 mm) and **Smooth Over** (50 mm) smooth the moves of loose cloth, so that a skirt doesn't tear
+between the legs. The status bar gives how much the edges stretch; then run the Penetration Report.
 **Penetration Report** (under Bind to Body): counts the selected meshes' vertices under the skin
 (the LOD 0 body and head meshes, hidden or not), at the current frame or over a frame range, and names the
 deepest one, its depth in mm and its frame. Vertices nearest an open edge of the skin are counted
