@@ -25,6 +25,9 @@ normals, a named group of vertices 2 mm in, and bound with Bind to Body.
   inside the neck seam is pushed out while the seam is closed, and left alone over a range where the seam opens.
 - A full-body garment (30k vertices) over ten frames: the skin is built once per frame.
 - The report's colour layer is refreshed with its own Red At, a user's isn't; a crossing-only garment moves nothing.
+- Crossing Faces: a square across the crown, its corners outside the skin, is pushed out until no face crosses it,
+  unbound and bound; protected corners don't move, nor their copies along a split seam; with the option off,
+  nothing moves; a protected vertex under the skin beside them; the faces sampled are those measured.
 """
 import contextlib
 import io
@@ -975,6 +978,131 @@ level, msg = last["message"]
 check("a crossing-only garment: nothing moved, its crossing face reported", np.array_equal(mesh_points(blade),
       blade_co) and "nothing to push" in msg and stored().get("crossing_faces") == 1, msg)
 bpy.data.objects.remove(blade)
+
+# --- Crossing Faces (#111): a 96 mm square of two triangles 6 mm under the top of the head, its corners outside
+head_pts, _ = skin_world(head)
+crown_top = head_pts[np.argmax(head_pts[:, 2])]
+crown_at, crown_r = crown_top - np.array((0.0, 0.0, 0.006 * UNIT)), 0.048 * UNIT
+
+
+def crown(name, split=False, quad=False, loose=False):
+    """The square, its diagonal 0-2; with `split`, its second face holds a copy of corner 2 (vertex 4), a split seam;
+    with `quad`, one quad; with `loose`, a vertex on its own (4) 10 mm under the top of the head."""
+    me_ = bpy.data.meshes.new(name)
+    corners = ((-1, -1), (1, -1), (1, 1), (-1, 1)) + (((1, 1),) if split else ())
+    pts_ = [tuple(crown_at + (i * crown_r, j * crown_r, 0.0)) for i, j in corners]
+    if loose:
+        pts_.append(tuple(crown_top - np.array((0.0, 0.0, 0.010 * UNIT))))
+    me_.from_pydata(pts_, [], [(0, 1, 2, 3)] if quad else [(0, 1, 2), (0, 4, 3) if split else (0, 2, 3)])
+    me_.update()
+    ob_ = bpy.data.objects.new(name, me_)
+    scene.collection.objects.link(ob_)
+    return ob_
+
+
+def put(obj, co):
+    obj.data.vertices.foreach_set("co", np.asarray(co, np.float64).ravel())
+    obj.data.update()
+
+
+patch = crown("Patch")
+patch_co = mesh_points(patch).copy()
+was = report_run([patch], crossing=True, colours=False)
+check("the crown patch: its four corners outside the skin, its two faces crossing it", was["under"] == 0
+      and was["ambiguous"] == 0 and was["crossing_faces"] == 2, str(was))
+push([patch], gap_mm=3.0, falloff_mm=14.0)
+level, msg = last["message"]
+check("Crossing Faces off: nothing moves, and the Info log says how to push the faces out",
+      np.array_equal(mesh_points(patch), patch_co) and "nothing to push" in msg
+      and any("turn on Crossing Faces" in d for d in last["details"]), msg)
+push([patch], gap_mm=3.0, falloff_mm=14.0, faces=True)
+level, msg = last["message"]
+now = report_run([patch], crossing=True, colours=False)
+s, a = clearance(patch)
+moved_mm = np.linalg.norm(mesh_points(patch) - patch_co, axis=1) * 1000.0 / UNIT
+check("Crossing Faces on: no face crosses the skin now, and no vertex is under it", now["crossing_faces"] == 0
+      and now["under"] == 0 and (s > 0).all() and "none crosses it now" in msg,
+      f"{msg}; {now}; corners moved {moved_mm.round(2)} mm")
+put(patch, patch_co)
+hold = patch.vertex_groups.new(name="Hold")
+hold.add([0, 1, 2, 3], 1.0, "REPLACE")
+push([patch], gap_mm=3.0, falloff_mm=14.0, faces=True, protect="Hold")
+level, msg = last["message"]
+check("every corner protected: nothing moves, and the Info log says the faces can't be moved out",
+      np.array_equal(mesh_points(patch), patch_co)
+      and any("can't be moved out by their corners" in d for d in last["details"]), f"{msg}; {last['details']}")
+patch.vertex_groups.remove(hold)
+hold = patch.vertex_groups.new(name="Hold")
+hold.add([1], 1.0, "REPLACE")
+push([patch], gap_mm=3.0, falloff_mm=14.0, faces=True, protect="Hold")
+level, msg = last["message"]
+now = report_run([patch], crossing=True, colours=False)
+moved_mm = np.linalg.norm(mesh_points(patch) - patch_co, axis=1) * 1000.0 / UNIT
+check("one corner protected: it stays, the others move, and no vertex goes under the skin",
+      moved_mm[1] == 0.0 and (moved_mm[[0, 2, 3]] > 0).any() and now["under"] == 0,
+      f"{msg}; {now}; corners moved {moved_mm.round(2)} mm")
+bpy.data.objects.remove(patch)
+seam = crown("SeamPatch", split=True)
+seam_co = mesh_points(seam).copy()
+hold = seam.vertex_groups.new(name="Hold")
+hold.add([2], 1.0, "REPLACE")
+push([seam], gap_mm=3.0, falloff_mm=14.0, faces=True, protect="Hold")
+level, msg = last["message"]
+moved_mm = np.linalg.norm(mesh_points(seam) - seam_co, axis=1) * 1000.0 / UNIT
+check("a protected corner split along a seam: neither copy moves, the seam stays closed",
+      moved_mm[2] == 0.0 and moved_mm[4] == 0.0 and moved_mm[[0, 1, 3]].any(), f"{msg}; moved {moved_mm.round(2)} mm")
+bpy.data.objects.remove(seam)
+mixed = crown("MixedPatch", loose=True)
+mixed_co = mesh_points(mixed).copy()
+hold = mixed.vertex_groups.new(name="Hold")
+hold.add([4], 1.0, "REPLACE")
+push([mixed], gap_mm=3.0, falloff_mm=14.0, faces=True, protect="Hold")
+level, msg = last["message"]
+now = report_run([mixed], crossing=True, colours=False)
+moved_mm = np.linalg.norm(mesh_points(mixed) - mixed_co, axis=1) * 1000.0 / UNIT
+check("a protected vertex under the skin and two crossing faces: the faces are pushed out, the vertex stays, and the "
+      "status bar doesn't say nothing was pushed", msg.startswith("Left in place: 1 vertex under the skin")
+      and "pushed out 2 faces crossing the skin, none crosses it now" in msg and moved_mm[4] == 0.0
+      and moved_mm[:4].any() and now["crossing_faces"] == 0, f"{msg}; {now}")
+bpy.data.objects.remove(mixed)
+quad = crown("QuadPatch", quad=True)
+real_evaluated, real_face_pushes, sampled = PB.evaluated, U.face_pushes, []
+
+
+def other_diagonal(context, obj):
+    """The quad as Blender may split it once it moves: along its other diagonal."""
+    co_, tris_, polys_ = real_evaluated(context, obj)
+    if obj.name == "QuadPatch":
+        tris_, polys_ = np.array([(0, 1, 3), (1, 2, 3)]), np.array([0, 0])
+    return co_, tris_, polys_
+
+
+def sampling(corners, *args, **kwargs):
+    sampled.extend(np.asarray(corners).tolist())
+    return real_face_pushes(corners, *args, **kwargs)
+
+
+PB.evaluated, U.face_pushes = other_diagonal, sampling
+try:
+    push([quad], gap_mm=3.0, falloff_mm=14.0, faces=True)
+finally:
+    PB.evaluated, U.face_pushes = real_evaluated, real_face_pushes
+level, msg = last["message"]
+check("a quad split along another diagonal when measured: the faces sampled are its triangles as measured",
+      sampled and all(t in ([0, 1, 3], [1, 2, 3]) for t in sampled) and "none crosses it now" in msg,
+      f"{msg}; sampled {sampled}")
+bpy.data.objects.remove(quad)
+worn = crown("WornPatch")
+bind_to([worn])
+worn_co = mesh_points(worn).copy()
+was = report_run([worn], crossing=True, colours=False)
+push([worn], gap_mm=3.0, falloff_mm=14.0, faces=True)
+level, msg = last["message"]
+now = report_run([worn], crossing=True, colours=False)
+check("bound with Bind to Body: its crossing faces are pushed out too, through its skinning",
+      worn.modifiers and was["crossing_faces"] == 2 and now["crossing_faces"] == 0 and now["under"] == 0
+      and not np.array_equal(mesh_points(worn), worn_co), f"{msg}; {was} -> {now}")
+bpy.data.objects.remove(worn)
 
 # --- the head rig of split skeletons, and a mirrored unbound garment, come later; first a range on the sleeve
 wrist = bone_world("hand_l") - shoulder

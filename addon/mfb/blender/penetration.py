@@ -439,14 +439,25 @@ class SkinSurface:
         return self.skin.classify(points, nearest, index, self.mm, normals=normals)
 
 
+def crossing_hits(surface, co, tris, polys, signed, ambiguous) -> set[int]:
+    """The polygons of a garment shown at world points co, with triangles tris (T, 3) of polygons polys (T,), that
+    cross the skin `surface` with none of their vertices under it or ambiguous (signed_mm, ambiguous: its vertices')."""
+    if not len(tris):
+        return set()
+    tree = BVHTree.FromPolygons(np.asarray(co).tolist(), np.asarray(tris).tolist(), all_triangles=True)
+    clean = ~(P.under(signed, ambiguous) | np.asarray(ambiguous, bool))
+    return P.crossing_polygons(tris, polys, clean, [g for _, g in surface.tree.overlap(tree)])
+
+
 def measure(context, kept, skins, garments, frames, crossing: bool, seen=None, skin=None):
     """Measure the garments against the skin at each frame of `frames` (None: as the scene shows now, without
     setting the frame). The caller gives the frame back (`kept`). Returns (tally, {name: (signed_mm, ambiguous)} at
     the worst frame, the first if nothing is under the skin, {name: whether it showed its own vertices at every
     frame measured}). Raises Refused, also when over a range a garment doesn't show its own vertices: a vertex
-    number must mean one vertex throughout. `seen(obj, frame index, world points, signed_mm, ambiguous)`, if given,
-    is called with each garment at each frame; `skin(frame index)`, if given, says the SkinSurface to measure against
-    at a frame, once the scene is there."""
+    number must mean one vertex throughout. `seen(obj, frame index, world points, signed_mm, ambiguous, the crossing
+    polygons, its triangles (T, 3), their polygons (T,))`, if given, is called with each garment at each frame, its
+    triangles as they were measured; `skin(frame index)`, if given, says the SkinSurface to measure against at a frame,
+    once the scene is there."""
     tally = P.Tally()
     at_worst, own = None, {o.name: True for o in garments}
     for fi, f in enumerate(frames or [None]):
@@ -464,15 +475,11 @@ def measure(context, kept, skins, garments, frames, crossing: bool, seen=None, s
                                   "turn off those that aren't deformers in the viewport, or check one frame at a "
                                   "time")
             signed, amb = surface.signed(co)
-            hits = ()
-            if crossing and len(tris):
-                tree = BVHTree.FromPolygons(co.tolist(), tris.tolist(), all_triangles=True)
-                clean = ~(P.under(signed, amb) | amb)
-                hits = P.crossing_polygons(tris, polys, clean, [g for _, g in surface.tree.overlap(tree)])
+            hits = crossing_hits(surface, co, tris, polys, signed, amb) if crossing else set()
             tally.add(obj.name, f, signed, amb, co, hits)
             here[obj.name] = (signed, amb)
             if seen is not None:
-                seen(obj, fi, co, signed, amb)
+                seen(obj, fi, co, signed, amb, hits, tris, polys)
         if at_worst is None or tally.worst["frame"] == f and tally.worst["depth"] > 0.0:
             at_worst = here
     return tally, at_worst, own

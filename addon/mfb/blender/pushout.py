@@ -14,6 +14,12 @@ and in both cases no shape keys, no animated or driven vertex positions or weigh
 a mesh of its own (not shared with other objects, not linked from a library), shown where that skinning (or its
 transform) puts it. Any other is left out, by name, and the rest are pushed.
 
+With Crossing Faces on, a face that crosses the skin with all its vertices outside it moves out by its corners
+(core/pushout.face_pushes): after each measurement the faces still crossing, as they were measured, ask their corners
+free to move for more, up to FACE_ROUNDS times, and the cloth around follows them. A push never undoes the vertex pass:
+one that would leave a vertex lower at a frame than that pass left it (deeper, newly under the skin, or a seed under
+the gap it reached), its own corner or one its falloff reaches, is dropped, and that corner isn't asked again.
+
 The moves are worked out with that skinning, without touching the scene, then written and measured. What guards them
 is the check after the write, made once more after the report is written: at every sampled frame the skin and the rigs
 must show exactly as they were measured and each garment where its skinning puts it, or everything is given back. What
@@ -130,6 +136,9 @@ class _Garment:
         n = len(me.vertices)
         self.co = MIO.positions(me, np.float64)
         self.edges = MIO.edges(me)
+        self.push, self.push_frame = np.zeros((n, 3)), np.full(n, -1, np.int64)  # what crossing faces ask
+        self.refused = np.zeros(n, bool)                         # those whose push was dropped: not asked again
+        self.crossing_before: set[int] = set()
         self.groups, self.weights = _read_weights(obj)
         group = obj.vertex_groups.get(protect) if protect else None
         self.unprotected = bool(protect) and group is None       # it has no such group: nothing protected on it
@@ -196,11 +205,12 @@ class _Garment:
                           f"Envelope{at} ({', '.join(odd[:5])}): Push Out supports plain linear skinning")
         return np.where(self.groups >= 0, index[self.groups], -1), np.array(mats).reshape(-1, 4, 4), size
 
-    def capture(self, context, arm, surface, at: str = "") -> None:
+    def capture(self, context, arm, surface, at: str = "", crossing: bool = False) -> None:
         """Measure the garment as it shows now and keep what its deformation uses, checking that linear skinning
-        (or its transform alone, unbound) puts its vertices where they show."""
+        (or its transform alone, unbound) puts its vertices where they show. With `crossing`, also count the faces
+        that cross the skin with no vertex under it."""
         dg = context.evaluated_depsgraph_get()
-        co, _, _ = PB.evaluated(context, self.obj)
+        co, tris, polys = PB.evaluated(context, self.obj)
         O = np.array(self.obj.evaluated_get(dg).matrix_world, np.float64)
         frame = {"co": co, "O": O, "A": None}
         size = float(np.abs(O[:3, 3]).max())
@@ -220,6 +230,8 @@ class _Garment:
                           f"{at} ({off}): something else deforms it, which Push Out can't carry back")
         frame["signed"], frame["ambiguous"], normals = surface.signed(co, normals=True)
         frame["normals"] = normals.astype(np.float32)
+        if crossing:
+            self.crossing_before |= PB.crossing_hits(surface, co, tris, polys, frame["signed"], frame["ambiguous"])
         self.frames.append(frame)
 
     def off(self, frame, mesh_co, shown, mm: float) -> str:
@@ -249,8 +261,49 @@ class _Garment:
         shown = [U.Shown(f["co"], f["signed"], f["ambiguous"], f["normals"],
                          lambda points, fi=fi: skin[fi].signed(points, normals=True),
                          lambda ids, f=f: self.jacobians(f, ids), f["O"]) for fi, f in enumerate(self.frames)]
-        self.moves = U.solve(self.co, self.edges, shown, self.seed, self.seed_frame, self.fixed, gap_mm, radius, mm)
+        pushes = (self.push, self.push_frame) if (self.push_frame >= 0).any() else None
+        dropped = np.zeros(len(self.co), bool)
+        self.moves = U.solve(self.co, self.edges, shown, self.seed, self.seed_frame, self.fixed, gap_mm, radius, mm,
+                             pushes, dropped)
+        self.refuse(dropped)
         self.moved = self.moves.any(1)
+
+    def refuse(self, which) -> None:
+        """Drop the pushes of those vertices (V,) bool, and ask them no more."""
+        self.push[which], self.push_frame[which] = 0.0, -1
+        self.refused |= which
+
+    def push_faces(self, skin, gap_mm: float, mm: float) -> bool:
+        """Ask the corners of the faces that crossed the skin, at each sampled frame, as last measured, for the moves
+        that take them out (core/pushout.face_pushes): a corner asked takes where it shows now plus that move as its
+        whole move; asked at several frames, the longest. A corner that shares its place with a fixed vertex, or with
+        one whose push was dropped, isn't free to move. The faces are the triangles of the last measurement at each
+        frame (Blender may split a quad or an n-gon another way once it moves). True if anything more was asked."""
+        _, place = U.places(self.co)
+        held = np.zeros(place.max() + 1 if len(place) else 0, bool)
+        held[place[self.fixed | self.refused]] = True
+        free = ~held[place]
+        more, longest, frame_of = np.zeros_like(self.co), np.zeros(len(self.co)), np.zeros(len(self.co), np.int64)
+        self.faces_left = set()
+        for fi, (tris, of) in enumerate(self.crossing_at):
+            if not len(tris):
+                continue
+            world, left = U.face_pushes(tris, self.shown[fi], free,
+                                        lambda points, fi=fi: skin[fi].signed(points, normals=True), gap_mm, mm)
+            self.faces_left |= set(of[left].tolist())
+            ids = np.flatnonzero(world.any(1))
+            if not len(ids):
+                continue
+            d, ok = U.mesh_moves(world[ids], self.jacobians(self.frames[fi], ids), self.frames[fi]["O"])
+            ids, d = ids[ok], d[ok]
+            length = np.linalg.norm(world[ids], axis=1)
+            take = length > longest[ids]
+            ids, d, length = ids[take], d[take], length[take]
+            more[ids], longest[ids], frame_of[ids] = d, length, fi
+        asked = more.any(1)
+        self.push[asked] = self.moves[asked] + more[asked]
+        self.push_frame[asked] = frame_of[asked]
+        return bool(asked.any())
 
     def must_show(self, context, points, at: str = "") -> None:
         """Refuse unless the garment shows exactly these points."""
@@ -301,6 +354,10 @@ def _refresh(obj, signed, ambiguous) -> None:
 
 def _vertices(n: int) -> str:
     return f"{n} vert{'ex' if n == 1 else 'ices'}"
+
+
+def _faces(n: int) -> str:
+    return f"{n} face{'' if n == 1 else 's'}"
 
 
 def _store(context, arm, report) -> None:
@@ -363,11 +420,13 @@ class _Skin:
         return self[fi]
 
 
-def push_out(context, kept, arm, garments, frames, gap_mm: float, falloff_mm: float):
+def push_out(context, kept, arm, garments, frames, gap_mm: float, falloff_mm: float, faces: bool = False):
     """Measure the garments, move them, measure again, then write the report, with its colours, and check that nothing
-    measured follows it. Returns (the garments pushed, {name: why} of those left out, the tally of the last
-    measurement, {name: (signed_mm, ambiguous)} at its worst frame, the report). Raises Refused if none can be pushed
-    or if a check after the write fails: the caller gives back the frame (`kept`) and the garments."""
+    measured follows it. With `faces`, the faces that still cross the skin with their vertices outside it are then
+    pushed out by their corners, round after round (`_Garment.push_faces`). Returns (the garments pushed, {name: why}
+    of those left out, the tally of the last measurement, {name: (signed_mm, ambiguous)} at its worst frame, the
+    report). Raises Refused if none can be pushed or if a check after the write fails: the caller gives back the
+    frame (`kept`) and the garments."""
     head_rigs = PB._head_rigs(context, arm)[1:]
     skin = _Skin(context, kept, [arm] + head_rigs, frames)
     garments, left = list(garments), {}
@@ -376,7 +435,7 @@ def push_out(context, kept, arm, garments, frames, gap_mm: float, falloff_mm: fl
         for g in list(garments):
             try:
                 g.check(arm, head_rigs, frames is not None, _at(frames, fi))
-                g.capture(context, arm, surface, _at(frames, fi))
+                g.capture(context, arm, surface, _at(frames, fi), faces)
             except PB.Refused as e:
                 left[g.name] = str(e)
                 garments.remove(g)
@@ -390,13 +449,20 @@ def push_out(context, kept, arm, garments, frames, gap_mm: float, falloff_mm: fl
             signed, np.stack([f["ambiguous"] for f in g.frames]), g.protected)
         g.fixed, g.lowest_before = g.protected | g.frozen, signed.min(0)
 
-    def seen(obj, fi, co, signed, ambiguous):
+    def seen(obj, fi, co, signed, ambiguous, crossing, tris, polys):
         g = by_obj[obj]
         off = g.off(g.frames[fi], g.co + g.moves, co, mm)
         if off:
             raise Refused(f"{g.name} doesn't show where Push Out put it{_at(frames, fi)} ({off}): something that "
                           "depends on its vertices moves it, which Push Out can't carry back")
         g.shown.append(co)
+        if faces:                                                # the triangles of the faces crossing, as measured
+            on = np.isin(polys, sorted(crossing))
+            g.crossing_at.append((tris[on], polys[on]))
+            if g.floors is None:                                 # where the vertex pass leaves it, so far
+                g.last.append(U.base(signed, ambiguous, g.seed & (g.seed_frame == fi), gap_mm))
+            else:
+                g.undone |= U.below(signed, ambiguous, g.floors[fi])
         before, under = g.frames[fi], P.under(signed, ambiguous)
         if g.moved.any():
             g.largest = max(g.largest, float(np.linalg.norm((co - before["co"])[g.moved], axis=1).max()) * mm)
@@ -407,21 +473,36 @@ def push_out(context, kept, arm, garments, frames, gap_mm: float, falloff_mm: fl
         g.lowest = np.minimum(g.lowest, reached)
         g.worse |= g.moved & under & ~g.under_before
 
-    todo = garments
+    todo, rounds = garments, 0
+    for g in garments:
+        g.faces_left, g.floors = set(), None
     while todo:
         for g in todo:
             g.solve(skin, gap_mm, falloff_mm / mm, mm)
         for g in todo:                                           # once all are worked out
             g.write(g.co + g.moves)
         for g in garments:
-            n, g.shown = len(g.co), []
+            n, g.shown, g.crossing_at, g.last = len(g.co), [], [], []
             g.after, g.lowest, g.largest = np.full(n, -np.inf), np.full(n, np.inf), 0.0
-            g.deeper, g.worse = np.zeros(n, bool), np.zeros(n, bool)
+            g.deeper, g.worse, g.undone = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, bool)
         tally, at_worst, _ = PB.measure(context, kept, kept.skins, list(by_obj), frames, True, seen, skin.again)
+        undone = []
         for g in garments:                                       # what `solve` promises, held to what is measured:
             g.worse |= g.moved & g.seed & ~(g.lowest > g.lowest_before)      # far from the origin, rounding can tell
+            if g.undone.any():                                   # a push never undoes the vertex pass
+                bad = U.undone([f["co"] for f in g.frames], g.undone, g.push_frame, falloff_mm / mm)
+                if bad.any():
+                    g.refuse(bad)
+                    g.worse &= ~g.undone                         # back where the vertex pass put them, not at rest
+                    undone.append(g)
             g.fixed |= g.worse
-        todo = [g for g in garments if g.worse.any()]
+        todo = [g for g in garments if g.worse.any() or g in undone]
+        if not todo and faces and rounds < U.FACE_ROUNDS:        # then the faces that still cross, by their corners
+            if not rounds:
+                for g in garments:                               # where the vertex pass left each vertex
+                    g.floors = g.last
+            rounds += 1
+            todo = [g for g in garments if g.push_faces(skin, gap_mm, mm)]
     for g in garments:
         g.status = U.status_of(g.after[g.seed], gap_mm, g.moved[g.seed])
         _refresh(g.obj, *at_worst[g.name])
@@ -462,6 +543,9 @@ class MFB_OT_push_out(bpy.types.Operator):
                                           "and less (0: only the vertices under the skin move)")
     protect: StringProperty(name="Protect", default="",
                             description="A vertex group whose vertices (weight above 0) never move. Blank: none")
+    faces: BoolProperty(name="Crossing Faces", default=False,
+                        description="Also push out the faces that cross the skin with all their vertices outside it, "
+                                    "by moving their corners (and the cloth around with them)")
 
     @classmethod
     def poll(cls, context):
@@ -485,6 +569,7 @@ class MFB_OT_push_out(bpy.types.Operator):
         col.prop(self, "frame_step")
         layout.prop(self, "gap_mm")
         layout.prop(self, "falloff_mm")
+        layout.prop(self, "faces")
         obj = context.active_object
         if obj is not None and obj.type == "MESH":
             layout.prop_search(self, "protect", obj, "vertex_groups")
@@ -548,7 +633,7 @@ class MFB_OT_push_out(bpy.types.Operator):
             try:
                 kept.enable_skin(context)
                 garments, late, tally, at_worst, report = push_out(context, kept, arm, garments, frames, self.gap_mm,
-                                                                   self.falloff_mm)
+                                                                   self.falloff_mm, self.faces)
             finally:
                 kept.restore(context)
             saved.put_report(context)                            # at the frame shown too, nothing follows the report
@@ -591,14 +676,27 @@ class MFB_OT_push_out(bpy.types.Operator):
         largest, totals, worst = max(g.largest for g in garments), tally.totals(), tally.worst
         still = (f"{totals['under']} still under it, by up to {worst['depth']:.2f} mm" if totals["under"]
                  else "none is under it now")
-        if not n_before:
+        crossed, crossing = sum(len(g.crossing_before) for g in garments), totals["crossing_faces"]
+        faces = ""
+        if self.faces and crossed:
+            cleared = sum(len(g.crossing_before - tally.meshes[g.name]["crossing"]) for g in garments)
+            faces = (f"pushed out {_faces(crossed)} crossing the skin, none crosses it now" if not crossing
+                     else f"pushed out {cleared or 'none'} of {_faces(crossed)} crossing the skin, {crossing} cross "
+                     "it now")
+        corners = sum(int((g.moved & (g.push_frame >= 0)).sum()) for g in garments)     # moved for a face
+        stays = "Left in place" if corners else "Nothing pushed"
+        if not n_before and faces:
+            message = f"No garment vertex goes under the skin ({span}); {faces}"
+        elif not n_before:
             message = f"No garment vertex goes under the skin ({span}): nothing to push"
         elif not n_seeds:
-            message = f"Nothing pushed: {_vertices(n_before)} under the skin, protected or by an open edge of it"
-        elif not moved:
-            message = f"Nothing pushed: {_vertices(n_seeds)} under the skin, and no move brings them out"
+            message = f"{stays}: {_vertices(n_before)} under the skin, protected or by an open edge of it"
+        elif not moved or (corners and not out):
+            message = f"{stays}: {_vertices(n_seeds)} under the skin, and no move brings them out"
         else:
             message = f"Pushed out {_vertices(out)} under the skin, {still}"
+        if n_before and faces:
+            message += f"; {faces}"
         warn = []
         if totals["under"]:
             split = {"seeds": 0, "new": 0, "fixed": 0}
@@ -618,8 +716,18 @@ class MFB_OT_push_out(bpy.types.Operator):
                         (frozen, "Left in place, nearest an open edge of the skin at some frame")):
             if n:
                 warn.append(f"{what}: {_vertices(n)}")
-        if totals["crossing_faces"]:
-            warn.append(f"{totals['crossing_faces']} garment faces cross the skin with no vertex under it")
+        if crossing:
+            held = sum(len(g.faces_left & tally.meshes[g.name]["crossing"]) for g in garments)
+            if not self.faces:
+                why = "turn on Crossing Faces to push them out by their corners"
+            elif held:
+                why = (f"{'they' if held == crossing else held} can't be moved out by their corners free to move "
+                       "(protected, or by an open edge of the skin)"
+                       + ("" if held == crossing else "; subdivide the others and push again"))
+            else:
+                why = "subdivide them and push again"
+            warn.append(f"{'1 garment face crosses' if crossing == 1 else f'{crossing} garment faces cross'} the "
+                        f"skin with no vertex under it: {why}")
         if largest > U.WARN_MM:
             warn.append(f"A vertex moved {largest:.1f} mm: check the garment in other poses")
         for g in garments:

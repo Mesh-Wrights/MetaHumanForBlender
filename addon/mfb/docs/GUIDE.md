@@ -45,7 +45,8 @@ name; running the report with Colours off removes it. The frame and the pose are
 **Push Out** (under Bind to Body): moves the selected meshes' vertices that go under the skin back
 above it, by at least **Gap (mm)** (1 mm), and the cloth around with them over **Falloff (mm)** (20 mm), as
 one smooth bulge: split seams stay closed and separate pieces follow. Never those of the **Protect**
-vertex group. At the current frame, or each vertex at its deepest frame of a **Frame Range**. One undo
+vertex group. With **Crossing Faces** on, faces that cut through the skin with all their vertices outside
+it are pushed out too, by their corners, round after round until none crosses. At the current frame, or each vertex at its deepest frame of a **Frame Range**. One undo
 step; the report on the armature and its colour attribute are refreshed. For meshes bound with Bind to
 Body (one Armature modifier, plain linear skinning) or not bound at all (current frame only); any other
 is left out, by name, and the rest are pushed (the reasons are in the Info log). With Subdivision or

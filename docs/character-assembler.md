@@ -183,6 +183,9 @@ measures them as the Penetration Report does.
    - **Protect**: a vertex group whose vertices never move (a waistband, a seam): those with a
      weight above 0 in it. Blank: none. With several meshes, nothing is protected on one that has no
      such group.
+   - **Crossing Faces**: also push out the faces that cut through the skin while all their vertices
+     are outside it (a large face over the top of the head, say). Push Out moves their corners, and
+     the cloth around them, until no face crosses the skin. Off by default.
 3. **Click OK.** The status bar says how many vertices were pushed out and how many are still under
    the skin. The details are in the **Info** editor: the longest move, why a vertex stayed, the
    meshes left out.
@@ -192,6 +195,16 @@ place move together: a seam split for its UVs or its normals doesn't open, and a
 over the cloth (a pocket, a button) moves with it. Where the skin faces itself (between two fingers,
 under the arm) a vertex that can't get to the gap keeps the best place found, or stays where it is
 if none is better. No vertex that was above the skin ends under it.
+
+With **Crossing Faces** on, a face that crosses the skin with no vertex under it moves out by its
+corners. Push Out finds the point of the face deepest under the skin and moves its corners just enough
+to take that point the gap above the skin. Then it measures the faces again and repeats, up to six
+times. A protected corner doesn't move: the face's other corners move more. Pushing faces never undoes
+the vertices' push: a corner whose move would take a vertex back under the skin, at any frame of the
+range, or below the gap it was pushed to, stays where it was, and the face's other corners move. A
+face whose corners are all protected stays where it is, and the Info log says so. A large face over a
+curved skin may end up bent at its diagonal, because only its corners move: subdivide it for a
+smoother result.
 
 Over a range, each vertex is moved for its deepest frame only, so it may still be under the skin at
 another frame, or even a little deeper there than it was: the Info log counts those apart. A vertex
@@ -369,6 +382,10 @@ the mask's name.
 - **Push Out: "the skin or the rig changes…" or "… doesn't show where Push Out put it".** The skin,
   the rig or a mesh follows the vertices that were pushed, or the report (a driver, a constraint, a
   parent). Everything was given back: turn that link off, push, then turn it on again.
+- **Push Out: "… garment faces cross the skin with no vertex under it".** Turn on **Crossing Faces**
+  to push those faces out by their corners. If they still cross after that, their corners are
+  protected or can't move far enough: subdivide those faces (in Edit Mode, select them and use
+  **Subdivide**), then push again.
 - **Push Out: some vertices stay under the skin, or are "short of the … mm gap".** The skin faces
   itself there (between the arm and the body at a bent elbow, between two fingers), or the pose folds
   the mesh so much that a move can't be carried back. Lower the gap, or fix those vertices by hand in

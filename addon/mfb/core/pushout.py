@@ -22,6 +22,15 @@ one smooth bulge. No bpy: the skin queries and the garment's matrices come from 
    What can't be had this way (a fold where the skin faces itself) takes its own move.
 5. At every frame (`solve`): a seed whose deepest place over the frames is no better than before, or a neighbour
    newly under the skin, gets its place back, and the rest is made again.
+6. Crossing faces (`face_pushes`, opt in): a face that crosses the skin with all its vertices outside it is sampled,
+   and the move that takes its deepest sample under the skin to the gap goes to its corners free to move, in
+   proportion to that sample's barycentric weights (the least moves that give it: d_i = b_i m / sum of b_j^2 over the
+   free corners). Each corner then takes where it shows plus that move as its whole move (`solve`'s `pushes`), and the
+   cloth around follows it as it follows a seed. A push that would leave its corner short of what its own move gives it
+   (a seed), or under the skin, is dropped, and the corner is no longer asked. The caller measures again and asks
+   again, round after round: each round moves the face's deepest sample left. A vertex left lower at a frame than the
+   vertex pass left it there (`base`, `below`: deeper under the skin, newly under it, or a seed under the gap it
+   reached) drops the pushes whose falloff reaches it (`undone`).
 """
 from __future__ import annotations
 
@@ -40,6 +49,10 @@ THIN = 5.0                 # seeds closer than the falloff / THIN make one offer
 ROUNDS = 12                # times the offers may grow
 MAX_RAISE = 3.0            # ... each up to this many times its seed's own move
 EVEN = 8                   # times the moves are evened out along the cloth
+SAMPLE_MM = 1.0            # a crossing face is sampled this finely...
+MAX_SPLIT = 64             # ... with at most this many steps along a side (2145 samples)
+FACE_BATCH = 100_000       # samples measured at once, at most (or one face's)
+FACE_ROUNDS = 6            # times the crossing faces are measured and pushed again
 
 CLEARED, SHORT, UNDER, SKIPPED = 0, 1, 2, 3     # what became of a seed
 
@@ -319,6 +332,14 @@ def pieces(n: int, edges) -> np.ndarray:
         label = new
 
 
+def places(co):
+    """(one vertex of each place, each vertex's place (V,)): the vertices with the same mesh coordinates in float32
+    are one place (the copies of a vertex along a split seam)."""
+    key = np.ascontiguousarray(np.asarray(co, np.float32).reshape(-1, 3) + 0.0)     # + 0.0: -0.0 and 0.0 are one
+    _, one, place = np.unique(key.view(np.dtype((np.void, 12))).ravel(), return_index=True, return_inverse=True)
+    return one, place.ravel()
+
+
 class Cloth:
     """A garment's places (the vertices with the same mesh coordinates are one: the copies of a vertex along a split
     seam) and what ties them, to even moves out along: the edges, and between pieces no edge joins (a pocket on a
@@ -326,10 +347,8 @@ class Cloth:
     unit skin normals at each vertex's nearest skin point, at each frame."""
 
     def __init__(self, co, edges, normals):
-        key = np.ascontiguousarray(np.asarray(co, np.float32) + 0.0)     # + 0.0: -0.0 and 0.0 are one place
-        _, self.one, place = np.unique(key.view(np.dtype((np.void, 12))).ravel(), return_index=True,
-                                       return_inverse=True)
-        self.place, self.n = place.ravel(), len(self.one)                # each vertex's place; one vertex of each
+        self.one, self.place = places(co)                                # one vertex of each place; each one's
+        self.n = len(self.one)
         e = self.place[np.asarray(edges, np.int64).reshape(-1, 2)]
         e = e[e[:, 0] != e[:, 1]]
         at = np.asarray(co, np.float64)[self.one]
@@ -387,26 +406,41 @@ class Shown:
         return np.asarray(c, np.float64), np.asarray(amb, bool)
 
 
-def solve(co, edges, shown, seed, seed_frame, fixed, gap_mm: float, radius: float, mm_per_unit: float) -> np.ndarray:
+def solve(co, edges, shown, seed, seed_frame, fixed, gap_mm: float, radius: float, mm_per_unit: float,
+          pushes=None, dropped=None) -> np.ndarray:
     """The mesh moves (V, 3), storable in float32, of a garment with mesh coordinates co (V, 3): `shown` is a list of
     `Shown`, one per frame; seed (V,) bool and seed_frame (V,) come from `seeds`; `fixed` (V,) bool never moves, nor
-    does what shares its place. `radius`: the falloff, in world units; 0 moves the seeds alone."""
+    does what shares its place. `radius`: the falloff, in world units; 0 moves the seeds alone. `pushes`, if given:
+    (mesh moves (V, 3), the frame each was asked at (V,), -1 where none was) that crossing faces ask of their corners
+    (`face_pushes`): a corner takes that move as its whole move, a seed's own included, and the cloth around follows
+    it as it follows a seed. A push that leaves a seed short of what its own move gives it at its frame, or another
+    vertex under the skin at a frame, is dropped: the vertex moves as it would without it. `dropped` (V,) bool, if
+    given, is set True for those."""
     co = np.asarray(co, np.float64)
     cloth = Cloth(co, edges, [s.normals for s in shown])
     fixed = cloth.most(np.asarray(fixed, bool))
-    ids = np.flatnonzero(np.asarray(seed, bool) & ~fixed)
-    at_frame = np.asarray(seed_frame)[ids]
-    own, want = np.zeros((len(ids), 3)), np.zeros(len(ids))
+    seed = np.asarray(seed, bool)
+    push, push_frame = ((np.zeros((len(co), 3)), np.full(len(co), -1, np.int64)) if pushes is None else
+                        (np.asarray(pushes[0], np.float64), np.asarray(pushes[1], np.int64)))
+    ids = np.flatnonzero((seed | (push_frame >= 0)) & ~fixed)
+    is_seed, pushed = seed[ids], push_frame[ids] >= 0
+    at_frame = np.where(is_seed, np.asarray(seed_frame)[ids], push_frame[ids])
+    own, want = np.zeros((len(ids), 3)), np.where(is_seed, 0.0, -np.inf)     # a corner alone wants nothing measured
     size = np.zeros(len(ids))                                    # how far, in mm, its own move takes a seed
+    reached, reached_size = np.zeros((len(ids), 3)), np.zeros(len(ids))      # the same, without the pushes
     per_frame = [(shown[f], np.flatnonzero(at_frame == f)) for f in np.unique(at_frame)]
     for s, at in per_frame:
-        v, J = ids[at], s.jacobians(ids[at])
-        own[at], want[at] = reach(s.points[v], s.query, gap_mm, mm_per_unit, J, s.O, co[v])
+        J, sd = s.jacobians(ids[at]), is_seed[at]
+        if sd.any():
+            v = ids[at[sd]]
+            reached[at[sd]], want[at[sd]] = reach(s.points[v], s.query, gap_mm, mm_per_unit, J[sd], s.O, co[v])
+        reached_size[at] = np.linalg.norm(np.einsum("nij,nj->ni", J, reached[at]), axis=1) * mm_per_unit
+        own[at] = np.where(pushed[at, None], push[ids[at]], reached[at])
         size[at] = np.linalg.norm(np.einsum("nij,nj->ni", J, own[at]), axis=1) * mm_per_unit
     slack = np.where(want >= gap_mm - TOL_MM, want - (gap_mm - TOL_MM), TOL_MM)     # what a seed may lack of it
     before = np.min([s.signed for s in shown], axis=0)           # each vertex's deepest, over the frames
     was_under = np.any([(s.signed < -UNDER_MM) & ~s.ambiguous for s in shown], axis=0)
-    alone = np.full(len(ids), radius <= 0.0)                     # takes its own move, not the field's
+    alone = (radius <= 0.0) | pushed                             # takes its own move, not the field's
     field, offered, stands = _offers(per_frame, ids, own, fixed, radius)
     scale = np.ones(len(ids))                                    # how far each offer has grown
     while True:
@@ -417,7 +451,22 @@ def solve(co, edges, shown, seed, seed_frame, fixed, gap_mm: float, radius: floa
             c, amb = s.clearance(moved, moves[moved])
             after[moved] = np.minimum(after[moved], np.where(amb, -np.inf, c))
             under[moved] |= (c < -UNDER_MM) & ~amb
-        worse = np.flatnonzero(moves[ids].any(1) & ~(after[ids] > before[ids]))
+        drop = pushed & ~is_seed & under[ids]                     # a push may leave nothing it moves under the skin
+        for s, at in per_frame:
+            at = at[pushed[at] & is_seed[at]]                    # nor a seed short of what its own move gives it,
+            if len(at):                                          # nor under the skin if that move takes it out
+                c, amb = s.clearance(ids[at], moves[ids[at]])
+                low = want[at] - slack[at]
+                drop[at] = amb | (c < np.where(want[at] >= -UNDER_MM, np.maximum(low, -UNDER_MM), low))
+        if drop.any():                                           # (each pass drops pushes, never adds: it ends)
+            pushed &= ~drop
+            own[drop], size[drop], alone[drop] = reached[drop], reached_size[drop], radius <= 0.0
+            if dropped is not None:
+                dropped[ids[drop]] = True
+            field, offered, stands = _offers(per_frame, ids, own, fixed, radius)
+            scale[:] = 1.0
+            continue
+        worse = np.flatnonzero(is_seed & moves[ids].any(1) & ~(after[ids] > before[ids]))
         back = under & ~was_under                                # a neighbour newly under
         back[ids[worse[alone[worse]]]] = True                    # a seed no better even on its own move
         if not back.any() and not len(worse):
@@ -465,7 +514,7 @@ def _follow(co, cloth, field, offered, stands, scale, ids, own, want, slack, siz
         moves = storable(co, moves)
         low = np.zeros(len(ids))                                 # how far each seed is under what it wants, in mm
         for s, at in per_frame:
-            at = at[free[at] & ~alone[at]]
+            at = at[free[at] & ~alone[at] & (want[at] > -np.inf)]
             if len(at):
                 c, amb = s.clearance(ids[at], moves[ids[at]])
                 low[at] = np.where(amb, np.inf, want[at] - c)
@@ -482,6 +531,103 @@ def _follow(co, cloth, field, offered, stands, scale, ids, own, want, slack, siz
             alone |= short
             scale[stands[short]] = 1.0                           # they asked for more in vain; those it did help
             turn = ROUNDS // 2                                   # ask again, in half as many rounds
+
+
+# ---------------------------------------------------------------- crossing faces
+
+def face_samples(n: int) -> np.ndarray:
+    """(S, 3) the barycentric weights of a triangle's points on a grid of n steps along each side, its corners
+    included."""
+    i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
+    keep = (i + j) <= n
+    i, j = i[keep], j[keep]
+    return np.stack([n - i - j, i, j], axis=1) / float(n)
+
+
+def face_pushes(corners, points, movable, query, gap_mm: float, mm_per_unit: float):
+    """The world moves (V, 3) that the triangles `corners` (T, 3), vertex numbers into the world points (V, 3), ask
+    of their corners to take each one's deepest point under the skin to the gap; zero where none is asked. Each
+    triangle is sampled every SAMPLE_MM, in at most MAX_SPLIT steps along a side, FACE_BATCH samples measured at a
+    time. Its deepest sample under the skin (measured, unambiguous, with a normal) whose move its corners free to move
+    (`movable` (V,) bool) can give without one of them moving more than MAX_AMPLIFY times as far splits that move among
+    them: d_i = b_i m / sum of b_j^2 over those corners, so the sample moves by m. A corner asked by several triangles
+    takes the longest move. query is as in `trail`. Also (T,) bool: the triangles with a sample under the skin that
+    their free corners can't push."""
+    t = np.asarray(corners, np.int64).reshape(-1, 3)
+    p = np.asarray(points, np.float64).reshape(-1, 3)
+    free = np.asarray(movable, bool)
+    out, longest = np.zeros_like(p), np.zeros(len(p))
+    left = np.zeros(len(t), bool)
+    if not len(t):
+        return out, left
+    tp = p[t]
+    side = np.linalg.norm(tp - tp[:, [1, 2, 0]], axis=2).max(1) * mm_per_unit
+    split = np.clip(np.ceil(side / SAMPLE_MM), 1, MAX_SPLIT).astype(np.int64)
+    count = (split + 1) * (split + 2) // 2                       # samples of each
+    grids = {n: face_samples(n) for n in np.unique(split)}
+    k0 = 0
+    while k0 < len(t):                                           # FACE_BATCH samples at a time, at least one face
+        k1 = k0 + max(1, int(np.searchsorted(np.cumsum(count[k0:]), FACE_BATCH, side="right")))
+        bary = [grids[n] for n in split[k0:k1]]
+        start = np.cumsum([0] + [len(b) for b in bary])
+        b_all = np.concatenate(bary)
+        c, amb, nrm = query(np.einsum("sk,skj->sj", b_all, np.repeat(tp[k0:k1], np.diff(start), axis=0)))
+        c, amb, nrm = np.asarray(c, np.float64), np.asarray(amb, bool), np.asarray(nrm, np.float64)
+        under = (c < -UNDER_MM) & ~amb & (np.linalg.norm(nrm, axis=1) > 0.5)
+        for j in np.flatnonzero(np.add.reduceat(under, start[:-1]) > 0):
+            k, rows = k0 + j, np.arange(start[j], start[j + 1])[under[start[j]:start[j + 1]]]
+            bf = b_all[rows] * free[t[k]]                         # the weights of the free corners
+            s2 = (bf * bf).sum(1)
+            amplify = np.where(s2 > 0.0, bf.max(1) / np.where(s2 > 0.0, s2, 1.0), np.inf)
+            need = ((gap_mm - c[rows]) / mm_per_unit)[:, None] * nrm[rows]
+            ok = amplify <= MAX_AMPLIFY
+            if not ok.any():
+                left[k] = True
+                continue
+            best = int(np.argmax(np.where(ok, np.linalg.norm(need, axis=1), -np.inf)))
+            d = (bf[best] / s2[best])[:, None] * need[best]
+            for corner, move in zip(t[k], d):
+                n = float(np.linalg.norm(move))
+                if n > longest[corner]:
+                    out[corner], longest[corner] = move, n
+        k0 = k1
+    return out, left
+
+
+def base(signed_mm, ambiguous, kept, gap_mm: float) -> np.ndarray:
+    """(V,) float32 at a frame, from where the vertex pass leaves a garment there (signed_mm, ambiguous): the lowest
+    each vertex may go in the face rounds (`below`), in mm. A vertex under the skin: TOL_MM deeper; a seed whose frame
+    this is (`kept` (V,) bool): TOL_MM under the gap, or under where it is if short of it, never under the skin; any
+    other: not under."""
+    s, amb = np.asarray(signed_mm, np.float64), np.asarray(ambiguous, bool)
+    floor = np.where(np.asarray(kept, bool) & ~amb, np.maximum(np.minimum(s, gap_mm) - TOL_MM, -UNDER_MM), -UNDER_MM)
+    return np.where((s < -UNDER_MM) & ~amb, s - TOL_MM, floor).astype(np.float32)
+
+
+def below(signed_mm, ambiguous, floor) -> np.ndarray:
+    """(V,) bool: the vertices lower than `floor` (`base`) at a frame (signed_mm, ambiguous), measured."""
+    return ~np.asarray(ambiguous, bool) & (np.asarray(signed_mm, np.float64) < floor)
+
+
+def undone(points, worse, push_frame, radius: float) -> np.ndarray:
+    """(V,) bool: the pushes to drop when the vertices `worse` (V,) bool are lower than the vertex pass left them
+    (`below`): each of them that is pushed, and each push whose falloff reaches one of them at the frame it
+    was asked at (closer than the radius, and the cube that `thin` makes stand for it; points: the vertices (V, 3) at
+    each frame); if none, every push."""
+    push_frame = np.asarray(push_frame, np.int64)
+    worse = np.asarray(worse, bool)
+    pushed = push_frame >= 0
+    out = pushed & worse
+    reach = float(radius) * (1.0 + np.sqrt(3.0) / THIN)
+    w = np.flatnonzero(worse)
+    for f in np.unique(push_frame[pushed]) if reach > 0.0 and len(w) else ():
+        at = np.flatnonzero(push_frame == f)
+        pts = np.asarray(points[f], np.float64)
+        _, j, _ = near(pts[w], pts[at], reach)
+        out[at[j]] = True
+    if worse.any() and not out.any():
+        out = pushed.copy()
+    return out
 
 
 def after(under_before, under_after, seed, fixed) -> dict:
