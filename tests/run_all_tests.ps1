@@ -52,6 +52,8 @@ Run-Suite "Body rig (Blender)" { & $blender -b --factory-startup --python tests\
 Run-Suite "Face Rig LOD (Blender)" { & $blender -b --factory-startup --python tests\blender_rig_lod_test.py -- $arch }
 Run-Suite "Pose Editor (Blender)" { & $blender -b --factory-startup --python tests\blender_pose_test.py -- $arch "$out\pose" }
 Run-Suite "Expression Ed. (Blender)" { & $blender -b --factory-startup --python tests\blender_expression_test.py -- $tmpl "$out\expr" }
+Run-Suite "Mirror maths" { & $py tests\mirror_core_test.py $tmpl }
+Run-Suite "Mirror Expression (Blender)" { & $blender -b --factory-startup --python tests\blender_mirror_test.py -- $tmpl "$out\mirror" }
 Run-Suite "Sculpt owner (Blender)" { & $blender -b --factory-startup --python tests\blender_sculpt_owner_test.py -- $tmpl "$out\sculpt_owner" }
 Run-Suite "Apply from mesh (Blender)" { & $blender -b --factory-startup --python tests\blender_apply_mesh_test.py -- $tmpl "$out\apply_mesh" "$arch\SKM_Body.dna" }
 Run-Suite "Vertex order" { & $py tests\topology_core_test.py $tmpl "$arch\SKM_Face.dna" }

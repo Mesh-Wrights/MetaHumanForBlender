@@ -21,6 +21,7 @@ from mathutils import kdtree
 from . import meshio as MIO
 from ..core import dna_edit as E
 from ..core import expression as X
+from ..core import mirror as M
 from ..core import normals as N
 from ..core import topology as T
 from ..core import wrap as W
@@ -431,6 +432,13 @@ class MFB_ExprState(bpy.types.PropertyGroup):
     source_collection: PointerProperty(type=bpy.types.Collection, name="Collection",
                                        description="Meshes named <expression> or SCULPT_<expression>, for "
                                                    "Apply Collection")
+    mirror_direction: EnumProperty(name="Mirror Direction", items=(
+        ("L_TO_R", "Left to Right", "Copy the face's left side (the L expressions) to its right"),
+        ("R_TO_L", "Right to Left", "Copy the face's right side (the R expressions) to its left")),
+        description="Mirror: which side of the face is copied to the other")
+    mirror_strength: FloatProperty(name="Mirror Strength", default=1.0, min=0.0, max=1.0,
+                                   description="Mirror: how much of the mirrored shape the other side gets (0.9 makes "
+                                               "it a little weaker)")
     copy_target: StringProperty(name="Copy Joints To", description="Expression name that receives the joint motion")
     bookmarks: CollectionProperty(type=MFB_Bookmark)
     bookmark_index: IntProperty()
@@ -1023,6 +1031,178 @@ class MFB_OT_expr_apply_mesh(_ExprOp):
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
         _warn_unchecked(self, bare)
+        return {"FINISHED"}
+
+
+_mirror_tables: dict = {}       # (mesh name, vertex count, face count): the left/right vertex table of that topology
+
+
+def _mirror_table(dna, mi: int) -> np.ndarray:
+    """The left/right vertex table of the head's LOD 0 mesh (core.mirror.topology_mirror), built once per topology.
+    Raises _Refused when its faces give none."""
+    m = dna.meshes[mi]
+    key = (dna.definition.mesh_names[mi], len(m.positions), len(m.faces))
+    if key not in _mirror_tables:
+        try:
+            _mirror_tables[key] = M.topology_mirror(m.faces, m.layout_positions, m.positions)
+        except ValueError as exc:
+            raise _Refused(f"Can't mirror {key[0]}: {exc}") from exc
+    return _mirror_tables[key]
+
+
+def _mirror_pairs(graph, controls, direction: str) -> tuple[list[tuple[int, int]], list[str]]:
+    """[(expression copied from, expression it goes to)] for Mirror: each expression or its partner, whichever is on
+    the side `direction` copies from (L_TO_R: the left), to the other; an expression in the middle to itself (Make
+    Symmetrical). And notes on those left out: no partner."""
+    side = "L" if direction == "L_TO_R" else "R"
+    pairs, notes = [], []
+    for c in controls:
+        p = M.partner(graph, c)
+        if p is None:
+            notes.append(f"{graph[c].name} has no partner on the other side")
+            continue
+        s = M.side_of(graph[c].name)
+        src = c if p == c or s == side else p
+        if p != c and M.side_of(graph[src].name) != side:
+            notes.append(f"{graph[c].name} has no side")
+            continue
+        pair = (src, M.partner(graph, src))
+        if pair not in pairs:
+            pairs.append(pair)
+    return pairs, notes
+
+
+def _mirror_targets(context, arm, pairs: list[tuple[int, int]]) -> dict[int, np.ndarray]:
+    """{target expression: the world-space shape to apply to it} for Mirror: how far the head moves from its neutral
+    in the source expression (joints and shapes, as RigLogic poses it), mirrored through the left/right vertex table
+    and Mirror Strength times it, on the target's neutral; for an expression in the middle, the half on the side
+    copied from onto the other (Make Symmetrical). Mirrored in the head's own space, across its side axis. Leaves the
+    face posed: the caller puts it back."""
+    st = _st(context)
+    dna = _dna(arm)
+    graph = X.expression_graph(dna)
+    head, mi, why = _target_head(arm)
+    if head is None:
+        raise _Refused(why)
+    for src, _ in pairs:
+        if not _poseable(arm, graph, src):
+            raise _Refused(_unposeable(graph[src].name))
+    table = _mirror_table(dna, mi)
+    _set_raw(arm, {})
+    neutral = _evaluated_coords(context, head)
+    if len(neutral) != len(table):
+        raise _Refused(f"A modifier on {head.name} changes its vertex count: turn it off")
+    axis = M.side_axis(neutral, table)
+    bones = arm.data.bones
+    at = _local(head, np.array([arm.matrix_world @ b.head_local for b in bones]))
+    left = M.left_sign([b.name for b in bones], at, axis)
+    sign = left if st.mirror_direction == "L_TO_R" else -left
+    keep = M.side_mask(neutral, table, axis, sign)
+    out = {}
+    for src, dst in pairs:
+        _set_raw(arm, _expression_values(arm, graph, src))
+        move = _evaluated_coords(context, head) - neutral
+        if src == dst:
+            move = M.symmetrical_shape(move, table, axis, keep, st.mirror_strength)
+        else:
+            move = st.mirror_strength * M.mirrored_shape(move, table, axis)
+        out[dst] = _world(head, neutral + move)
+    return out
+
+
+def _changed_expressions(arm, dna, mi: int, graph) -> list[int] | None:
+    """The expressions whose shape on the head's LOD 0 mesh isn't the one in the DNA the head was assembled from, or
+    None when that file can't be read."""
+    path = _source_path(arm, "head")
+    try:
+        first = read_dna(bpy.path.abspath(path), meshes={mi})
+    except (OSError, ValueError):
+        return None
+    if first.definition is None or first.definition.raw_control_names != dna.definition.raw_control_names \
+            or len(first.meshes or ()) <= mi or first.meshes[mi] is None \
+            or len(first.meshes[mi].positions) != len(dna.meshes[mi].positions):
+        return None
+    out = []
+    for c in graph:
+        now = [X.target_delta(dna, mi, ch) for ch in X.channels_for(dna, c)]
+        was = [X.target_delta(first, mi, ch) for ch in X.channels_for(first, c)]
+        if len(now) != len(was) or any(np.abs(a - b).max() > 1e-5 for a, b in zip(now, was)):
+            out.append(c)
+    return out
+
+
+class MFB_OT_expr_mirror(_ExprOp):
+    """Copy the selected expression's shape to its partner on the other side of the face (mouthCornerPullL to
+    mouthCornerPullR), or, for one in the middle such as jawOpen, one half of the face onto the other (Make
+    Symmetrical). The face's movement is copied, as the joints and shapes pose it; the partner's joints stay as they
+    are and its shape makes up the difference. Mirror Direction says which side is copied, Strength how much of the
+    movement the other side gets"""
+    bl_idname = "mfb.expr_mirror"
+    bl_label = "Mirror"
+
+    every: BoolProperty(name="All Changed", description="Mirror every expression whose shape differs from the DNA "
+                                                        "the head was assembled from, on the side copied from",
+                        options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        st = _st(context)
+        arm = _arm(context)
+        why = _not_measurable(context, arm)
+        head, mi, why2 = _target_head(arm)
+        why = why or why2
+        e = _current(context)
+        if not why and not self.every and e is None:
+            why = "Select an expression in the list"
+        if why:
+            self.report({"ERROR"}, why)
+            return {"CANCELLED"}
+        dna = _dna(arm)
+        graph = X.expression_graph(dna)
+        side = "L" if st.mirror_direction == "L_TO_R" else "R"
+        if self.every:
+            found = _changed_expressions(arm, dna, mi, graph)
+            if found is None:
+                self.report({"ERROR"}, f"Can't read the DNA {arm.name} was assembled from, to see what changed")
+                return {"CANCELLED"}
+            found = [c for c in found if M.side_of(graph[c].name) == side]
+            if not found:
+                self.report({"ERROR"}, f"No expression on the {'left' if side == 'L' else 'right'} side was changed")
+                return {"CANCELLED"}
+        else:
+            found = [e.control]
+        pairs, notes = _mirror_pairs(graph, found, st.mirror_direction)
+        if not self.every and notes:
+            self.report({"ERROR"}, notes[0])
+            return {"CANCELLED"}
+        locked = {x.control for x in st.expressions if x.locked}
+        if not self.every and pairs and pairs[0][1] in locked:
+            self.report({"ERROR"}, f"{graph[pairs[0][1]].name} is locked")
+            return {"CANCELLED"}
+        _end_game_preview(self, arm)
+
+        def message(done, changed):
+            if len(done) == 1 and pairs[0][0] == pairs[0][1]:
+                what = f"Made {graph[done[0]].name} symmetrical"
+            elif len(done) == 1:
+                what = f"Mirrored {graph[pairs[0][0]].name} to {graph[done[0]].name}"
+            else:
+                what = f"Mirrored {len(done)} expressions"
+            return f"{what}; propagated to {len(changed)} correctives"
+        pairs = [(s_, d) for s_, d in pairs if d not in locked and (not self.every or _poseable(arm, graph, s_))]
+        skipped = len(found) - len(pairs)
+        pose, bare = _pose_state(arm), set()
+        try:
+            targets = _mirror_targets(context, arm, pairs)
+            todo = X.apply_order(graph, list(targets), len(dna.definition.raw_control_names))
+            _apply_and_commit(context, arm, todo, targets, message, pose=pose, bare=bare)
+        except _Refused as exc:
+            _put_pose_state(arm, pose)
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        _warn_unchecked(self, bare)
+        if self.every and skipped > 0:
+            self.report({"WARNING"}, f"{skipped} left out: no partner, a locked partner, or raw controls can't pose "
+                                     f"them")
         return {"FINISHED"}
 
 
@@ -2467,6 +2647,15 @@ class MFB_PT_expression(bpy.types.Panel):
             row = box.row(align=True)
             row.prop(st, "source_collection", text="")
             row.operator("mfb.expr_apply_collection", icon="OUTLINER_COLLECTION")
+            row = box.row(align=True)
+            row.prop(st, "mirror_direction", text="")
+            row.prop(st, "mirror_strength", text="Strength", slider=True)
+            row = box.row(align=True)
+            known = _panel_graph(arm)
+            middle = e is not None and known is not None and e.control in known \
+                and M.partner(known, e.control) == e.control
+            row.operator("mfb.expr_mirror", text="Make Symmetrical" if middle else "Mirror", icon="MOD_MIRROR")
+            row.operator("mfb.expr_mirror", text="Mirror All Changed").every = True
             box.prop(st, "propagation")
             box.prop(st, "strength", slider=True)
             graph = _panel_graph(arm) if st.propagation == "KEEP" and st.strength > 0 else None
@@ -2524,7 +2713,7 @@ class MFB_PT_expression_helpers(bpy.types.Panel):
 
 CLASSES = (MFB_ExprItem, MFB_Bookmark, MFB_ExprState, MFB_OT_expr_load, MFB_OT_expr_refresh, MFB_OT_expr_preview,
            MFB_OT_expr_neutral, MFB_OT_expr_game_lod_preview, MFB_OT_expr_sculpt, MFB_OT_expr_apply_sculpt,
-           MFB_OT_expr_apply_mesh, MFB_OT_expr_apply_collection, MFB_OT_expr_neutral_from_mesh,
+           MFB_OT_expr_apply_mesh, MFB_OT_expr_mirror, MFB_OT_expr_apply_collection, MFB_OT_expr_neutral_from_mesh,
            MFB_OT_expr_previews, MFB_OT_expr_delete_previews, MFB_OT_expr_branch, MFB_OT_expr_lock,
            MFB_OT_expr_keep_overlaps,
            MFB_OT_expr_apply_neutral, MFB_OT_expr_match_joints, MFB_OT_expr_copy_joints, MFB_OT_expr_apply_skin,
