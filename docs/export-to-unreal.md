@@ -64,6 +64,50 @@ clothes made in Blender:
 The export works on copies: the clothes in your scene keep their vertex groups, parent and
 modifiers.
 
+## Export several characters at once (Batch Export)
+
+Batch Export runs Export to Unreal on a list of .blend files, with the same settings, and writes each
+file's character into a folder of its own. Importing the files into Unreal stays a separate step.
+
+**Open it:** under **Export to Unreal**, expand **Batch Export**.
+
+Each file needs one character, assembled with **Combine Skeletons** on, as for Export to Unreal.
+
+1. **Add the files.** Click **+** to choose .blend files, or the folder button to add every .blend
+   file of a folder (not those of its sub-folders). **−** takes the selected file out of the list, and the
+   bin empties it; the files themselves stay where they are.
+2. **Name each folder.** A file's folder is named after it. Click the name in the list to change it:
+   `Ada_v12.blend` can keep writing to `Ada`. Two files can't share a folder (Windows doesn't tell
+   `Ada` from `ada`).
+3. **Choose what to write,** once for all the files: **DNA Files**, **Character FBX** with its
+   **Skeleton**, and **Face Animation Curves**. The face curves of each file cover its own scene's frame
+   range. To give them all the same frames, turn on **Same Frames for All** and set **Start** and **End**.
+4. **Choose the Output Folder and click Export All.** The files are exported one after the other, each
+   by a Blender started in the background. You can keep working meanwhile, and the file you have open
+   is left as it is. If that file is in the list with unsaved changes, Blender asks to save it first:
+   the batch exports each file as it is saved on disk.
+5. **Read the list.** Each file shows **Waiting**, **Exporting**, **Done**, **Done with Warnings** or
+   **Failed**. Select a file to read what was written and the warnings, or why it failed. One failure
+   doesn't stop the other files.
+6. **Cancel** stops the file being exported and those still waiting. The files already exported are kept.
+
+What to expect:
+
+- A character's folder holds the files Export to Unreal writes for it, named the same way.
+- The files of a character go into its folder only once its whole export has worked. A failed or
+  cancelled export leaves the files of an earlier one as they were.
+- When the folder still holds a file this export didn't write, such as face curves from an earlier
+  export, the warnings name it. Delete it, or don't use it with this export.
+- The list and the settings are kept with Blender's preferences, so the next export of the same cast
+  starts from them. Blender saves them when it quits if **Auto-Save Preferences** is on; otherwise use
+  **Save Preferences**.
+- The Blender that exports a file starts with Blender's factory settings: other add-ons and the
+  scripts saved in the file don't run in it.
+- Not in this version: several characters in one file, and **Selected Meshes Only**.
+
+In a script run with `blender -b`, `bpy.ops.mfb.batch_export()` exports the whole list before it
+returns. When the add-on isn't enabled (a script that imports it), the list is kept for the session only.
+
 ## Hide the skin under the clothes
 
 With skin marked by
@@ -154,6 +198,17 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
   assemble it again with **Combine Skeletons** on.
 - **The wrong character was exported.** The export takes the first assembled rig by name: export
   from a file with only that character, or select its meshes and turn on **Selected Meshes Only**.
+- **"Can't read …'s head DNA …" or "Can't read … body DNA …".** The DNA file the character was
+  assembled from, or the copy the editors made, was moved or deleted. Put it back where the message
+  says, or assemble the character again. Nothing was written.
+- **"Can't read the DNA that names …'s morph targets".** The DNA file a face mesh was built from is
+  gone: without it, its morph targets wouldn't have the names Unreal's RigLogic looks for. Put it back,
+  or assemble the character again. Nothing was written.
+- **"No face curves written: … has no head".** The character has no head DNA: it was assembled from
+  a body alone, or with **Combine Skeletons** off and the body rig was exported. Turn **Face Animation
+  Curves** off to export without them.
+- **"No head mesh in the FBX: … left out".** None of the meshes exported is a head mesh: the head DNA
+  and the face curves would drive nothing. With **Selected Meshes Only**, select the head too.
 - **"No selected mesh is deformed by …".** With **Selected Meshes Only**, select the meshes to
   export. A mesh counts when it is parented to the rig, or has an Armature modifier on it. Nothing
   was written.
@@ -198,6 +253,40 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
   off".** The character is baked, and its face rig doesn't run while it plays the bake. Click
   **Un-bake** in the Face Rig panel, export, then bake again; or export without the curves. Nothing
   was written.
+- **"The export stopped (…)".** A file couldn't be written (a full disk, a file open in another
+  program), or Blender's FBX exporter failed. The files written before that are in the folder: export
+  again once the cause is fixed.
+- **Batch Export: a file failed.** Select it in the list to read why. Its folder was left as it was.
+  - *Two rigs, … (assembled with Combine Skeletons off)*: assemble the character again with **Combine
+    Skeletons** on.
+  - *… characters in this file*: keep each character in a file of its own, or export them one at a time
+    with Export to Unreal.
+  - *No assembled character in this file*: the file has no rig built by the Character Assembler. Take
+    it out of the list.
+  - *… is linked from …*: the rig comes from another .blend file. Add that file to the list instead.
+  - *… is in the scene …, not in …*: open the file, show the character's scene in the window, and save.
+  - *File not found* or *Blender can't open the file*: the file was moved, renamed or isn't a .blend
+    file. Take it out of the list and add it again.
+  - *Blender stopped before the export ended*, or *Blender ended with exit code …*: the Blender that
+    exported it closed, crashed or reported an error. Its files weren't used. The message names the file
+    that holds its output. Open the .blend file and run Export to Unreal on it to see what goes wrong.
+  - *The files are named after …: rename the rig*: the rig's name has a character a file name can't
+    hold, such as `/`. Rename the rig in that file and save it.
+  - *Can't put the files in …*: a file of the folder is open in another program, Unreal for example.
+    Close it and export again. If the message says a file *is a folder or a link*, move it out of the
+    character's folder. If it says the earlier files *couldn't go back*, they are in the folder it names:
+    move them back by hand. If it says a new file *couldn't be taken out*, delete that file from the
+    character's folder.
+- **Batch Export: "Files would write to the same folder".** Give each file its own folder in the list.
+  Nothing was written. When the names differ, one of them is a link or a junction to the other.
+- **Batch Export: "A folder of the list is a link to another place".** A link or a junction of that name
+  in the Output Folder leads out of it. Give the file another folder, or remove the link. Nothing was
+  written.
+- **Batch Export: "… has unsaved changes".** The open file is in the list: save it, or click **Save
+  and Export All** when Blender asks.
+- **Batch Export: "… also holds what this export didn't write".** Those files are in the character's
+  folder from an earlier export, or were put there by hand. Delete them, or don't use them with this
+  export.
 - **The Output Log says the face curves come from a newer MetaHuman for Blender.** Use the
   `mfb_import_face_curves.py` from the same export folder as the JSON file: an older copy of the
   script can't read files from newer versions.

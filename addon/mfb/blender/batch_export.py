@@ -1,0 +1,951 @@
+"""Batch Export: Export to Unreal on a list of .blend files, with the same settings, each into a folder of its own.
+
+Each file is exported by a Blender of its own, started in the background, one file after the other: the file open in
+the window is never touched, and a crash loses one character. That Blender starts from factory settings, so no other
+add-on and no script of the file runs. It imports this add-on from the folder the running one was loaded from,
+registers it and then opens the file, so the add-on's load_post handlers run as they do in a window. It finds the
+file's one character (find_character) and runs export_ue.export_unreal into a staging folder, next to the
+character's folder. The files move into the character's folder only once the whole export has worked (commit): a
+failed or cancelled export leaves the files of an earlier one as they were.
+
+The list and the settings are kept in the add-on's preferences, which Blender saves with its own. When the add-on runs
+from a script without being enabled, they are kept on the window manager, for the session. A batch moves on from a
+timer, so Blender stays usable while it runs. In background mode (a script), Export All runs the whole batch before it
+returns.
+"""
+from __future__ import annotations
+
+import atexit
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import textwrap
+import time
+import traceback
+from dataclasses import dataclass
+from pathlib import Path
+
+import bpy
+from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
+
+from . import export_ue
+from .ctx import redraw_3d_views
+from .penetration import FOLLOW_BODY
+
+ADDON_DIR = Path(__file__).resolve().parents[1]      # the add-on's package folder, which the background Blender imports
+STAGING = ".mfb_batch_"                              # the staging and backup folders' prefix, in the output folder
+
+STATUSES = (
+    ("NONE", "Not Exported", "Not exported yet", "RADIOBUT_OFF", 0),
+    ("WAITING", "Waiting", "Waits for its turn", "TIME", 1),
+    ("RUNNING", "Exporting", "Being exported", "SORTTIME", 2),
+    ("DONE", "Done", "Exported", "CHECKMARK", 3),
+    ("WARNINGS", "Done with Warnings", "Exported: read the warnings", "ERROR", 4),
+    ("FAILED", "Failed", "Not exported: read the reason", "CANCEL", 5),
+    ("CANCELLED", "Cancelled", "Not exported: the batch was cancelled", "X", 6),
+)
+_LABELS = {s[0]: s[1] for s in STATUSES}
+_ICONS = {s[0]: s[3] for s in STATUSES}
+
+
+
+class Refused(Exception):
+    """Why the batch can't start. Nothing was written."""
+
+
+class Stuck(OSError):
+    """A commit failed, and some earlier files couldn't go back: they are in the backup folder the message names."""
+
+
+# ---------------------------------------------------------------- the list and the settings
+
+def _prefs_batch():
+    """The list and the settings in the add-on's preferences, or None when the add-on isn't enabled (a script that
+    imports it)."""
+    from . import menu
+    prefs = menu._prefs()
+    return getattr(prefs, "batch", None) if prefs is not None else None
+
+
+def settings(context=None):
+    """The list and the settings: those of the add-on's preferences, else the window manager's."""
+    found = _prefs_batch()
+    return found if found is not None else (context or bpy.context).window_manager.mfb_batch
+
+
+def _touch(self=None, context=None) -> None:
+    """The list or the settings changed: have Blender save its preferences, which hold them (Auto-Save Preferences
+    saves them when Blender quits)."""
+    if _prefs_batch() is not None:
+        bpy.context.preferences.is_dirty = True
+
+
+class MFB_PG_batch_file(bpy.types.PropertyGroup):
+    """A .blend file of the list, the folder its character goes to, and how its last export went."""
+    path: StringProperty(name="File", subtype="FILE_PATH")
+    folder: StringProperty(
+        name="Folder", update=_touch,
+        description="The character's folder in the output folder. Keep the name from one export to the next "
+                    "(Ada for Ada_v12.blend, say), and give each file a folder of its own")
+    status: EnumProperty(name="Status", items=STATUSES, default="NONE")
+    message: StringProperty(name="Message")     # what was written, then the warnings; or why it failed. One per line
+
+
+class MFB_PG_batch(bpy.types.PropertyGroup):
+    files: CollectionProperty(type=MFB_PG_batch_file)
+    index: IntProperty(name="File", update=_touch)
+    directory: StringProperty(
+        name="Output Folder", subtype="DIR_PATH", update=_touch,
+        description="Each character gets a folder in it, named in the list")
+    dna: BoolProperty(name="DNA Files", default=True, update=_touch)
+    character: BoolProperty(name="Character FBX", default=True, update=_touch)
+    animation: BoolProperty(
+        name="Face Animation Curves", default=True, update=_touch,
+        description="Bake each character's face animation, over its file's frame range unless Same Frames for "
+                    "All is on")
+    skeleton: EnumProperty(name="Skeleton", items=export_ue.SKELETONS, default="FULL", update=_touch)
+    same_frames: BoolProperty(
+        name="Same Frames for All", update=_touch,
+        description="Bake the face curves of every file over the frames below, instead of each file's own range")
+    frame_start: IntProperty(name="Start", default=1, min=0, update=_touch)
+    frame_end: IntProperty(name="End", default=250, min=0, update=_touch)
+
+
+def _key(path: str) -> str:
+    """A path as the file system compares it."""
+    return os.path.normcase(os.path.abspath(bpy.path.abspath(path)))
+
+
+def _same_file(a: str, b: str) -> bool:
+    """Whether two paths name the same file: through a link or a junction too, when both exist."""
+    try:
+        return os.path.samefile(bpy.path.abspath(a), bpy.path.abspath(b))
+    except (OSError, ValueError):
+        return _key(a) == _key(b)
+
+
+def add_files(context, paths) -> tuple[int, int]:
+    """Add .blend files to the list, each with a folder named after it. Returns (added, already listed)."""
+    st = settings(context)
+    have = [f.path for f in st.files]
+    added = known = 0
+    for p in paths:
+        p = Path(os.path.abspath(bpy.path.abspath(str(p))))     # not resolve(): it turns a mapped drive into a UNC path
+        if p.suffix.lower() != ".blend":
+            continue
+        if any(_same_file(str(p), h) for h in have):
+            known += 1
+            continue
+        item = st.files.add()
+        item.name = p.name                                       # what the list's filter searches
+        item.path = str(p)
+        item.folder = p.stem
+        have.append(str(p))
+        added += 1
+    if added:
+        st.index = len(st.files) - 1
+    _touch()
+    return added, known
+
+
+def folder_problem(name: str) -> str:
+    """Why a folder name can't be used, or ""."""
+    n = name.strip()
+    if not n:
+        return "no folder name"
+    why = export_ue.name_problem(n)
+    if why:
+        return why.replace("name a file", "name a folder")
+    if n.startswith(STAGING):
+        return f"{n!r} starts like the folders Batch Export works in"
+    return ""
+
+
+def _real(path) -> str:
+    """Where a path leads, through links and junctions, as the file system compares it."""
+    return os.path.normcase(os.path.realpath(path))
+
+
+def destination_problem(out: Path, folder: str) -> str:
+    """Why a character's folder in the output folder isn't one of its own, or "": a link or a junction there leads
+    somewhere else."""
+    final = out / folder
+    if os.path.dirname(_real(final)) != _real(out):
+        return f"{final} leads to {os.path.realpath(final)}, outside {out}"
+    return ""
+
+
+def clashes(st) -> dict:
+    """{folder, as the file system compares it: the names of the files that write to it}, for folders two or more
+    files of the list share."""
+    by = {}
+    for f in st.files:
+        by.setdefault(os.path.normcase(f.folder.strip()).casefold(), []).append(Path(f.path).name)
+    return {k: v for k, v in by.items() if len(v) > 1 and k}
+
+
+# ---------------------------------------------------------------- the character of a file
+
+def find_character(scene) -> tuple:
+    """(the file's one character rig, "") or (None, why its character can't be batch exported, and what to do).
+
+    The characters are the assembled rigs (export_ue.is_character_rig) in a scene or linked from another file; a split
+    head rig (Combine Skeletons off) belongs to the body rig it follows. Batch Export takes a file with one character,
+    on one rig, local to the file and in the scene the file opens on: never another rig in its place.
+    """
+    rigs = [o for o in bpy.data.objects if export_ue.is_character_rig(o) and (o.users_scene or o.library)]
+    leaders = {}
+    for o in rigs:
+        for pb in o.pose.bones if o.pose else ():
+            for c in pb.constraints:
+                target = getattr(c, "target", None)
+                if c.name.startswith(FOLLOW_BODY) and target is not None and target != o and target in rigs:
+                    leaders[o] = target
+    characters = [o for o in rigs if o not in leaders]
+    if not characters:
+        return None, ("No assembled character in this file: Batch Export exports the character the Character "
+                      "Assembler built in each file")
+    if len(characters) > 1:
+        names = ", ".join(sorted(o.name for o in characters))
+        return None, (f"{len(characters)} characters in this file ({names}): Batch Export takes one per file. Keep "
+                      f"each character in a file of its own, or export them one at a time with Export to Unreal")
+    arm = characters[0]
+    heads = sorted(o.name for o, leader in leaders.items() if leader == arm)
+    if heads:
+        return None, (f"Two rigs, {arm.name} and {heads[0]} (assembled with Combine Skeletons off): Export to "
+                      f"Unreal would take the body rig and leave out the head DNA and the face animation. Assemble "
+                      f"the character again with Combine Skeletons on")
+    if arm.library is not None or arm.override_library is not None:
+        ref = arm.override_library.reference if arm.override_library is not None else None
+        lib = arm.library or (ref.library if ref is not None else None)
+        where = bpy.path.abspath(lib.filepath, library=lib.library) if lib is not None else "another file"
+        return None, f"{arm.name} is linked from {where}: add that file to the list instead"
+    if scene.objects.get(arm.name) != arm:
+        where = ", ".join(sorted(s.name for s in arm.users_scene))
+        return None, (f"{arm.name} is in the scene {where}, not in {scene.name}, the scene the file opens on: show "
+                      f"{where} in the window and save the file")
+    return arm, ""
+
+
+# ---------------------------------------------------------------- in the background Blender
+
+# What the background Blender runs: import the add-on from where the running one was loaded, register it, then export.
+_BOOT = """\
+import importlib, json, sys
+with open(sys.argv[sys.argv.index("--") + 1], encoding="utf-8") as f:
+    job = json.load(f)
+sys.path.insert(0, job["addon_parent"])
+importlib.import_module(job["addon"]).register()
+importlib.import_module(job["addon"] + ".blender.batch_export").child_main(job)
+"""
+
+
+def command(binary: str, job_file: Path) -> list[str]:
+    """The command line of the background Blender that exports one file."""
+    return [binary, "-b", "--factory-startup", "--python-exit-code", "1", "--python-expr", _BOOT, "--", str(job_file)]
+
+
+def _child_export(job: dict) -> dict:
+    try:
+        bpy.ops.wm.open_mainfile(filepath=job["blend"])
+    except RuntimeError as exc:
+        return {"ok": False, "reason": f"Blender can't open the file ({str(exc).strip().splitlines()[-1]})"}
+    context = bpy.context
+    arm, why = find_character(context.scene)
+    if arm is None:
+        return {"ok": False, "reason": why}
+    o = job["options"]
+    try:
+        done = export_ue.export_unreal(context, arm, job["staging"], character=o["character"],
+                                       animation=o["animation"], dna=o["dna"], skeleton=o["skeleton"],
+                                       frame_start=o["frame_start"], frame_end=o["frame_end"])
+    except export_ue.Refused as exc:
+        return {"ok": False, "reason": str(exc)}
+    return {"ok": True, "armature": arm.name, "written": done.written, "warnings": done.warnings,
+            "files": done.files}
+
+
+def child_main(job: dict) -> None:
+    """In the background Blender: open the file, find its character, export it into the staging folder, and write
+    what happened to job["result"], last, so a result there is an export that ended."""
+    try:
+        result = _child_export(job)
+    except Exception as exc:
+        traceback.print_exc()
+        result = {"ok": False, "reason": f"The export stopped ({type(exc).__name__}: {exc})", "log": True}
+    part = Path(job["result"] + ".part")
+    part.write_text(json.dumps(result), encoding="utf-8")
+    os.replace(part, job["result"])
+
+
+# ---------------------------------------------------------------- in the window's Blender
+
+def _remove(path) -> None:
+    """Delete a folder of ours, waiting a little for a Blender just stopped to let go of its files."""
+    if path is None:
+        return
+    for _ in range(10):
+        shutil.rmtree(path, ignore_errors=True)
+        if not Path(path).exists():
+            return
+        time.sleep(0.2)
+
+
+def commit(staging: Path, final: Path) -> list[str]:
+    """Move the files of `staging` into `final` (made if need be), in place of those of the same name, all or none: if
+    one can't be moved (a file open in another program, say), those already moved go back, and `final` is as it was.
+    Raises OSError then, or Stuck if an earlier file couldn't go back or a new one couldn't be taken out. A folder or
+    a link where a file goes is never replaced (OSError, before anything moves). Returns the names of what `final`
+    holds that `staging` didn't bring, or None if they couldn't be listed."""
+    names = sorted(p.name for p in staging.iterdir() if p.is_file())
+    for n in names:                   # only files are replaced: never a folder, or what a link leads to
+        there = final / n
+        if there.is_symlink() or (os.path.lexists(there) and not there.is_file()):
+            raise OSError(f"{there} is a folder or a link, which the export won't replace")
+    made = not final.exists()
+    final.mkdir(parents=True, exist_ok=True)
+    backup = Path(tempfile.mkdtemp(prefix=STAGING, dir=final.parent))
+    old, new = [], []
+    try:
+        for n in names:
+            if (final / n).exists():
+                os.replace(final / n, backup / n)
+                old.append(n)
+        for n in names:
+            os.replace(staging / n, final / n)
+            new.append(n)
+    except OSError as exc:
+        left = []
+        for n in reversed(new):
+            try:
+                os.replace(final / n, staging / n)
+            except OSError:
+                if n in old:
+                    continue          # the earlier file of that name goes back over it below
+                try:
+                    os.remove(final / n)
+                except OSError:
+                    left.append(n)
+        stuck = []
+        for n in reversed(old):
+            try:
+                os.replace(backup / n, final / n)
+            except OSError:
+                stuck.append(n)
+        if stuck or left:             # say what the folder holds now, and where the earlier files are
+            parts = [f"the new {', '.join(left)} couldn't be taken out of {final}"] if left else []
+            if stuck:
+                parts.append(f"the earlier {', '.join(stuck)} couldn't go back, and are in {backup}")
+            else:
+                _remove(backup)
+            raise Stuck(f"{exc}; {'; '.join(parts)}") from exc
+        _remove(backup)
+        if made:
+            try:
+                final.rmdir()
+            except OSError:
+                pass
+        raise
+    _remove(backup)
+    brought = set(names)
+    try:                              # the export is in place: what can't be listed now is only not named
+        return sorted(p.name + ("/" if p.is_dir() else "") for p in final.iterdir() if p.name not in brought)
+    except OSError:
+        return None
+
+
+@dataclass
+class Job:
+    path: str                 # the .blend file
+    folder: str               # its character's folder, in the output folder
+    status: str = "WAITING"
+    message: str = ""
+
+
+def _last_line(log: Path) -> str:
+    try:
+        lines = [ln.strip() for ln in log.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+    except OSError:
+        return ""
+    return f": {lines[-1]}" if lines else ""
+
+
+class Batch:
+    """The files of a batch, exported one after the other by background Blenders. poll() moves it on without
+    waiting; on_change(job) is called each time a job's status changes."""
+
+    def __init__(self, jobs, out: Path, options: dict, on_change=None, binary: str = ""):
+        self.jobs = list(jobs)
+        self.out = Path(out)
+        self.options = dict(options)
+        self.on_change = on_change
+        self.binary = binary or bpy.app.binary_path
+        self.work = Path(tempfile.mkdtemp(prefix="mfb_batch_"))   # each job's settings, result and output
+        self.current = -1
+        self.proc = None
+        self.log = None
+        self.staging = None
+        self.cancelled = False
+        self.keep_work = False                                   # a failure names a log kept in it
+        for i in range(len(self.jobs)):
+            self._set(i, "WAITING")
+
+    def _set(self, i: int, status: str, message: str = "") -> None:
+        job = self.jobs[i]
+        job.status, job.message = status, message
+        if self.on_change is not None:
+            self.on_change(job)
+
+    def progress(self) -> str:
+        if 0 <= self.current < len(self.jobs):
+            return f"Exporting {self.current + 1} of {len(self.jobs)}: {Path(self.jobs[self.current].path).name}"
+        return f"Exporting {len(self.jobs)} files"
+
+    def poll(self) -> bool:
+        """Finish the export that ended, start the next. False once no file is left."""
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                return True
+            self._finish()
+        while not self.cancelled and self.current + 1 < len(self.jobs):
+            self.current += 1
+            if self._start():
+                return True
+        self._close()
+        return False
+
+    def wait(self, step: float = 0.2) -> None:
+        """Run the batch to its end (background mode, scripts)."""
+        while self.poll():
+            time.sleep(step)
+
+    def _start(self) -> bool:
+        i, job = self.current, self.jobs[self.current]
+        blend = Path(job.path)
+        if not blend.is_file():
+            self._set(i, "FAILED", f"File not found: {blend}")
+            return False
+        try:
+            self.out.mkdir(parents=True, exist_ok=True)
+            self.staging = Path(tempfile.mkdtemp(prefix=STAGING, dir=self.out))
+        except OSError as exc:
+            self._set(i, "FAILED", f"Can't write in {self.out} ({exc.strerror or exc})")
+            return False
+        spec = {"blend": str(blend), "staging": str(self.staging), "result": str(self.work / f"{i}.json"),
+                "addon": ADDON_DIR.name, "addon_parent": str(ADDON_DIR.parent), "options": self.options}
+        job_file = self.work / f"{i}_job.json"
+        try:
+            job_file.write_text(json.dumps(spec), encoding="utf-8")
+            self.log = open(self.work / f"{i}.log", "wb")
+            self.proc = subprocess.Popen(command(self.binary, job_file), stdin=subprocess.DEVNULL, stdout=self.log,
+                                         stderr=subprocess.STDOUT,
+                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as exc:
+            if self.log is not None:
+                self.log.close()
+                self.log = None
+            _remove(self.staging)
+            self.staging = None
+            self._set(i, "FAILED", f"Can't start the Blender that exports it ({self.binary}: {exc})")
+            return False
+        self._set(i, "RUNNING")
+        return True
+
+    def _finish(self) -> None:
+        i, job = self.current, self.jobs[self.current]
+        code = self.proc.returncode
+        self.proc = None
+        self.log.close()
+        self.log = None
+        log = self.work / f"{i}.log"
+        try:
+            result = json.loads((self.work / f"{i}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            result = None
+        try:
+            if result is None:
+                self.keep_work = True
+                self._set(i, "FAILED", f"Blender stopped before the export ended (exit code {code}){_last_line(log)}. "
+                                       f"Its output: {log}")
+            elif code != 0:            # only a Blender that ended well gives files to use
+                self.keep_work = True
+                self._set(i, "FAILED", f"Blender ended with exit code {code} after the export{_last_line(log)}: its "
+                                       f"files weren't used, and {job.folder} was left as it was. Its output: {log}")
+            elif not result.get("ok"):
+                reason = result.get("reason") or "The export failed"
+                if result.get("log"):
+                    self.keep_work = True
+                    reason += f". Its output: {log}"
+                self._set(i, "FAILED", reason)
+            else:
+                final = self.out / job.folder
+                moved = destination_problem(self.out, job.folder) or self._shared(i)
+                try:
+                    there = {p.name for p in self.staging.iterdir() if p.is_file()}
+                    missing = [n for n in result.get("files", []) if n not in there]
+                    if missing:
+                        raise OSError(f"{', '.join(missing)} wasn't written")
+                    if moved:          # made a link since the batch started
+                        raise OSError(moved)
+                    extra = commit(self.staging, final)
+                except Stuck as exc:
+                    self._set(i, "FAILED", f"Can't put the files in {final} ({exc})")
+                except OSError as exc:
+                    self._set(i, "FAILED", f"Can't put the files in {final} ({exc}): it was left as it was")
+                else:
+                    lines = [f"{result.get('armature', '')}: wrote {', '.join(result.get('written', []))} to {final}"]
+                    warnings = list(result.get("warnings", []))
+                    if extra is None:
+                        warnings.append(f"Couldn't list what else {job.folder} holds: if it holds files of an earlier "
+                                        f"export, don't use them with this one")
+                    elif extra:
+                        warnings.append(f"{job.folder} also holds what this export didn't write: {', '.join(extra)}. "
+                                        f"If they are from an earlier export, don't use them with this one")
+                    self._set(i, "WARNINGS" if warnings else "DONE", "\n".join(lines + warnings))
+        finally:
+            _remove(self.staging)
+            self.staging = None
+
+    def _shared(self, i: int) -> str:
+        """Why job i's folder isn't its own any more (a link or a junction made since the batch started leads it to
+        another job's folder), or ""."""
+        here = _real(self.out / self.jobs[i].folder)
+        others = [Path(j.path).name for k, j in enumerate(self.jobs)
+                  if k != i and _real(self.out / j.folder.strip()) == here]
+        return f"{self.out / self.jobs[i].folder} leads to the folder of {', '.join(others)}" if others else ""
+
+    def cancel(self) -> None:
+        """Stop the export running, whose character's folder is left as it was, and those still waiting."""
+        self.cancelled = True
+        if self.proc is not None:
+            self.proc.kill()
+            try:
+                self.proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                pass
+            self.proc = None
+        if self.log is not None:
+            self.log.close()
+            self.log = None
+        _remove(self.staging)
+        self.staging = None
+        if 0 <= self.current < len(self.jobs) and self.jobs[self.current].status in ("WAITING", "RUNNING"):
+            job = self.jobs[self.current]
+            self._set(self.current, "CANCELLED", f"Cancelled while it was exported: {job.folder} was left as it was")
+        for i in range(self.current + 1, len(self.jobs)):
+            if self.jobs[i].status == "WAITING":
+                self._set(i, "CANCELLED", "Not exported: the batch was cancelled")
+
+    def _close(self) -> None:
+        if not self.keep_work:
+            _remove(self.work)
+
+
+def plan(context) -> tuple[list, Path, dict]:
+    """The jobs, the output folder and the export settings of the list, or Refused: why the batch can't start."""
+    st = settings(context)
+    if not len(st.files):
+        raise Refused("Add .blend files to the list first")
+    if not (st.dna or st.character or st.animation):
+        raise Refused("Nothing to write: turn on DNA Files, Character FBX or Face Animation Curves")
+    raw = st.directory.strip()
+    if not raw:
+        raise Refused("Choose the output folder")
+    out = Path(bpy.path.abspath(raw))
+    if not out.is_absolute():
+        raise Refused(f"The output folder {raw} is relative to the open file, which isn't saved: choose a full path")
+    if out.exists() and not out.is_dir():
+        raise Refused(f"The output folder {out} is a file")
+    if st.animation and st.same_frames and st.frame_end < st.frame_start:
+        raise Refused(f"End frame {st.frame_end} is before Start frame {st.frame_start}: nothing was exported")
+    bad = [f"{Path(f.path).name} ({why})" for f in st.files if (why := folder_problem(f.folder))]
+    if bad:
+        raise Refused(f"Give each file a folder name it can have: {'; '.join(bad)}. Nothing was exported")
+    shared = clashes(st)
+    if shared:
+        names = "; ".join(" and ".join(v) for v in shared.values())
+        raise Refused(f"Files would write to the same folder ({names}): give each file its own. Nothing was exported")
+    leads = [why for f in st.files if (why := destination_problem(out, f.folder.strip()))]
+    if leads:
+        raise Refused(f"A folder of the list is a link to another place ({'; '.join(leads)}): give the file another "
+                      f"folder. Nothing was exported")
+    by = {}
+    for f in st.files:                # two names can lead to one folder through a link or a junction
+        by.setdefault(_real(out / f.folder.strip()), []).append(Path(f.path).name)
+    shared = [" and ".join(v) for v in by.values() if len(v) > 1]
+    if shared:
+        raise Refused(f"Files would write to the same folder ({'; '.join(shared)}), through a link or a junction: "
+                      f"give each file its own. Nothing was exported")
+    jobs = [Job(str(Path(bpy.path.abspath(f.path))), f.folder.strip()) for f in st.files]
+    options = {"dna": st.dna, "character": st.character, "animation": st.animation, "skeleton": st.skeleton,
+               "frame_start": st.frame_start if st.same_frames else -1,
+               "frame_end": st.frame_end if st.same_frames else -1}
+    return jobs, out, options
+
+
+def unsaved_in_list(context) -> str:
+    """The open file's name when it is in the list with changes not saved, else ""."""
+    if not bpy.data.filepath or not bpy.data.is_dirty:
+        return ""
+    here = bpy.data.filepath
+    return Path(here).name if any(_same_file(f.path, here) for f in settings(context).files) else ""
+
+
+_active: Batch | None = None
+
+
+def active() -> Batch | None:
+    """The batch running, if any."""
+    return _active
+
+
+def _store(job: Job) -> None:
+    """Show a job's status in the list."""
+    try:
+        st = settings()
+    except AttributeError:        # no window manager to hold it any more
+        return
+    key = _key(job.path)
+    for f in st.files:
+        if _key(f.path) == key:
+            f.status, f.message = job.status, job.message
+    _touch()
+    redraw_3d_views()
+
+
+def _tick():
+    global _active
+    batch = _active
+    if batch is None:
+        return None
+    try:
+        if batch.poll():
+            return 0.25
+    except Exception:
+        traceback.print_exc()
+        batch.cancel()
+    _active = None
+    redraw_3d_views()
+    return None
+
+
+def _stop(quitting: bool = False) -> None:
+    """Stop the batch running: the add-on is unregistered, or Blender quits (when nothing of Blender's data is left
+    to show it in)."""
+    global _active
+    batch, _active = _active, None
+    if batch is not None:
+        if quitting:
+            batch.on_change = None
+        batch.cancel()
+        batch.poll()
+
+
+atexit.register(_stop, True)
+
+
+def shown_status(item) -> str:
+    """The status a file of the list shows: one left waiting or running by a batch that no longer runs (Blender quit
+    in the middle) is shown as not exported."""
+    if item.status in ("WAITING", "RUNNING") and _active is None:
+        return "NONE"
+    return item.status
+
+
+def summary(st) -> str:
+    counts = {}
+    for f in st.files:
+        s = shown_status(f)
+        counts[s] = counts.get(s, 0) + 1
+    order = ("DONE", "WARNINGS", "FAILED", "CANCELLED")
+    return ", ".join(f"{counts[s]} {_LABELS[s].lower()}" for s in order if counts.get(s))
+
+
+# ---------------------------------------------------------------- operators
+
+class MFB_OT_batch_add_files(bpy.types.Operator):
+    """Add .blend files to the list"""
+    bl_idname = "mfb.batch_add_files"
+    bl_label = "Add Files"
+    bl_options = {"INTERNAL"}
+
+    directory: StringProperty(subtype="DIR_PATH")
+    files: CollectionProperty(type=bpy.types.OperatorFileListElement)
+    filter_glob: StringProperty(default="*.blend", options={"HIDDEN"})
+    filter_blender: BoolProperty(default=True, options={"HIDDEN"})
+
+    @classmethod
+    def poll(cls, context):
+        return _active is None
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        folder = Path(bpy.path.abspath(self.directory))
+        added, known = add_files(context, [folder / f.name for f in self.files if f.name])
+        self.report({"INFO"}, f"Added {added} file{'s' if added != 1 else ''}"
+                    + (f", {known} already in the list" if known else ""))
+        return {"FINISHED"}
+
+
+class MFB_OT_batch_add_folder(bpy.types.Operator):
+    """Add every .blend file of a folder to the list (not those of its sub-folders)"""
+    bl_idname = "mfb.batch_add_folder"
+    bl_label = "Add Folder"
+    bl_options = {"INTERNAL"}
+
+    directory: StringProperty(subtype="DIR_PATH")
+    filter_folder: BoolProperty(default=True, options={"HIDDEN"})
+
+    @classmethod
+    def poll(cls, context):
+        return _active is None
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        folder = Path(bpy.path.abspath(self.directory))
+        if not folder.is_dir():
+            self.report({"ERROR"}, f"No folder {folder}")
+            return {"CANCELLED"}
+        found = sorted((p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".blend"),
+                       key=lambda p: p.name.casefold())
+        if not found:
+            self.report({"WARNING"}, f"No .blend file in {folder}")
+            return {"CANCELLED"}
+        added, known = add_files(context, found)
+        self.report({"INFO"}, f"Added {added} file{'s' if added != 1 else ''}"
+                    + (f", {known} already in the list" if known else ""))
+        return {"FINISHED"}
+
+
+class MFB_OT_batch_remove(bpy.types.Operator):
+    """Take the selected file out of the list (the file and its exports stay where they are)"""
+    bl_idname = "mfb.batch_remove"
+    bl_label = "Remove File"
+    bl_options = {"INTERNAL"}
+
+    @classmethod
+    def poll(cls, context):
+        st = settings(context)
+        return _active is None and 0 <= st.index < len(st.files)
+
+    def execute(self, context):
+        st = settings(context)
+        st.files.remove(st.index)
+        st.index = min(st.index, len(st.files) - 1)
+        _touch()
+        return {"FINISHED"}
+
+
+class MFB_OT_batch_clear(bpy.types.Operator):
+    """Empty the list (the files and their exports stay where they are)"""
+    bl_idname = "mfb.batch_clear"
+    bl_label = "Clear List"
+    bl_options = {"INTERNAL"}
+
+    @classmethod
+    def poll(cls, context):
+        return _active is None and len(settings(context).files) > 0
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(self, event)
+
+    def execute(self, context):
+        st = settings(context)
+        st.files.clear()
+        st.index = 0
+        _touch()
+        return {"FINISHED"}
+
+
+class MFB_OT_batch_export(bpy.types.Operator):
+    """Export the character of each file of the list into its folder, one file after the other, each in a Blender of
+    its own started in the background. The open file is left as it is"""
+    bl_idname = "mfb.batch_export"
+    bl_label = "Export All"
+    bl_options = {"INTERNAL"}
+
+    save_open: BoolProperty(
+        name="Save the Open File", options={"SKIP_SAVE"},
+        description="Save the open file first, when it is in the list with unsaved changes")
+
+    @classmethod
+    def poll(cls, context):
+        return _active is None
+
+    def invoke(self, context, event):
+        try:
+            plan(context)
+        except Refused as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        unsaved = unsaved_in_list(context)
+        if unsaved and not self.save_open:
+            self.save_open = True
+            return context.window_manager.invoke_confirm(
+                self, event, title="Save Before Batch Export", icon="WARNING", confirm_text="Save and Export All",
+                message=f"{unsaved} has unsaved changes. The batch exports each file as it is saved: save it first?")
+        return self.execute(context)
+
+    def execute(self, context):
+        global _active
+        if _active is not None:
+            self.report({"ERROR"}, "A batch export is already running")
+            return {"CANCELLED"}
+        try:
+            jobs, out, options = plan(context)
+        except Refused as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        unsaved = unsaved_in_list(context)
+        if unsaved:
+            if not self.save_open:
+                self.report({"ERROR"}, f"{unsaved} has unsaved changes: save it first, as the batch exports each file "
+                                       f"as it is saved")
+                return {"CANCELLED"}
+            try:
+                saved = bpy.ops.wm.save_mainfile()
+            except RuntimeError as exc:
+                saved = str(exc)
+            if saved != {"FINISHED"}:
+                self.report({"ERROR"}, f"{unsaved} couldn't be saved, so nothing was exported ({saved})")
+                return {"CANCELLED"}
+        _active = Batch(jobs, out, options, on_change=_store)
+        if bpy.app.background:       # no event loop to run a timer: the whole batch, now
+            batch = _active
+            try:
+                batch.wait()
+            except Exception:
+                traceback.print_exc()
+                batch.cancel()
+                batch.poll()
+            finally:
+                _active = None
+            self.report({"INFO"}, f"Batch Export: {summary(settings(context)) or 'nothing exported'}")
+            return {"FINISHED"}
+        bpy.app.timers.register(_tick, first_interval=0.1, persistent=True)
+        self.report({"INFO"}, f"Exporting {len(jobs)} file{'s' if len(jobs) != 1 else ''} to {out}")
+        return {"FINISHED"}
+
+
+class MFB_OT_batch_cancel(bpy.types.Operator):
+    """Stop the file being exported, whose character's folder is left as it was, and those still waiting. The files
+    already exported are kept"""
+    bl_idname = "mfb.batch_cancel"
+    bl_label = "Cancel"
+    bl_options = {"INTERNAL"}
+
+    @classmethod
+    def poll(cls, context):
+        return _active is not None
+
+    def execute(self, context):
+        _active.cancel()
+        self.report({"INFO"}, "Batch Export cancelled")
+        return {"FINISHED"}
+
+
+# ---------------------------------------------------------------- panel
+
+def _wrapped(layout, text: str, context, icon: str = "NONE") -> None:
+    """Labels for a text too long for one line of the sidebar."""
+    width = context.region.width if context.region is not None else 300
+    chars = max(24, int(width / (7 * context.preferences.system.ui_scale)))
+    for k, line in enumerate(textwrap.wrap(text, chars) or [""]):
+        layout.label(text=line, icon=icon if k == 0 else ("BLANK1" if icon != "NONE" else "NONE"))
+
+
+class MFB_UL_batch_files(bpy.types.UIList):
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index=0, flt_flag=0):
+        row = layout.row(align=True)
+        row.label(text=Path(item.path).name, icon=_ICONS[shown_status(item)])
+        sub = row.row(align=True)
+        folder = os.path.normcase(item.folder.strip()).casefold()
+        sub.alert = bool(folder_problem(item.folder)) or folder in clashes(data)
+        sub.enabled = _active is None
+        sub.prop(item, "folder", text="", emboss=True)
+
+
+class MFB_PT_batch_export(bpy.types.Panel):
+    bl_label = "Batch Export"
+    bl_idname = "MFB_PT_batch_export"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "MetaHuman"
+    bl_parent_id = "MFB_PT_export"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    def draw(self, context):
+        layout = self.layout
+        st = settings(context)
+        idle = _active is None
+        layout.label(text="Exports each file's character into a")
+        layout.label(text="folder of its own, named in the list.")
+        row = layout.row()
+        row.template_list("MFB_UL_batch_files", "", st, "files", st, "index", rows=4)
+        col = row.column(align=True)
+        col.operator("mfb.batch_add_files", text="", icon="ADD")
+        col.operator("mfb.batch_add_folder", text="", icon="FILE_FOLDER")
+        col.operator("mfb.batch_remove", text="", icon="REMOVE")
+        col.separator()
+        col.operator("mfb.batch_clear", text="", icon="TRASH")
+        if 0 <= st.index < len(st.files):
+            item = st.files[st.index]
+            box = layout.box()
+            _wrapped(box, item.path, context, icon="FILE_BLEND")
+            status = shown_status(item)
+            box.label(text=_LABELS[status], icon=_ICONS[status])
+            if status != "NONE":
+                for line in item.message.splitlines():
+                    _wrapped(box, line, context)
+        col = layout.column()
+        col.enabled = idle
+        col.prop(st, "directory")
+        col.prop(st, "dna")
+        col.prop(st, "character")
+        sub = col.column()
+        sub.active = st.character
+        sub.prop(st, "skeleton")
+        col.prop(st, "animation")
+        sub = col.column()
+        sub.active = st.animation
+        sub.prop(st, "same_frames")
+        row = sub.row(align=True)
+        row.active = st.same_frames
+        row.prop(st, "frame_start")
+        row.prop(st, "frame_end")
+        if idle:
+            layout.operator("mfb.batch_export", icon="EXPORT")
+            done = summary(st)
+            if done:
+                layout.label(text=f"Last export: {done}")
+        else:
+            layout.label(text=_active.progress(), icon="SORTTIME")
+            layout.operator("mfb.batch_cancel", icon="CANCEL")
+
+
+# MFB_PG_batch_file and MFB_PG_batch are registered by menu.py, before the preferences that hold them.
+CLASSES = (MFB_OT_batch_add_files, MFB_OT_batch_add_folder, MFB_OT_batch_remove, MFB_OT_batch_clear,
+           MFB_OT_batch_export, MFB_OT_batch_cancel, MFB_UL_batch_files, MFB_PT_batch_export)
+
+
+def register():
+    for cls in CLASSES:
+        bpy.utils.register_class(cls)
+    bpy.types.WindowManager.mfb_batch = bpy.props.PointerProperty(type=MFB_PG_batch)
+
+
+def unregister():
+    _stop()
+    if bpy.app.timers.is_registered(_tick):
+        bpy.app.timers.unregister(_tick)
+    del bpy.types.WindowManager.mfb_batch
+    for cls in reversed(CLASSES):
+        bpy.utils.unregister_class(cls)
