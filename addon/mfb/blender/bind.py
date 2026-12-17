@@ -8,7 +8,8 @@ the body can be hidden under the clothes, and stays in the rig.
 
 Every selected mesh is checked and weighted before any is changed, so a refusal leaves them all as they were.
 Bound meshes carry `rig.PROP_BOUND`: the face rig leaves their shape keys alone. Small pieces can take their weights
-from a garment instead (garment.py); Bind to Body removes that link.
+from a garment instead (garment.py); Bind to Body removes that link. Refit to Character (refit.py) binds the copies it
+makes with `bind_meshes`, as the operator does.
 """
 from __future__ import annotations
 
@@ -30,6 +31,10 @@ NECK_JOINT, HEAD_JOINT = "neck_01", "head"
 # On a piece bound with Bind to Garment (garment.py): {"garment": the object whose weights it took, "same_per_part",
 # "influences": the options used}
 PROP_GARMENT = "mfb_garment"
+
+
+class Refused(Exception):
+    """Why the meshes can't be bound; nothing is changed."""
 
 
 def _is_character_mesh(obj) -> bool:
@@ -154,13 +159,15 @@ class Surface:
     them), triangles and per-vertex weights. `held`: the (V, K) joints and weights of each source, to use in place
     of those in its vertex groups. The nearest points are looked up around the middle of the surface, since the tree
     holds float32 positions: far from the world's origin, they would lose their precision. `rounding`: more than the
-    distance by which a nearest point can be off."""
+    distance by which a nearest point can be off. `placed`: the points of each source in world space, in place of
+    where its object stands."""
 
-    def __init__(self, sources: list, joint_index: dict[str, int], shaped: bool = False, held: list | None = None):
+    def __init__(self, sources: list, joint_index: dict[str, int], shaped: bool = False, held: list | None = None,
+                 placed: list | None = None):
         points, tris, joints, weights = [], [], [], []
         offset = 0
         for i, obj in enumerate(sources):
-            p = _world_points(obj, shaped)
+            p = _world_points(obj, shaped) if placed is None else np.asarray(placed[i], np.float64)
             j, w = _source_weights(obj, joint_index) if held is None else held[i]
             points.append(p)
             tris.append(_triangles(obj, _shaped_points(obj) if shaped and obj.data.shape_keys else None) + offset)
@@ -314,6 +321,81 @@ def _refusal(obj, bone_names: set[str]) -> str:
     return ""
 
 
+def bind_meshes(arm, targets: list, *, from_head: bool = False, hair: str = "NONE", hair_group: str = "hair",
+                band_start: float = -0.5, band_end: float = 0.0, max_influences: int = 0,
+                hide_body: bool = False, skins: list | None = None) -> tuple[int, int, list[str]]:
+    """Skin `targets` to `arm` with the weights of its body (and head, `from_head`), as Bind to Body does. Returns
+    (the vertices bound, the joints kept per vertex, notes). Every mesh is checked and weighted before any is changed:
+    raises Refused, changing nothing. `skins`: (mesh, its points in world space) to copy the weights from, the body
+    first, in place of the rig's body and head (`from_head` is then left to the caller)."""
+    if skins:
+        sources, placed = [o for o, _ in skins], [co for _, co in skins]
+    else:
+        sources, placed = [character_mesh(arm, "body")], None
+    body = sources[0]
+    if from_head and not skins:
+        head = character_mesh(arm, "head")
+        if head is None:
+            raise Refused(f"{arm.name} holds no head skin mesh (head_lod<n>_mesh): to copy weights from the head, "
+                          "assemble the head and the body with Combine Skeletons")
+        sources.append(head)
+    names = [b.name for b in arm.data.bones]
+    try:
+        arm_inverse = arm.matrix_world.inverted()
+    except ValueError:
+        raise Refused(f"{arm.name} has a scale of zero: fix its transform first") from None
+    for obj in targets:                              # nothing is changed until every mesh can be bound
+        why = _refusal(obj, set(names))
+        if why:
+            raise Refused(why)
+    if hair == "GROUP" and hair_group in names:
+        raise Refused(f"The hair group can't be named after a joint ({hair_group})")
+    band_ends = None
+    if hair != "NONE":
+        missing = [n for n in (NECK_JOINT, HEAD_JOINT) if n not in arm.data.bones]
+        if missing:
+            raise Refused(f"{arm.name} has no {' or '.join(missing)} joint for the hair band")
+        mw = np.array(arm.matrix_world, np.float64)
+        band_ends = [mw[:3, :3] @ np.array(arm.data.bones[n].head_local) + mw[:3, 3] for n in (NECK_JOINT, HEAD_JOINT)]
+
+    joint_index = {n: i for i, n in enumerate(names)}
+    cap = max_influences or dna_influences(body)
+    surface = Surface(sources, joint_index, placed=placed)
+    notes, count, results = [], 0, []
+    for obj in targets:                              # weigh every mesh before changing any
+        points = _world_points(obj, shaped=True)
+        rows, joints, weights = surface.weights_at(points, len(names))
+        if band_ends is not None:
+            mask = np.ones(len(points)) if hair == "MESH" else _group_mask(obj, hair_group)
+            if mask is None:
+                notes.append(f"{obj.name} has no {hair_group} group")
+            else:
+                amount = B.band(points, *band_ends, band_start, band_end) * mask
+                rows, joints, weights = B.hand_over(rows, joints, weights, amount, joint_index[HEAD_JOINT],
+                                                    len(names))
+        rows, joints, weights = B.limit(rows, joints, weights, cap)
+        bare = len(points) - len(np.unique(rows))
+        if bare:
+            raise Refused(f"{bare} vertices of {obj.name} would get no weight: the body under them has none. Nothing "
+                          "was changed")
+        results.append((obj, rows, joints, weights))
+        count += len(points)
+    for obj, rows, joints, weights in results:
+        _write_groups(obj, names, rows, joints, weights)
+        _attach(obj, arm, arm_inverse)
+        if PROP_GARMENT in obj:                      # it follows the body now, not a garment
+            del obj[PROP_GARMENT]
+    if hide_body:
+        for o in arm.children:
+            if o.type == "MESH" and o.get(PROP_ROLE) == "body" and rig.PROP_PREVIEW_MESH not in o:
+                o.hide_render = True
+                try:
+                    o.hide_set(True)
+                except RuntimeError:                 # not in this view layer
+                    o.hide_viewport = True
+    return count, cap, notes
+
+
 class MFB_OT_bind_to_body(bpy.types.Operator):
     """Skin the selected meshes (clothes, hair, accessories) to a character's rig, with the weights of its body"""
     bl_idname = "mfb.bind_to_body"
@@ -384,79 +466,20 @@ class MFB_OT_bind_to_body(bpy.types.Operator):
             self.report({"ERROR"}, f"{self.armature} is not a rig with an assembled body in this scene"
                         if self.armature else "Pick the character's rig: make it the active object, or set Rig")
             return {"CANCELLED"}
-        body = character_mesh(arm, "body")
-        sources = [body]
-        if self.from_head:
-            head = character_mesh(arm, "head")
-            if head is None:
-                self.report({"ERROR"}, f"{arm.name} holds no head skin mesh (head_lod<n>_mesh): to copy weights "
-                                       "from the head, assemble the head and the body with Combine Skeletons")
-                return {"CANCELLED"}
-            sources.append(head)
         targets, skipped = _targets(context.selected_objects)
-        if not targets:
+        no_head = self.from_head and character_mesh(arm, "head") is None
+        if not targets and not no_head:                  # without the head, bind_meshes says so first
             self.report({"ERROR"}, "Select the meshes to bind" + (f" ({'; '.join(skipped)})" if skipped else ""))
             return {"CANCELLED"}
-        names = [b.name for b in arm.data.bones]
         try:
-            arm_inverse = arm.matrix_world.inverted()
-        except ValueError:
-            self.report({"ERROR"}, f"{arm.name} has a scale of zero: fix its transform first")
+            count, cap, notes = bind_meshes(arm, targets, from_head=self.from_head, hair=self.hair,
+                                            hair_group=self.hair_group, band_start=self.band_start,
+                                            band_end=self.band_end, max_influences=self.max_influences,
+                                            hide_body=self.hide_body)
+        except Refused as e:
+            self.report({"ERROR"}, str(e))
             return {"CANCELLED"}
-        for obj in targets:                              # nothing is changed until every mesh can be bound
-            why = _refusal(obj, set(names))
-            if why:
-                self.report({"ERROR"}, why)
-                return {"CANCELLED"}
-        if self.hair == "GROUP" and self.hair_group in names:
-            self.report({"ERROR"}, f"The hair group can't be named after a joint ({self.hair_group})")
-            return {"CANCELLED"}
-        band_ends = None
-        if self.hair != "NONE":
-            missing = [n for n in (NECK_JOINT, HEAD_JOINT) if n not in arm.data.bones]
-            if missing:
-                self.report({"ERROR"}, f"{arm.name} has no {' or '.join(missing)} joint for the hair band")
-                return {"CANCELLED"}
-            mw = np.array(arm.matrix_world, np.float64)
-            band_ends = [mw[:3, :3] @ np.array(arm.data.bones[n].head_local) + mw[:3, 3]
-                         for n in (NECK_JOINT, HEAD_JOINT)]
-
-        joint_index = {n: i for i, n in enumerate(names)}
-        cap = self.max_influences or dna_influences(body)
-        surface = Surface(sources, joint_index)
-        notes, count, results = list(skipped), 0, []
-        for obj in targets:                              # weigh every mesh before changing any
-            points = _world_points(obj, shaped=True)
-            rows, joints, weights = surface.weights_at(points, len(names))
-            if band_ends is not None:
-                mask = np.ones(len(points)) if self.hair == "MESH" else _group_mask(obj, self.hair_group)
-                if mask is None:
-                    notes.append(f"{obj.name} has no {self.hair_group} group")
-                else:
-                    amount = B.band(points, *band_ends, self.band_start, self.band_end) * mask
-                    rows, joints, weights = B.hand_over(rows, joints, weights, amount, joint_index[HEAD_JOINT],
-                                                        len(names))
-            rows, joints, weights = B.limit(rows, joints, weights, cap)
-            bare = len(points) - len(np.unique(rows))
-            if bare:
-                self.report({"ERROR"}, f"{bare} vertices of {obj.name} would get no weight: the body under them "
-                                       "has none. Nothing was changed")
-                return {"CANCELLED"}
-            results.append((obj, rows, joints, weights))
-            count += len(points)
-        for obj, rows, joints, weights in results:
-            _write_groups(obj, names, rows, joints, weights)
-            _attach(obj, arm, arm_inverse)
-            if PROP_GARMENT in obj:                      # it follows the body now, not a garment
-                del obj[PROP_GARMENT]
-        if self.hide_body:
-            for o in arm.children:
-                if o.type == "MESH" and o.get(PROP_ROLE) == "body" and rig.PROP_PREVIEW_MESH not in o:
-                    o.hide_render = True
-                    try:
-                        o.hide_set(True)
-                    except RuntimeError:                 # not in this view layer
-                        o.hide_viewport = True
+        notes = skipped + notes
         msg = f"Bound {len(targets)} mesh{'es' if len(targets) > 1 else ''} ({count} vertices) to {arm.name}, " \
               f"up to {cap} joints per vertex"
         self.report({"WARNING"} if notes else {"INFO"}, msg + (f". {'; '.join(notes)}" if notes else ""))
@@ -488,8 +511,9 @@ class MFB_PT_bind(bpy.types.Panel):
         row = layout.row()
         row.enabled = bool(rigs and n)
         row.operator(MFB_OT_bind_to_body.bl_idname, icon="MOD_ARMATURE")
-        from . import garment                            # it imports this module
+        from . import garment, refit                     # they import this module
         garment.draw_panel(layout, context)
+        refit.draw_panel(layout, context, rigs, n)
         row = layout.row()
         row.enabled = bool(rigs) and any(o.type == "MESH" for o in context.selected_objects)
         row.operator("mfb.penetration_report", icon="MOD_PHYSICS")

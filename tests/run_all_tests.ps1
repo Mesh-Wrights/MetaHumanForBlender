@@ -89,5 +89,7 @@ Run-Suite "Push Out maths" { & $py tests\pushout_core_test.py }
 Run-Suite "Push Out (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_pushout_test.py -- $arch "$out\pushout" }
 Run-Suite "Hidden Skin maths" { & $py tests\hidden_skin_core_test.py }
 Run-Suite "Hidden Skin (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_hidden_skin_test.py -- $arch "$out\hidden_skin" }
+Run-Suite "Garment Refit maths" { & $py tests\refit_core_test.py }
+Run-Suite "Refit to Character (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_refit_test.py -- $arch }
 Run-Suite "Unreal export (Blender)" { & $blender -b --factory-startup --python tests\blender_export_test.py -- $arch "$out\ue_export" $tmpl }
 Run-Suite "Unreal face curves script" { & $py tests\face_curves_script_test.py }
