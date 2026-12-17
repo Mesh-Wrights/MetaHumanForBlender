@@ -436,7 +436,7 @@ class MFB_ExprState(bpy.types.PropertyGroup):
         ("L_TO_R", "Left to Right", "Copy the face's left side (the L expressions) to its right"),
         ("R_TO_L", "Right to Left", "Copy the face's right side (the R expressions) to its left")),
         description="Mirror: which side of the face is copied to the other")
-    mirror_strength: FloatProperty(name="Mirror Strength", default=1.0, min=0.0, max=1.0,
+    mirror_strength: FloatProperty(name="Mirror Strength", default=1.0, min=0.01, max=1.0,
                                    description="Mirror: how much of the mirrored shape the other side gets (0.9 makes "
                                                "it a little weaker)")
     copy_target: StringProperty(name="Copy Joints To", description="Expression name that receives the joint motion")
@@ -1034,7 +1034,7 @@ class MFB_OT_expr_apply_mesh(_ExprOp):
         return {"FINISHED"}
 
 
-_mirror_tables: dict = {}       # (mesh name, vertex count, face count): the left/right vertex table of that topology
+_mirror_tables: dict = {}       # (mesh name, vertex count, face count): its left/right vertex table, or why none
 
 
 def _mirror_table(dna, mi: int) -> np.ndarray:
@@ -1042,11 +1042,13 @@ def _mirror_table(dna, mi: int) -> np.ndarray:
     Raises _Refused when its faces give none."""
     m = dna.meshes[mi]
     key = (dna.definition.mesh_names[mi], len(m.positions), len(m.faces))
-    if key not in _mirror_tables:
+    if key not in _mirror_tables:              # a topology that gives none is tried once too
         try:
             _mirror_tables[key] = M.topology_mirror(m.faces, m.layout_positions, m.positions)
         except ValueError as exc:
-            raise _Refused(f"Can't mirror {key[0]}: {exc}") from exc
+            _mirror_tables[key] = f"Can't mirror {key[0]}: {exc}"
+    if isinstance(_mirror_tables[key], str):
+        raise _Refused(_mirror_tables[key])
     return _mirror_tables[key]
 
 
@@ -1076,8 +1078,10 @@ def _mirror_targets(context, arm, pairs: list[tuple[int, int]]) -> dict[int, np.
     """{target expression: the world-space shape to apply to it} for Mirror: how far the head moves from its neutral
     in the source expression (joints and shapes, as RigLogic poses it), mirrored through the left/right vertex table
     and Mirror Strength times it, on the target's neutral; for an expression in the middle, the half on the side
-    copied from onto the other (Make Symmetrical). Mirrored in the head's own space, across its side axis. Leaves the
-    face posed: the caller puts it back."""
+    copied from onto the other (Make Symmetrical). A corrective's inputs in the middle (jawOpen in
+    mouthCornerPullL+jawOpen) are left out of the mirror and of Strength: the target moves as they do posed alone, plus
+    the rest of the movement mirrored, so Strength never takes back part of the jaw, nor flips a lopsided one. Mirrored
+    in the head's own space, across its side axis. Leaves the face posed: the caller puts it back."""
     st = _st(context)
     dna = _dna(arm)
     graph = X.expression_graph(dna)
@@ -1098,6 +1102,7 @@ def _mirror_targets(context, arm, pairs: list[tuple[int, int]]) -> dict[int, np.
     left = M.left_sign([b.name for b in bones], at, axis)
     sign = left if st.mirror_direction == "L_TO_R" else -left
     keep = M.side_mask(neutral, table, axis, sign)
+    names = dna.definition.raw_control_names
     out = {}
     for src, dst in pairs:
         _set_raw(arm, _expression_values(arm, graph, src))
@@ -1105,7 +1110,13 @@ def _mirror_targets(context, arm, pairs: list[tuple[int, int]]) -> dict[int, np.
         if src == dst:
             move = M.symmetrical_shape(move, table, axis, keep, st.mirror_strength)
         else:
-            move = st.mirror_strength * M.mirrored_shape(move, table, axis)
+            inputs = X.raw_inputs(graph, src, len(names)) or () if graph[src].is_psd else ()
+            middle = [c for c in inputs if c in graph and M.partner(graph, c) == c]
+            still = np.zeros_like(move)
+            if middle:
+                _set_raw(arm, {rig.raw_attr_name(names[c]): 1.0 for c in middle})
+                still = _evaluated_coords(context, head) - neutral
+            move = still + st.mirror_strength * M.mirrored_shape(move - still, table, axis)
         out[dst] = _world(head, neutral + move)
     return out
 
@@ -1190,6 +1201,10 @@ class MFB_OT_expr_mirror(_ExprOp):
             return f"{what}; propagated to {len(changed)} correctives"
         pairs = [(s_, d) for s_, d in pairs if d not in locked and (not self.every or _poseable(arm, graph, s_))]
         skipped = len(found) - len(pairs)
+        if not pairs:
+            self.report({"ERROR"}, f"Nothing to mirror: the {len(found)} changed expressions have no partner, a locked "
+                                   f"one, or raw controls can't pose them")
+            return {"CANCELLED"}
         pose, bare = _pose_state(arm), set()
         try:
             targets = _mirror_targets(context, arm, pairs)

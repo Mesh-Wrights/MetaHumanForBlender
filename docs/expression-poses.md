@@ -84,13 +84,15 @@ Symmetrical**: it copies the half of the face on the side you copy from onto the
 the vertices on the middle line move straight, with no sideways part.
 
 **Mirror All Changed** mirrors, in one go, every expression and combination shape on the side you
-copy from whose shape differs from the DNA the head was assembled from. It leaves out locked
-expressions, and combination shapes driven by a pose of the neck joints.
+copy from whose shape differs from the DNA the head was assembled from. It leaves out those whose
+partner is locked, and combination shapes driven by a pose of the neck joints.
 
 What is copied is how the face moves in the expression, from both its joints and its shape. The
 partner's joints stay as they are, and its shape makes up the difference, so the face moves the
 same way even where the joints of the two sides differ. Propagation works as it does for **Apply
-Sculpt**. The face isn't mirrored at rest, so a lopsided face stays lopsided, and the movement is
+Sculpt**. In a combination shape, its expressions in the middle (`jawOpen` in
+`mouthCornerPullL+jawOpen`) are neither mirrored nor weakened by Strength: the jaw opens as far on both
+sides. The face isn't mirrored at rest, so a lopsided face stays lopsided, and the movement is
 mirrored across the face's own left-right axis.
 
 Which vertex on the left matches which on the right comes from the head's faces, not from where
