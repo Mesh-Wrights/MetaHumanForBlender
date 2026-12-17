@@ -35,9 +35,11 @@ check("names: a side letter at the end, Left and Right, and each input of a corr
       all(M.mirror_expression_name(a) == b for a, b in pairs.items()),
       [(a, M.mirror_expression_name(a)) for a, b in pairs.items() if M.mirror_expression_name(a) != b])
 sides = {"mouthCornerPullL": "L", "jawRight": "R", "jawOpen": "", "mouthCornerPullL+jawOpen": "L",
-         "mouthCornerPullL+mouthCornerPullR": ""}
-check("side_of: L, R or the middle, a corrective by its sided inputs",
-      all(M.side_of(a) == b for a, b in sides.items()))
+         "mouthCornerPullL+mouthCornerPullR": "", "jawLeft+mouthLipsTogetherUR": "R",
+         "jawRight+jawOpen+mouthLipsTogetherUL": "L", "jawLeft+jawOpen": "L", "jawLeft+jawRight": ""}
+check("side_of: L, R or the middle; a corrective by its inputs with a side letter, else by Left or Right",
+      all(M.side_of(a) == b for a, b in sides.items()),
+      [(a, M.side_of(a)) for a, b in sides.items() if M.side_of(a) != b])
 graph = {0: X.Expression(0, "smileL"), 1: X.Expression(1, "smileR"), 2: X.Expression(2, "jawOpen"),
          3: X.Expression(3, "browL"), 10: X.Expression(10, "smileL+jawOpen", [0, 2], True),
          11: X.Expression(11, "smileR+jawOpen", [1, 2], True), 12: X.Expression(12, "smileL+smileR", [0, 1], True)}
@@ -132,5 +134,9 @@ if len(sys.argv) > 1:
           f"{len(sided)} on a side, {len(raw) - len(sided)} in the middle")
     check("head: partners are on opposite sides", all({M.side_of(g[c].name), M.side_of(g[M.partner(g, c)].name)}
                                                        == {"L", "R"} for c in sided))
+    psd = [c for c, e in g.items() if e.is_psd and M.partner(g, c) not in (None, c)]
+    sideless = [g[c].name for c in psd if {M.side_of(g[c].name), M.side_of(g[M.partner(g, c)].name)} != {"L", "R"}]
+    check("head: every corrective with a partner other than itself is on a side, its partner on the other",
+          len(psd) > 300 and not sideless, f"{len(psd)} correctives; " + ", ".join(sideless[:4]))
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

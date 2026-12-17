@@ -27,17 +27,26 @@ _SIDE_WORD = re.compile(r"(Left|Right)")
 
 def side_of(name: str) -> str:
     """'L', 'R' or '' (the middle) for an expression name: a side letter at its end (browDownL), else a Left or Right
-    in it (jawLeft). A corrective (inputs joined with '+') is on a side when all its sided inputs are on that one."""
+    in it (jawLeft). A corrective (inputs joined with '+') takes the side its inputs with a side letter agree on
+    (jawLeft+mouthLipsTogetherUR is on the right), else the one its inputs with Left or Right agree on."""
     if "+" in name:
-        sides = {side_of(n) for n in name.split("+")} - {""}
-        return sides.pop() if len(sides) == 1 else ""
+        inputs = name.split("+")
+        for kind in (_letter_side, _word_side):
+            sides = {kind(n) for n in inputs} - {""}
+            if sides:
+                return sides.pop() if len(sides) == 1 else ""
+        return ""
+    return _letter_side(name) or _word_side(name)
+
+
+def _letter_side(name: str) -> str:
     m = _SIDE_END.search(name)
-    if m:
-        return m.group(1)
-    w = _SIDE_WORD.findall(name)
-    if w and len(set(w)) == 1:
-        return w[0][0]
-    return ""
+    return m.group(1) if m else ""
+
+
+def _word_side(name: str) -> str:
+    w = set(_SIDE_WORD.findall(name))
+    return w.pop()[0] if len(w) == 1 else ""
 
 
 def mirror_expression_name(name: str) -> str:

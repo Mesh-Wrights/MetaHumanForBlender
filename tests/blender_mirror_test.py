@@ -56,6 +56,33 @@ def move(name):
     return XU._evaluated_coords(ctx, head) - rest
 
 
+def shape(name):
+    """The expression's blend shape on the head's LOD 0 mesh (DNA units)."""
+    chs = X.channels_for(dna(), control(name))
+    return X.target_delta(dna(), mi, chs[0]) if chs else None
+
+
+def still(c):
+    """How far the head moves with only the middle inputs of corrective `c` posed (zero for an expression)."""
+    graph = X.expression_graph(dna())
+    names = dna().definition.raw_control_names
+    middle = [i for i in graph[c].inputs if i in graph and M.partner(graph, i) == i] if graph[c].is_psd else []
+    XU._set_raw(arm, {})
+    rest = XU._evaluated_coords(ctx, head)
+    if not middle:
+        return np.zeros_like(rest)
+    XU._set_raw(arm, {XU.rig.raw_attr_name(names[i]): 1.0 for i in middle})
+    return XU._evaluated_coords(ctx, head) - rest
+
+
+def expected(c, strength):
+    """What Mirror should give the partner of `c`: its middle inputs' movement, plus the rest mirrored, `strength`
+    times."""
+    graph = X.expression_graph(dna())
+    j = still(c)
+    return j + strength * M.mirrored_shape(move(graph[c].name) - j, table, axis)
+
+
 def off_mm(a, b):
     return float(np.abs(a - b).max() * 1000)
 
@@ -188,15 +215,73 @@ try:
           f"{len(changed)} changed, {len(lefts)} on the left")
     st.mirror_direction, st.mirror_strength = "L_TO_R", 1.0
     done = bpy.ops.mfb.expr_mirror(every=True)
-    worst = 0.0
     graph = X.expression_graph(dna())
-    for c in lefts:
-        p = M.partner(graph, c)
-        want = M.mirrored_shape(move(graph[c].name), table, axis)
-        worst = max(worst, off_mm(move(graph[p].name), want))
+    worst = max(off_mm(move(graph[M.partner(graph, c)].name), expected(c, 1.0)) for c in lefts)
     check("Mirror All Changed: each changed left expression's partner moves as its mirror",
           done == {"FINISHED"} and worst < 0.05 and st.status.startswith(f"Mirrored {len(lefts)} expressions"),
           f"{len(lefts)} expressions, largest error {worst:.4f} mm; {st.status}")
+
+    # Strength 0.9, a partner locked: the locked one stays, the jaw stays fully open in the correctives
+    item = st.expressions[[e.name for e in st.expressions].index("mouthCornerPullR")]
+    item.locked = True
+    held = shape("mouthCornerPullR")
+    st.mirror_strength = 0.9
+    done = bpy.ops.mfb.expr_mirror(every=True)
+    graph = X.expression_graph(dna())
+    rest = [c for c in lefts if graph[c].name != "mouthCornerPullL"]
+    jaw_only = [control("jawOpen")]
+    jawed = [c for c in rest if [i for i in graph[c].inputs if M.partner(graph, i) == i] == jaw_only]
+    worst = max(off_mm(move(graph[M.partner(graph, c)].name), expected(c, 0.9)) for c in rest)
+    check("Mirror All Changed at Strength 0.9 leaves out the locked partner, and says so in its count",
+          done == {"FINISHED"} and np.array_equal(shape("mouthCornerPullR"), held)
+          and st.status.startswith(f"Mirrored {len(rest)} expressions"), st.status)
+    check("each other partner moves as 0.9 of its mirror, past what its middle inputs move posed alone",
+          worst < 0.05, f"{len(rest)} expressions, largest error {worst:.4f} mm")
+    jaw = move("jawOpen")
+    gap = max(off_mm(move(graph[M.partner(graph, c)].name) - jaw, 0.9 * M.mirrored_shape(move(graph[c].name) - jaw,
+                                                                                         table, axis)) for c in jawed)
+    check("the jaw opens all the way at Strength 0.9 in the correctives whose only middle input is jawOpen",
+          jawed and gap < 0.05,
+          f"{len(jawed)} correctives, largest error {gap:.4f} mm")
+    item.locked = False
+
+    # nothing to mirror: refused, the working copy not written
+    for e in st.expressions:
+        e.locked = True
+    commits = pose_ui.commits
+    try:
+        done = bpy.ops.mfb.expr_mirror(every=True)
+    except RuntimeError:
+        done = {"CANCELLED"}
+    check("Mirror All Changed with every partner locked is refused, nothing written",
+          done == {"CANCELLED"} and pose_ui.commits == commits)
+    for e in st.expressions:
+        e.locked = False
+
+    # a batch that fails partway (the working copy can't be written): everything goes back
+    def snapshot():
+        targets = sorted((t.channel, t.vertex_indices.tobytes(), t.deltas.tobytes())
+                         for t in dna().meshes[mi].blend_shapes)
+        sums = []
+        for k in head.data.shape_keys.key_blocks:
+            co = np.zeros(len(k.data) * 3, np.float32); k.data.foreach_get("co", co)
+            sums.append((k.name, float(np.abs(co).sum())))
+        return targets, sums
+    before = snapshot()
+
+    def fail(*a, **kw):                     # refused, so Blender prints no traceback the suite counts
+        raise XU._Refused("the working copy can't be written")
+    keep_commit, XU.ex_commit = XU.ex_commit, fail
+    st.mirror_strength = 0.5
+    try:
+        try:
+            done = bpy.ops.mfb.expr_mirror(every=True)
+        except RuntimeError:
+            done = {"CANCELLED"}
+    finally:
+        XU.ex_commit = keep_commit
+    check("a batch that fails at the end gives back the DNA and every shape key",
+          done == {"CANCELLED"} and snapshot() == before)
 except Exception:
     traceback.print_exc()
     results.append(False)
