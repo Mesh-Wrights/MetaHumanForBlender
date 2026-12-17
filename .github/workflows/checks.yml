@@ -89,6 +89,9 @@ jobs:
       - name: Wrap maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/wrap_core_test.py
+      - name: Mirror maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/mirror_core_test.py
 
   blender:
     runs-on: windows-latest          # as release.yml

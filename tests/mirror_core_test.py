@@ -1,0 +1,136 @@
+"""Plain-Python test of core/mirror.py (#89): partners by name, the left/right vertex table and mirrored shapes.
+
+    python tests/mirror_core_test.py [<template.dna>]
+
+Without a DNA it runs on a small grid of quads, made lopsided so the nearest vertex across the middle is the wrong one.
+With the expression editor's template.dna it also runs on the MetaHuman head: the table, every expression's partner,
+which pairs lie across its middle.
+"""
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "addon"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _plainpath  # noqa: E402,F401  (mfb.dna / mfb.core without Blender)
+from mfb.core import expression as X  # noqa: E402
+from mfb.core import mirror as M  # noqa: E402
+
+results = []
+
+
+def check(label, cond, detail=""):
+    results.append(bool(cond))
+    print(f"[{'PASS' if cond else 'FAIL'}] {label}{(' - ' + str(detail)) if detail != '' else ''}")
+
+
+# --------------------------------------------------------------------------- names
+
+pairs = {"mouthCornerPullL": "mouthCornerPullR", "mouthPressUL": "mouthPressUR", "eyeLookLeftL": "eyeLookRightR",
+         "jawLeft": "jawRight", "mouthLipsStickyLPh2": "mouthLipsStickyRPh2", "eyelashesUpINR": "eyelashesUpINL",
+         "jawOpen": "jawOpen", "mouthStickyUC": "mouthStickyUC", "tongueRoll": "tongueRoll",
+         "mouthCornerPullL+jawOpen": "mouthCornerPullR+jawOpen"}
+check("names: a side letter at the end, Left and Right, and each input of a corrective swap; the middle stays",
+      all(M.mirror_expression_name(a) == b for a, b in pairs.items()),
+      [(a, M.mirror_expression_name(a)) for a, b in pairs.items() if M.mirror_expression_name(a) != b])
+sides = {"mouthCornerPullL": "L", "jawRight": "R", "jawOpen": "", "mouthCornerPullL+jawOpen": "L",
+         "mouthCornerPullL+mouthCornerPullR": ""}
+check("side_of: L, R or the middle, a corrective by its sided inputs",
+      all(M.side_of(a) == b for a, b in sides.items()))
+graph = {0: X.Expression(0, "smileL"), 1: X.Expression(1, "smileR"), 2: X.Expression(2, "jawOpen"),
+         3: X.Expression(3, "browL"), 10: X.Expression(10, "smileL+jawOpen", [0, 2], True),
+         11: X.Expression(11, "smileR+jawOpen", [1, 2], True), 12: X.Expression(12, "smileL+smileR", [0, 1], True)}
+check("partner: by name, a corrective by its inputs, itself in the middle, None with no partner",
+      M.partner(graph, 0) == 1 and M.partner(graph, 1) == 0 and M.partner(graph, 2) == 2
+      and M.partner(graph, 10) == 11 and M.partner(graph, 12) == 12 and M.partner(graph, 3) is None)
+
+# --------------------------------------------------------------------------- a grid of quads
+
+
+def grid(n=4, rows=5):
+    """Columns -n..n, rows 0..rows-1; quads turned one way. The mirror of (i, j) is (-i, j)."""
+    idx = {}
+    pts = []
+    for j in range(rows):
+        for i in range(-n, n + 1):
+            idx[i, j] = len(pts)
+            pts.append((float(i), float(j), 0.0))
+    faces = [np.array([idx[i, j], idx[i + 1, j], idx[i + 1, j + 1], idx[i, j + 1]])
+             for j in range(rows - 1) for i in range(-n, n)]
+    mirror = np.array([idx[-i, j] for (i, j) in sorted(idx, key=idx.get)])
+    return np.array(pts), faces, mirror
+
+
+pts, faces, truth = grid()
+layout = np.arange(len(pts))
+table = M.topology_mirror(faces, layout, pts)
+check("a symmetrical grid: the table is the mirror", np.array_equal(table, truth))
+rng = np.random.default_rng(89)
+lopsided = pts.copy()
+lopsided[:, 0] += 0.45 * lopsided[:, 1] + rng.uniform(-0.3, 0.3, len(pts))       # leaning, and uneven
+lopsided[:, 0] *= np.where(lopsided[:, 0] > 0, 1.4, 0.8)                        # one half wider
+nearest = np.array([np.linalg.norm(lopsided - p * (-1, 1, 1), axis=1).argmin() for p in lopsided])
+table2 = M.topology_mirror(faces, layout, lopsided, axis=0)
+check("a lopsided grid: the faces still give the mirror, where the nearest vertex across the middle doesn't",
+      np.array_equal(table2, truth) and not np.array_equal(nearest, truth),
+      f"nearest across the middle is wrong for {(nearest != truth).sum()} of {len(truth)}")
+try:
+    M.topology_mirror(faces[:-1], layout, pts)
+    check("a grid missing a face on one side is refused", False)
+except ValueError:
+    check("a grid missing a face on one side is refused", True)
+check("side axis: the axis the pairs lie apart on", M.side_axis(lopsided, table2) == 0)
+check("left sign: the side the left joints are on",
+      M.left_sign(["FACIAL_L_Eye", "FACIAL_R_Eye", "head"], np.array([[-3.0, 0, 0], [3.0, 0, 0], [0, 0, 0]]), 0) == -1
+      and M.left_sign(["upperarm_l", "upperarm_r"], np.array([[3.0, 0, 0], [-3.0, 0, 0]]), 0) == 1)
+
+delta = rng.normal(size=(len(pts), 3))
+mirrored = M.mirrored_shape(delta, truth, 0)
+check("mirrored_shape: each vertex takes its partner's move, reflected; twice gives the shape back",
+      np.allclose(mirrored[truth][:, 0], -delta[:, 0]) and np.allclose(mirrored[truth][:, 1:], delta[:, 1:])
+      and np.allclose(M.mirrored_shape(mirrored, truth, 0), delta))
+keep = M.side_mask(lopsided, truth, 0, 1.0)
+sym = M.symmetrical_shape(delta, truth, 0, keep)
+middle = truth == np.arange(len(truth))
+check("side_mask: the vertices on one side of their partner, none in the middle",
+      keep.sum() == (pts[:, 0] > 0).sum() and not keep[middle].any() and np.array_equal(keep, pts[:, 0] > 0))
+check("symmetrical_shape: the kept half as it was, the other its mirror, the middle without its sideways part",
+      np.allclose(sym[keep], delta[keep]) and np.allclose(sym, M.mirrored_shape(sym, truth, 0))
+      and np.allclose(sym[middle, 0], 0) and np.allclose(sym[middle, 1:], delta[middle, 1:]))
+half = M.symmetrical_shape(delta, truth, 0, keep, 0.5)
+other = ~keep & ~middle
+check("symmetrical_shape at Strength 0.5: the other half gets half the mirrored shape",
+      np.allclose(half[other], 0.5 * M.mirrored_shape(delta, truth, 0)[other]) and np.allclose(half[keep], delta[keep]))
+
+# --------------------------------------------------------------------------- the MetaHuman head
+
+if len(sys.argv) > 1:
+    from mfb.dna.reader import read_dna
+    dna = read_dna(sys.argv[1], meshes={0})
+    m = dna.meshes[0]
+    table = M.topology_mirror(m.faces, m.layout_positions, m.positions)
+    n = len(table)
+    mid = int((table == np.arange(n)).sum())
+    check("head: the table pairs every vertex, both ways", np.array_equal(table[table], np.arange(n)) and mid < n // 20,
+          f"{n} vertices, {mid} in the middle")
+    axis = M.side_axis(m.positions, table)
+    p = m.positions.astype(np.float64)
+    off = np.linalg.norm(p[table] - M.reflect(p, axis), axis=1)
+    check("head: each pair lies across the middle (to under 2 mm), on the DNA's X axis",
+          axis == 0 and off.max() < 0.2, f"largest gap {off.max() * 10:.2f} mm, mean {off.mean() * 10:.3f} mm")
+    lean = p.copy()
+    lean[:, 0] += 0.05 * (lean[:, 1] - lean[:, 1].mean()) + 0.3 * (lean[:, 0] > 0)
+    check("head: a lopsided copy of the face gives the same table",
+          np.array_equal(M.topology_mirror(m.faces, m.layout_positions, lean, axis=0), table))
+    check("head: the left joints are on +X", M.left_sign(dna.definition.joint_names, X._joints_at(dna), 0) == 1)
+    g = X.expression_graph(dna)
+    raw = [c for c, e in g.items() if not e.is_psd]
+    alone = [g[c].name for c in raw if M.partner(g, c) is None]
+    sided = [c for c in raw if M.partner(g, c) not in (None, c)]
+    check("head: every expression has a partner", not alone and len(sided) > 150,
+          f"{len(sided)} on a side, {len(raw) - len(sided)} in the middle")
+    check("head: partners are on opposite sides", all({M.side_of(g[c].name), M.side_of(g[M.partner(g, c)].name)}
+                                                       == {"L", "R"} for c in sided))
+print(f"\n{sum(results)}/{len(results)} passed")
+sys.exit(0 if all(results) else 1)

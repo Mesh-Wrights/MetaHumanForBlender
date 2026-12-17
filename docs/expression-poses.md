@@ -68,6 +68,38 @@ The Expression Editor has four tabs; the others have their own pages:
 When you're done, click **Face Board** in the [Face Rig](face-rig.md) panel: these buttons switch
 the face to Raw Attributes, so the board doesn't drive the face until you do.
 
+## Mirror an expression
+
+Most expressions come in a left and a right version. Sculpt one side, then copy it to the other:
+
+1. Apply the sculpt to one side, such as `mouthCornerPullL`.
+2. Pick **Left to Right** or **Right to Left** next to **Mirror**, and a **Strength**: 1 gives
+   the other side the whole movement, 0.9 a little less, which can look more natural.
+3. Select the expression, or its partner, and click **Mirror.** The expression on the side you
+   copy to (`mouthCornerPullR`) gets the mirrored movement. A combination shape goes to the
+   combination of the partners (`mouthCornerPullL+jawOpen` to `mouthCornerPullR+jawOpen`).
+
+For an expression in the middle of the face, such as `jawOpen`, the button reads **Make
+Symmetrical**: it copies the half of the face on the side you copy from onto the other half, and
+the vertices on the middle line move straight, with no sideways part.
+
+**Mirror All Changed** mirrors, in one go, every expression and combination shape on the side you
+copy from whose shape differs from the DNA the head was assembled from. It leaves out locked
+expressions, and combination shapes driven by a pose of the neck joints.
+
+What is copied is how the face moves in the expression, from both its joints and its shape. The
+partner's joints stay as they are, and its shape makes up the difference, so the face moves the
+same way even where the joints of the two sides differ. Propagation works as it does for **Apply
+Sculpt**. The face isn't mirrored at rest, so a lopsided face stays lopsided, and the movement is
+mirrored across the face's own left-right axis.
+
+Which vertex on the left matches which on the right comes from the head's faces, not from where
+the vertices are: no face is perfectly symmetrical, so the nearest vertex across the middle is
+often the wrong one. The editor starts at an edge on the middle line and walks over the faces,
+taking each face on one side to the matching face on the other, until every vertex has its
+partner. This needs a head with the MetaHuman topology, whose two halves are built alike. The
+table is built once per topology.
+
 ## Apply shapes from other meshes
 
 A shape doesn't have to come from **Sculpt Expression**: a scan wrapped to the head's topology,
