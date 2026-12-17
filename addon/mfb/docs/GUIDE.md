@@ -41,11 +41,14 @@ binds the copies to its rig; the garments don't change. Both LOD 0 bodies need t
 vertex order. They are read at rest, by their Basis, each in its own rig's space and units, with the LOD 0
 heads when both have matching ones. Shape keys move with the garments; modifiers and drivers that read the
 first character's rig, body or head read the other's on the copies, and the modifiers' distances follow the
-other's units (metres or centimetres). **Keep Weights** keeps the garments' own
-weights (the new rig must deform with every joint they use); otherwise the copies take the new body's, as
-Bind to Body gives them. **Rigid Parts**: a vertex group whose separate parts keep their shape. **Loose
-At** (20 mm) and **Smooth Over** (50 mm) smooth the moves of loose cloth, so that a skirt doesn't tear
-between the legs. The status bar gives how much the edges stretch; then run the Penetration Report.
+other's units (metres or centimetres); a collection that holds the first character's objects (a Boolean's, a
+Cloth's collisions or forces) is refused. **Keep
+Weights** keeps the garments' own weights (the new rig must deform with every joint they use); otherwise the
+copies take the new body's, as Bind to Body gives them. A piece refit with its garment follows the garment's
+copy. **Rigid Parts**: a vertex group whose separate parts keep their shape. **Loose At** (20 mm) and
+**Smooth Over** (50 mm, however fine the mesh) smooth the moves of loose cloth, so that a skirt doesn't tear
+between the legs. The status bar gives how much the edges stretch, and names a garment more than 100 mm
+from the first skin (is From right?); then run the Penetration Report.
 **Penetration Report** (under Bind to Body): counts the selected meshes' vertices under the skin
 (the LOD 0 body and head meshes, hidden or not), at the current frame or over a frame range, and names the
 deepest one, its depth in mm and its frame. Vertices nearest an open edge of the skin are counted
