@@ -5,16 +5,21 @@ blender -b --factory-startup --python tests/blender_refit_test.py [-- <Archetype
 Without arguments, on characters made here, so it needs no Epic data: a body of a torso and two legs, the same body
 widened by 20 % (B), and B again in centimetres. Checks: A onto A moves nothing; a shirt 5 mm off A's torso is 5 mm off
 B's, as the Penetration Report measures it, and its shape key moves with it; a skirt over both legs doesn't tear (and
-does without smoothing); the same fit with both characters moved, turned and posed and B in centimetres; a rigid
-button keeps its shape; both weight modes, the copies following B and not A, the garment left as it was; the weights
-of B's recorded LOD 0 body, placed by B's rig, with that body disabled or renamed; a piece keeps following its
-garment's copy; modifiers and drivers reading A's rig or body, or a garment refit with it, read B's or its copy, also
-from a combined skeleton to split ones and back, and Single Property drivers on A's rig or its armature; to a rig in
-centimetres, the modifiers' distances are in its units; the refusals (joints B lacks or doesn't deform with, with Keep
-Weights; a modifier on or a driver not muted that reads another of A's objects, at any depth, a collection of them, one
-of them inside a node tree, or a joint or a property B lacks; a modifier bound to one; between units, a distance that a
-driver or keyframes set; a body with its vertices in another order or without LOD 0; no weight under the garment) make
-nothing, and a failure while the copies are made leaves none. With the argument, on Epic's archetype: A onto A, then A's torso and arms pushed out 5 mm,
+does without smoothing); a shape key that moves nothing takes the Basis's result, and the progress reaches 1; a
+garment far from A's skin gets a note; the same fit with both characters moved, turned and posed and B in centimetres,
+and with B scaled unevenly (the copy keeps its shear); a rigid button keeps its shape; both weight modes, the copies
+following B and not A, the garment left as it was; the weights of B's recorded LOD 0 body, placed by B's rig, with that
+body disabled or renamed; a piece keeps following its garment's copy in both weight modes (bound to it again without
+Keep Weights), or says why not; From and To offer only rigs; modifiers and drivers reading A's rig or body, or a
+garment refit with it, read B's or its copy, also from a combined skeleton to split ones and back, and Single Property
+drivers on A's rig or its armature; to a rig in centimetres, the modifiers' distances are in its units, those inside a
+Cloth's and a Collision's settings too; the refusals (joints B lacks or doesn't deform with, with Keep Weights; a
+modifier on or a driver not muted that reads another of A's objects, at any depth, a collection of them (a Boolean's, a
+Cloth's collisions or forces, a Dynamic Paint surface's brushes), one of them inside a node tree, or a joint or a
+property B lacks; a modifier bound to one; between units, a distance that a driver or keyframes set, nested ones too; a
+body with its vertices in another order or without LOD 0; no weight under the garment; a garment parented to a joint,
+under a game LOD preview, or of zero scale, and a rig of zero scale) make nothing, and a failure while the copies are
+made leaves none. With the argument, on Epic's archetype: A onto A, then A's torso and arms pushed out 5 mm,
 refit to the archetype widened by 20 % and assembled in centimetres.
 """
 import math
@@ -33,7 +38,7 @@ sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import bind, garment, penetration, refit  # noqa: E402
+from mfb.blender import bind, garment, penetration, refit, rig  # noqa: E402
 from mfb.blender.assemble import PROP_SKIN  # noqa: E402
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -288,6 +293,11 @@ bpy.data.objects.remove(same)
 # --- the shirt onto B, widened by 20 %
 check("the dialog picks From and To: the rig the garments are bound to, the other one",
       refit.source_rig(bind.body_rigs(scene), [shirt, skirt]) == A)
+fields = {k: eval(v, vars(refit)) if isinstance(v, str) else v                  # noqa: S307 (postponed annotations)
+          for k, v in refit.MFB_OT_refit_to_character.__annotations__.items()}
+check("From and To offer the rigs with an assembled body, not every object of the scene",
+      refit._rig_names(None, bpy.context, "") == ["Ada_rig", "Bea_rig"]
+      and all(fields[k].keywords.get("search") is refit._rig_names for k in ("source", "target")))
 on_a, amb_a = signed_mm(shirt, A)
 copies = made_by([shirt], A, Bw)
 check("refit the shirt to B", copies is not None, report[0])
@@ -300,6 +310,7 @@ check("refit to B: the median signed distance is 5 mm +- 0.5 mm above B's skin",
 check("refit to B: no vertex under the skin, none further than 6 mm", on_b.min() > 0.0 and on_b.max() < 6.0,
       f"{on_b.min():.3f} to {on_b.max():.3f} mm")
 check("the report names the stretch", "edges stretch from" in report[0] and "Shirt_Bea" in report[0], report[0])
+check("a garment 5 mm off the skin gets no note that it's far from it", "skin (the median" not in report[0], report[0])
 check("the copy is selected and active, the garment isn't", fit.select_get() and not shirt.select_get()
       and bpy.context.view_layer.objects.active == fit)
 check("the Penetration Report runs on the copy, against B: nothing under the skin",
@@ -387,6 +398,39 @@ bpy.context.view_layer.update()
 s, _ = signed_mm(kc, Bw)
 check("the key moves with it: 8 mm off B's skin, as it was off A's", abs(np.median(s) - 8.0) < 0.5,
       f"median {np.median(s):.3f} mm")
+still = new_mesh("Still", *shirt_points(bodyA))
+still.shape_key_add(name="Basis")
+still.shape_key_add(name="Same")                               # moves no vertex
+for kp, co in zip(still.shape_key_add(name="Out").data, looser):
+    kp.co = co
+to_body([still], A)
+real_smooth, smoothed, shares = refit.R.smooth, [0], []
+
+
+def counted(*a, **kw):
+    smoothed[0] += 1
+    return real_smooth(*a, **kw)
+
+
+refit.R.smooth = counted
+try:
+    still_copies = refit.refit(bpy.context, A, Bw, [still], progress=shares.append)[0]
+finally:
+    refit.R.smooth = real_smooth
+sk = still_copies[0].data.shape_keys.key_blocks
+key_co = lambda kb: np.array([kp.co for kp in kb.data])            # noqa: E731
+check("a shape key that moves nothing takes the Basis's result: two smoothings for three shapes, the progress at a "
+      "third, two thirds and all", smoothed[0] == 2 and np.array_equal(key_co(sk["Same"]), key_co(sk["Basis"]))
+      and not np.array_equal(key_co(sk["Out"]), key_co(sk["Basis"])) and np.allclose(shares, [1 / 3, 2 / 3, 1.0]),
+      f"{smoothed[0]} smoothings, progress {shares}")
+for o in still_copies:
+    bpy.data.objects.remove(o)
+far_away = new_mesh("Faraway", *shirt_points(bodyA, 0.15))       # 15 cm off A's skin
+to_body([far_away], A)
+copies = made_by([far_away], A, Bw)
+check("a garment 150 mm from A's skin is refit, with a note: check that it was made on A", copies is not None
+      and "Faraway is 150 mm from Ada_rig's skin (the median of its vertices): check that it was made on Ada_rig"
+      in report[0], report[0])
 
 # --- a skirt over both legs: smoothing keeps it from tearing
 old = in_rig(skirt, A)
@@ -437,6 +481,21 @@ for arm in (A, Bc):
     for pb in arm.pose.bones:
         pb.rotation_euler = (0, 0, 0)
 bpy.context.view_layer.update()
+turn = Matrix.Rotation(0.4, 4, "Y") @ Matrix.Rotation(0.3, 4, "Z")
+shirt_co, shirt_faces = shirt_points(bodyA)
+turned = new_mesh("Turned", np.array(shirt_co) @ np.array(turn.inverted())[:3, :3].T, shirt_faces)
+turned.matrix_world = turn                                      # where the shirt is, turned as an object
+to_body([turned], A)
+upright = made_by([turned], A, Bw)
+Bw.matrix_world = Matrix.LocRotScale(Vector((0.5, 0.0, 0.0)), Euler((0.0, 0.0, 0.3)).to_matrix(),
+                                     Vector((1.0, 1.0, 1.6)))
+bpy.context.view_layer.update()
+sheared = made_by([turned], A, Bw)
+off = (np.abs(in_rig(sheared[0], Bw) - in_rig(upright[0], Bw)).max() * 1000.0 if sheared and upright else math.inf)
+check("B scaled unevenly: the copy of a garment turned on A keeps the shear that puts it in place, to 0.001 mm",
+      sheared is not None and sheared[0].parent == Bw and off < 1e-3, f"{off:.2e} mm {report[0]}")
+Bw.matrix_world = Matrix()
+bpy.context.view_layer.update()
 
 # --- a piece keeps following its garment
 check("bind a button to the shirt", run(bpy.ops.mfb.bind_to_garment, [button, shirt], active=shirt) == {"FINISHED"},
@@ -448,6 +507,63 @@ check("refit with Keep Weights, the button's copy follows the shirt's copy",
 alone = made_by([button], A, Bw, keep_weights=True)
 check("refit alone, it no longer follows the shirt, and says so", alone is not None
       and garment.garment_of(alone[0]) is None and "no longer follows Shirt" in report[0], report[0])
+copies = made_by([button, shirt], A, Bw)
+pair = {o.name.split("_")[0]: o for o in copies or ()}
+probe = None
+if copies:
+    probe = pair["Button"].copy()
+    probe.data = pair["Button"].data.copy()
+    scene.collection.objects.link(probe)
+    run(bpy.ops.mfb.bind_to_garment, [probe, pair["Shirt"]], active=pair["Shirt"])
+check("refit with B's body weights, the button's copy is bound again to the shirt's copy: the weights Bind to Garment "
+      "gives it there", copies is not None and garment.garment_of(pair["Button"]) == pair["Shirt"]
+      and weights_of(pair["Button"]) == weights_of(probe) and weights_of(pair["Button"]) != weights_of(button)
+      and bool(garment._link(pair["Button"])["same_per_part"]), report[0])
+if probe is not None:
+    bpy.data.objects.remove(probe)
+alone = made_by([button], A, Bw)
+check("... refit alone, it has B's body weights, no longer follows the shirt, and says so", alone is not None
+      and garment.garment_of(alone[0]) is None
+      and "has Bea_rig's body weights, and no longer follows Shirt" in report[0], report[0])
+tag = new_mesh("Tag", [(-0.002, -0.157, 0.9855), (0.002, -0.157, 0.9855), (0.002, -0.157, 0.9895),
+                       (-0.002, -0.157, 0.9895)], [(0, 1, 2, 3)])        # across the shirt's pelvis and spine rows
+to_body([tag], A)
+run(bpy.ops.mfb.bind_to_garment, [tag, shirt], active=shirt)
+joints = lambda o: max(len(w) for w in weights_of(o))           # noqa: E731
+free = made_by([tag, shirt], A, Bw)
+capped = made_by([tag, shirt], A, Bw, max_influences=1)
+tags = [next(o for o in c if o.name.startswith("Tag")) for c in (free or [], capped or []) if c]
+check("re-bound to its garment's copy, a piece keeps to the refit's Influences per Vertex and records it; without "
+      "one, it keeps its own (0, the DNA's limit)",
+      len(tags) == 2 and joints(tags[0]) == 2 and joints(tags[1]) == 1
+      and int(garment._link(tags[1])["influences"]) == 1 and int(garment._link(tags[0])["influences"]) == 0,
+      f"{[joints(t) for t in tags]} joints; {report[0]}")
+run(bpy.ops.mfb.bind_to_garment, [tag, shirt], active=shirt, max_influences=16)
+wide = made_by([tag, shirt], A, Bw)
+wide_tag = next((o for o in wide or () if o.name.startswith("Tag")), None)
+check("... and one bound with more than the refit's limit (16, over the body DNA's 8 here) is bound with 8, as the "
+      "report says", wide_tag is not None and int(garment._link(wide_tag)["influences"]) == 8 and joints(wide_tag) <= 8
+      and "up to 8 joints per vertex" in report[0], report[0])
+# R1-3: a loop made by hand
+looped = [new_mesh(n, *shirt_points(bodyA, 0.007)) for n in ("Hoop", "Loop")]
+to_body(looped, A)
+for a, b in (looped, looped[::-1]):
+    a[bind.PROP_GARMENT] = {"garment": b, "same_per_part": True, "influences": 0}
+copies = made_by(looped, A, Bw)
+check("pieces that follow each other in a loop (made by hand) keep B's body weights, with no link, and the report "
+      "says why", copies is not None and all(garment._link(c) is None for c in copies)
+      and "follow each other in a loop" in report[0], report[0])
+edit = shirt.modifiers.new("Weights", "VERTEX_WEIGHT_EDIT")      # changes its weights before its Armature modifier
+edit.vertex_group = "spine"
+with bpy.context.temp_override(object=shirt, active_object=shirt):
+    bpy.ops.object.modifier_move_to_index(modifier=edit.name, index=0)
+copies = made_by([button, shirt], A, Bw)
+pair = {o.name.split("_")[0]: o for o in copies or ()}
+check("... when the shirt's copy can't hold pieces, the button's copy keeps B's body weights, and the report says why",
+      copies is not None and garment.garment_of(pair["Button"]) is None
+      and f"keep Bea_rig's body weights, and don't follow their garments' copies: {pair['Shirt'].name} has modifiers "
+      "that change its weights" in report[0], report[0])
+shirt.modifiers.remove(edit)
 
 # --- refusals
 face = A.data
@@ -484,6 +600,31 @@ for name in ("spine", "pelvis"):
 refused("the new body has no weight under the garment: the copies made are taken back, shape keys too",
         "vertices of the copy of Keyed would get no weight", [keyed, skirt], A, Bn)
 refused("Copy From Head Too, to a rig without a head", "holds no head skin mesh", [shirt], A, Bw, from_head=True)
+boned = new_mesh("Boned", *shirt_points(bodyA))
+to_body([boned], A)
+boned.parent_type, boned.parent_bone = "BONE", "spine"
+bpy.context.view_layer.update()
+refused("a garment parented to a joint", "Boned is parented to Ada_rig by Bone", [boned], A, Bw)
+for mark in refit.PREVIEW_MARKS:
+    shown_lod = new_mesh("Shown", *shirt_points(bodyA))
+    to_body([shown_lod], A)
+    shown_lod[mark] = {"id": 1}
+    refused(f"a garment under a game LOD preview ({mark})", "is shown or hidden by a game LOD preview", [shown_lod],
+            A, Bw)
+flat = new_mesh("Flat", *shirt_points(bodyA))
+to_body([flat], A)
+flat.scale = (1.0, 0.0, 1.0)
+bpy.context.view_layer.update()
+refused("a garment of zero scale", "Flat has a scale of zero", [flat], A, Bw)
+flat.scale = (1.0, 1.0, 1.0)
+flat.matrix_parent_inverse = Matrix.Diagonal((1.0, 1.0, 0.0, 1.0))
+bpy.context.view_layer.update()
+refused("a garment whose parenting has a scale of zero", "Flat has a scale of zero", [flat], A, Bw)
+Bw.scale = (1.0, 0.0, 1.0)
+bpy.context.view_layer.update()
+refused("a rig of zero scale", "Bea_rig has a scale of zero", [shirt], A, Bw)
+Bw.scale = (1.0, 1.0, 1.0)
+bpy.context.view_layer.update()
 Bp, bodyP = character("Pia_rig", widen=1.2)
 bodyP.data.name = "Pia_skin"                                    # renamed, but recorded as the LOD 0 body
 Bp[PROP_SKIN] = {"body": bodyP}
@@ -582,6 +723,50 @@ boolean = cut.modifiers.new("Cut", "BOOLEAN")
 boolean.operand_type, boolean.collection = "COLLECTION", held
 refused("a Boolean on a collection holding an object of A's", "modifier Cut reads the collection Ada_things", [cut], A,
         Bw)
+draped = new_mesh("Draped", *shirt_points(bodyA))
+to_body([draped], A)
+cloth = draped.modifiers.new("Cloth", "CLOTH")
+cloth.collision_settings.collection = held
+refused("a Cloth colliding with a collection that holds an object of A's (in its collision settings)",
+        "modifier Cloth reads the collection Ada_things", [draped], A, Bw)
+cloth.collision_settings.collection = None
+cloth.settings.effector_weights.collection = held
+refused("a Cloth moved by the forces of such a collection (in its settings' effector weights)",
+        "modifier Cloth reads the collection Ada_things", [draped], A, Bw)
+cloth.settings.effector_weights.collection = None
+loose = new_mesh("Ada_loose", *shirt_points(bodyA, 0.01))      # deformed by A's rig, not parented to it
+loose.modifiers.new("Armature", "ARMATURE").object = A
+loose_things = bpy.data.collections.new("Ada_loose_things")
+scene.collection.children.link(loose_things)
+loose_things.objects.link(loose)
+cloth.collision_settings.collection = loose_things
+refused("a Cloth colliding with a collection holding a mesh that A's rig deforms, without parenting",
+        "modifier Cloth reads the collection Ada_loose_things, which holds objects of Ada_rig", [draped], A, Bw)
+cloth.show_viewport = cloth.show_render = False
+copies = made_by([draped], A, Bw)
+check("... turned off, the copy keeps it, and the report says so", copies is not None
+      and copies[0].modifiers["Cloth"].collision_settings.collection == loose_things
+      and "Cloth, off, still read Ada_rig's objects" in report[0], report[0])
+cloth.show_viewport = cloth.show_render = True
+cloth.collision_settings.collection = None
+shrunk = new_mesh("Shrunk", *shirt_points(bodyA))
+to_body([shrunk], A)
+shrunk.modifiers.new("Wrap", "SHRINKWRAP").target = loose
+refused("a Shrinkwrap on that mesh", "modifier Wrap reads Ada_loose, of Ada_rig, which has no match on Bea_rig",
+        [shrunk], A, Bw)
+painted = new_mesh("Painted", *shirt_points(bodyA))
+to_body([painted], A)
+paint_mod = painted.modifiers.new("Paint", "DYNAMIC_PAINT")
+with bpy.context.temp_override(object=painted, active_object=painted):
+    bpy.ops.dpaint.type_toggle(type="CANVAS")
+paint_mod.canvas_settings.canvas_surfaces[0].brush_collection = held
+refused("a Dynamic Paint canvas whose surface takes brushes from such a collection", "modifier Paint reads the "
+        "collection Ada_things", [painted], A, Bw)
+paint_mod.show_viewport = paint_mod.show_render = False
+copies = made_by([painted], A, Bw)
+check("... turned off, the copy keeps it, and the report says so", copies is not None
+      and copies[0].modifiers["Paint"].canvas_settings.canvas_surfaces[0].brush_collection == held
+      and "Paint, off, still read Ada_rig's objects" in report[0], report[0])
 inner = bpy.data.node_groups.new("Inner", "GeometryNodeTree")
 inner.nodes.new("GeometryNodeObjectInfo").inputs["Object"].default_value = bodyA
 outer = bpy.data.node_groups.new("Outer", "GeometryNodeTree")
@@ -683,6 +868,26 @@ on_m = signed_mm(back[0], A)[0] if back else np.zeros(1)
 check("and back to A in metres: 0.005 again, 5 mm off A's skin", back is not None
       and abs(back[0].modifiers["Wrap"].offset - 0.005) < 1e-9 and abs(np.median(on_m) - 5.0) < 0.5
       and back[0].modifiers["Wrap"].target == bodyA, f"median {np.median(on_m):.3f} mm {report[0]}")
+cloth.collision_settings.distance_min = 0.004                  # its self distance stays 0.015: at most 0.1 in Blender
+draped.modifiers.new("Collision", "COLLISION")
+draped.collision.thickness_outer = 0.003                         # Blender doesn't mark it as a length
+draped.collision.thickness_inner = 0.2                           # 20 in centimetres: more than Blender's 1 at most
+copies = made_by([draped], A, Bc)
+dc = copies[0] if copies else None
+check("to a rig in centimetres: the Cloth's collision distances and the Collision's thickness are multiplied by 100, "
+      "the garment's aren't; one past Blender's limit is at the limit, and named; the report says the simulations may "
+      "hold more", dc is not None and abs(dc.modifiers["Cloth"].collision_settings.distance_min - 0.4) < 1e-6
+      and abs(dc.modifiers["Cloth"].collision_settings.self_distance_min - 0.1) < 1e-6
+      and abs(dc.collision.thickness_outer - 0.3) < 1e-6 and abs(cloth.collision_settings.distance_min - 0.004) < 1e-9
+      and abs(draped.collision.thickness_outer - 0.003) < 1e-9 and abs(dc.collision.thickness_inner - 1.0) < 1e-6
+      and abs(dc.modifiers["Cloth"].settings.gravity[2] - cloth.settings.gravity[2]) < 1e-9
+      and "Cloth, Collision have their distances in Cid_rig's units" in report[0]
+      and "settings Cloth: collision_settings.self_distance_min, Collision: settings.thickness_inner can't hold their "
+      "distances in Cid_rig's units, past what Blender allows them" in report[0]
+      and "Cloth, Collision may hold sizes or rates that weren't changed" in report[0], report[0])
+cloth.collision_settings.keyframe_insert("distance_min", frame=1)
+refused("to a rig in centimetres, a distance inside a Cloth's settings with keyframes",
+        "modifier Cloth has its collision_settings.distance_min animated or driven", [draped], A, Bc)
 animated = new_mesh("Animated", *shirt_points(bodyA))
 to_body([animated], A)
 am = animated.modifiers.new("Wrap", "SHRINKWRAP")

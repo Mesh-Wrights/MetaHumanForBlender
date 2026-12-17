@@ -8,9 +8,10 @@ The two bodies have the same triangles by vertex number. For each point of the g
    turned (`rotations`) and scaled from A's units to B's, so that its length stays the same in real units
    (`transfer`): 5 mm above A's skin is 5 mm above B's;
 3. the moves (the new place less the old one, in B's units) are smoothed along the garment's edges, more where the
-   garment is far from the skin (`looseness`, `smooth`). Between the legs of a skirt or under an arm, two neighbouring
-   points can have their nearest skin on different limbs, which move apart: the cloth would tear between them.
-   Points at the same place move as one, so a seam split for its UVs doesn't open;
+   garment is far from the skin (`looseness`, `smooth`), over a distance along it that doesn't depend on how fine
+   its mesh is (`time_for`). Between the legs of a skirt or under an arm, two neighbouring points can have their
+   nearest skin on different limbs, which move apart: the cloth would tear between them. Points at the same place
+   move as one, so a seam split for its UVs doesn't open;
 4. rigid parts (buttons, buckles) are moved and turned as a whole, by the rigid transform that best takes them where
    their moves put them (`rigid`).
 `stretch` says how much each edge stretched.
@@ -21,8 +22,7 @@ import math
 
 import numpy as np
 
-RATE = 0.5          # how far a smoothing step takes a fully loose point's move towards its neighbours' mean
-MAX_STEPS = 400     # smoothing steps at most: a fine mesh smoothed over a long distance
+TAIL = 1e-9         # the smoothing leaves out the terms of its series that add up to less than this
 FLAT = 1e-9         # a triangle whose doubled area is below this times its longest edge squared has no turn
 
 
@@ -146,20 +146,50 @@ def looseness(distance, loose: float) -> np.ndarray:
     return x * x * (3.0 - 2.0 * x)
 
 
-def steps_for(distance: float, edge: float) -> int:
-    """How many smoothing steps spread a move over about `distance` along a garment whose edges are typically `edge`
-    long (the same units): the spread grows as the square root of the steps. At most MAX_STEPS; none for a distance
-    or an edge of 0."""
+def time_for(distance: float, edge: float) -> float:
+    """How long `smooth` runs to spread a move over about `distance` along a garment whose edges are typically `edge`
+    long (the same units): the spread grows as the square root of the time, so (distance / edge) squared. 0 for a
+    distance or an edge of 0."""
     if distance <= 0.0 or edge <= 0.0:
-        return 0
-    return int(min(MAX_STEPS, math.ceil((distance / edge) ** 2 / RATE)))
+        return 0.0
+    return (distance / edge) ** 2
 
 
-def smooth(moves, edges, amount, steps: int, place=None) -> np.ndarray:
-    """(V, 3) the moves (V, 3) smoothed along `edges` (E, 2): at each of `steps` steps, each point's move goes RATE
-    times its `amount` (V,), 0 to 1, of the way to the mean of its neighbours'. Points with the same `place` (V,) are
-    one: they take the mean of their moves, then stay together. A point with no neighbour, or an amount of 0, keeps
-    its move."""
+def heat_terms(time: float) -> np.ndarray:
+    """The coefficients c_k of exp(-time x) = sum of c_k T_k(x - 1) for 0 <= x <= 2 (T_k the Chebyshev polynomials),
+    up to the last one that counts: those left out add up to less than TAIL. c_0 = e^-t I_0(t) and c_k = 2 (-1)^k
+    e^-t I_k(t), with I_k the modified Bessel functions (Abramowitz and Stegun 9.6.34), found by Miller's backward
+    recurrence I_k-1 = I_k+1 + (2k / t) I_k and scaled so that I_0 + 2 sum I_k = e^t. Their number grows as the
+    square root of `time`."""
+    t = float(time)
+    if t <= 0.0:
+        return np.ones(1)
+    n = int(math.sqrt(2.0 * t * math.log(1.0 / TAIL))) + 32          # beyond the last term that counts
+    top = n + 16 + int(math.sqrt(40.0 * t))                          # far enough beyond for the recurrence to settle
+    i = np.zeros(top + 2)
+    i[top] = 1.0
+    for k in range(top, 0, -1):
+        i[k - 1] = i[k + 1] + (2.0 * k / t) * i[k]
+        if i[k - 1] > 1e250:                                         # rescaled: only the ratios count
+            i[k - 1:] *= 1e-250
+    i = i[:top + 1] / (i[0] + 2.0 * i[1:top + 1].sum())
+    c = 2.0 * i[:n]
+    c[0] = i[0]
+    c[1::2] *= -1.0
+    tail = np.cumsum(np.abs(c)[::-1])[::-1]                          # tail[k]: the sum of |c_j| for j >= k
+    short = np.flatnonzero(tail < TAIL)
+    return c[:max(int(short[0]) if len(short) else n, 1)]
+
+
+def smooth(moves, edges, amount, time: float, place=None) -> np.ndarray:
+    """(V, 3) the moves (V, 3) smoothed along `edges` (E, 2) for `time`: each point's move flows towards the mean of
+    its neighbours' at the rate `amount` (V,), 0 to 1, as heat flows, so that a move spreads over about sqrt(time)
+    edges (`time_for`). Points with the same `place` (V,) are one: they take the mean of their moves, then stay
+    together. A point with no neighbour, or an amount of 0, keeps its move.
+
+    The flow is exp(-time M) applied to the moves, M being `amount` times (each move less its neighbours' mean). The
+    eigenvalues of M lie between 0 and 2, so it is worked out by the Chebyshev series of `heat_terms`, one product by
+    M a term: the work grows as the spread, not as its square."""
     m = np.asarray(moves, np.float64).reshape(-1, 3)
     node = np.arange(len(m)) if place is None else np.asarray(place, np.int64)
     count = int(node.max(initial=-1)) + 1
@@ -171,12 +201,25 @@ def smooth(moves, edges, amount, steps: int, place=None) -> np.ndarray:
     e = e[e[:, 0] != e[:, 1]]
     e = np.unique(np.sort(e, axis=1), axis=0) if len(e) else e
     degree = np.bincount(e.ravel(), minlength=count)
-    rate = RATE * share * (degree > 0)
-    for _ in range(int(steps) if len(e) else 0):
-        mean = np.stack([np.bincount(e[:, 0], weights=mv[e[:, 1], k], minlength=count)
-                         + np.bincount(e[:, 1], weights=mv[e[:, 0], k], minlength=count) for k in range(3)], axis=1)
-        mv = mv + rate[:, None] * (mean / np.maximum(degree, 1)[:, None] - mv)
-    return mv[node]
+    rate = share * (degree > 0)
+    terms = heat_terms(time) if rate.any() else np.ones(1)
+    if len(terms) < 2:
+        return mv[node]
+    at, nbr = np.concatenate([e[:, 0], e[:, 1]]), np.concatenate([e[:, 1], e[:, 0]])
+    flat = (at[:, None] * 3 + np.arange(3)).ravel()                  # each neighbour's x, y and z, added at its point
+    per, inv = rate[:, None], 1.0 / np.maximum(degree, 1)[:, None]
+
+    def shifted(v):                                                  # (M - I) v: M's eigenvalues taken to -1 .. 1
+        mean = np.bincount(flat, weights=v[nbr].ravel(), minlength=3 * count).reshape(count, 3) * inv
+        return per * (v - mean) - v
+    prev, cur = mv, shifted(mv)
+    out = terms[0] * prev + terms[1] * cur
+    for c in terms[2:]:
+        prev, cur = cur, 2.0 * shifted(cur) - prev
+        out += c * cur
+    fixed = rate == 0.0
+    out[fixed] = mv[fixed]                                           # exactly: the series holds them to TAIL only
+    return out[node]
 
 
 def _best_turn(a: np.ndarray, b: np.ndarray) -> np.ndarray:

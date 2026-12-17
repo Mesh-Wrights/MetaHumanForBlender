@@ -6,8 +6,10 @@ On surfaces whose answers are known: the nearest point of a triangle against an 
 triangle, the transfer alone on a sheet bent into a cylinder (the offsets keep their length to 0.001 mm and point to
 the side the surface turned to), a sphere onto itself (no point moves by more than 0.001 mm), onto itself in
 centimetres, and onto itself widened by 20 %; the smoothing of the moves (none on the skin, a step spread out, split
-seams kept closed), rigid parts and the stretch of the edges. The nearest triangles come from a brute-force search
-here, in place of Blender's BVH tree. Lengths are in metres unless said otherwise.
+seams kept closed; its series against exp(-t x), and the flow against a step-by-step one; a spread that grows with
+Smooth Over and doesn't depend on how fine the mesh is), rigid parts and the stretch of the edges. The nearest
+triangles come from a brute-force search here, in place of Blender's BVH tree. Lengths are in metres unless said
+otherwise.
 """
 import sys
 from pathlib import Path
@@ -167,7 +169,7 @@ new_cm, dist_cm = R.transfer(points, ti, tris, verts, verts * 100.0, scale=100.0
 check("A onto A in centimetres: the same places, times 100", np.abs(new_cm / 100.0 - points).max() * MM < 1e-3
       and np.allclose(dist_cm, dist))
 check("A onto A: the smoothing doesn't move them either",
-      np.abs(R.smooth(new - points, np.stack([np.arange(399), np.arange(1, 400)], axis=1), np.ones(400), 50)).max()
+      np.abs(R.smooth(new - points, np.stack([np.arange(399), np.arange(1, 400)], axis=1), np.ones(400), 25.0)).max()
       * MM < 1e-3)
 
 # ---------------------------------------------------------------- the sphere widened by 20 %
@@ -186,23 +188,76 @@ check("widened: every point stays outside the skin, on its triangle's side",
 chain = np.stack([np.arange(40), np.arange(1, 41)], axis=1)     # 41 points in a row
 step = np.where(np.arange(41) < 20, -1.0, 1.0)[:, None] * [1.0, 0.0, 0.0]
 check("no smoothing on the skin: an amount of 0 keeps every move",
-      np.array_equal(R.smooth(step, chain, np.zeros(41), 100), step))
-out = R.smooth(step, chain, np.ones(41), 40)
+      np.array_equal(R.smooth(step, chain, np.zeros(41), 50.0), step))
+out = R.smooth(step, chain, np.ones(41), 20.0)
 jumps = np.abs(np.diff(out[:, 0]))
 check("a step is spread out along the edges, and keeps its ends", jumps.max() < 0.5 * 2.0 and out[0, 0] < -0.9
       and out[-1, 0] > 0.9 and np.all(np.diff(out[:, 0]) >= -1e-12), f"largest jump {jumps.max():.3f} of 2")
 half = np.where(np.arange(41) < 20, 0.0, 1.0)
-out = R.smooth(step, chain, half, 40)
+out = R.smooth(step, chain, half, 20.0)
 check("only where loose: the moves on the skin stay", np.array_equal(out[:20], step[:20]) and out[20, 0] < 1.0)
 pts = np.c_[np.arange(41.0), np.zeros(41), np.zeros(41)]
 pts2 = np.r_[pts, pts[20:21]]                                   # a copy of point 20 at its place, on another edge
 edges2 = np.r_[chain[:20], [[41, 21]], chain[21:]]            # 19-20 kept, 20-21 now from the copy
 moves2 = np.r_[step, step[20:21]]
-out = R.smooth(moves2, edges2, np.ones(42), 30, R.places(pts2))
+out = R.smooth(moves2, edges2, np.ones(42), 15.0, R.places(pts2))
 check("points at the same place move as one: a split seam stays closed", np.array_equal(out[20], out[41]))
-check("smoothing steps: more for a finer mesh, none without a distance, at most MAX_STEPS",
-      R.steps_for(30.0, 10.0) == 18 and R.steps_for(30.0, 5.0) > R.steps_for(30.0, 10.0)
-      and R.steps_for(0.0, 5.0) == 0 and R.steps_for(1000.0, 0.1) == R.MAX_STEPS)
+check("smoothing time: (distance / edge) squared, none without a distance or an edge",
+      R.time_for(30.0, 10.0) == 9.0 and R.time_for(30.0, 5.0) == 36.0 and R.time_for(0.0, 5.0) == 0.0
+      and R.time_for(30.0, 0.0) == 0.0)
+c1 = R.heat_terms(1.0)
+check("the series' first terms: e^-1 I_0(1) and -2 e^-1 I_1(1)", abs(c1[0] - 0.46575960759364043) < 1e-15
+      and abs(c1[1] + 2.0 * 0.20791041534970844) < 1e-15, f"{c1[0]:.17f} {c1[1]:.17f}")
+x = np.linspace(0.0, 2.0, 4001)
+worst = max(np.abs(np.polynomial.chebyshev.chebval(x - 1.0, R.heat_terms(t)) - np.exp(-t * x)).max()
+            for t in (0.01, 0.3, 3.0, 50.0, 2500.0, 40000.0))
+check("the series is exp(-t x) to 1e-9 for 0 <= x <= 2, from a short time to a long one", worst < 2.0 * R.TAIL,
+      f"{worst:.1e}")
+counts = [len(R.heat_terms(R.time_for(d, 1.0))) for d in (25.0, 50.0, 100.0, 200.0)]
+check("its terms grow as the spread, not as its square: 200 edges in under 1300 terms, where steps took 80 000",
+      counts[-1] < 1300 and all(1.6 < b / a < 2.2 for a, b in zip(counts[1:], counts[2:])), str(counts))
+
+
+def stepwise(moves, edges, amount, time):
+    """The smoothing as it was first written, without its cap: steps of half the way to the neighbours' mean."""
+    mv, n = np.array(moves, float), len(moves)
+    deg = np.bincount(edges.ravel(), minlength=n)
+    rate = 0.5 * amount * (deg > 0)
+    for _ in range(int(np.ceil(time / 0.5))):
+        mean = np.stack([np.bincount(edges[:, 0], weights=mv[edges[:, 1], k], minlength=n)
+                         + np.bincount(edges[:, 1], weights=mv[edges[:, 0], k], minlength=n) for k in range(3)], axis=1)
+        mv = mv + rate[:, None] * (mean / np.maximum(deg, 1)[:, None] - mv)
+    return mv
+
+
+nx, ny = 80, 40
+grid = np.arange(nx * ny).reshape(ny, nx)
+grid_edges = np.r_[np.c_[grid[:, :-1].ravel(), grid[:, 1:].ravel()], np.c_[grid[:-1].ravel(), grid[1:].ravel()]]
+grid_moves = rng.normal(size=(nx * ny, 3)) * 0.1
+grid_moves[grid[:, nx // 2:].ravel(), 0] += 1.0                # a tear down the middle, and noise
+grid_amount = R.looseness(np.abs(grid.ravel() % nx - nx / 3.0), 20.0)
+off = [np.abs(R.smooth(grid_moves, grid_edges, grid_amount, t) - stepwise(grid_moves, grid_edges, grid_amount, t)).max()
+       for t in (25.0, 100.0, 400.0)]
+check("the flow is the one the step-by-step smoothing tends to, uncapped: within 0.3 % of the tear from a time of 25, "
+      "and closer as the steps get finer (as 1 / time)",
+      off[0] < 3e-3 and off[1] < off[0] / 3.0 and off[2] < off[1] / 3.0, ", ".join(f"{o:.1e}" for o in off))
+check("a move shared by every point stays as it is", np.abs(R.smooth(np.tile([[0.3, -0.2, 0.1]], (nx * ny, 1)),
+                                                                   grid_edges, grid_amount, 400.0)
+                                                          - [0.3, -0.2, 0.1]).max() < 1e-9)
+
+
+def ramp(points, edge, distance):
+    """How long (in the chain's units) a step down the middle of a chain of `points`, `edge` apart, is spread over,
+    from 10 % to 90 % of the way."""
+    links = np.c_[np.arange(points - 1), np.arange(1, points)]
+    jump = np.where(np.arange(points) < points // 2, -1.0, 1.0)[:, None] * [1.0, 0.0, 0.0]
+    x = R.smooth(jump, links, np.ones(points), R.time_for(distance, edge))[:, 0]
+    return np.sum((x > -0.8) & (x < 0.8)) * edge
+
+
+spread = [ramp(4001, 1.0, 50.0), ramp(4001, 1.0, 100.0), ramp(16001, 0.25, 100.0)]
+check("Smooth Over twice as long spreads twice as far, on a mesh four times finer too: there is no cap",
+      1.9 < spread[1] / spread[0] < 2.1 and abs(spread[2] / spread[1] - 1.0) < 0.05, str(spread))
 d = np.array([0.0, 5.0, 10.0, 20.0, 40.0])
 lo = R.looseness(d, 20.0)
 check("looseness: 0 on the skin, 1 from Loose At, growing in between", lo[0] == 0 and lo[3] == 1 and lo[4] == 1

@@ -13,9 +13,11 @@ number on To's, since Blender can cut a quad of each along another diagonal.
 
 The copies are bound to To's rig: with the weights of the skin the fit used, placed by To's rig as it stands, as Bind
 to Body gives them (bind.bind_meshes), or with Keep Weights, the garments' own, for which To's rig must deform with
-the same joints as From's. A copy's modifiers and drivers that read From's rig, body or head read To's, and its
-modifiers' distances are in To's units (`_Carried`). The garments themselves don't change. Everything is checked and
-worked out before anything is made, and what was made is taken back if anything fails, so a refusal makes nothing.
+the same joints as From's. A piece bound with Bind to Garment and refit with its garment follows the garment's copy:
+bound to it again, or with Keep Weights, keeping its own weights. A copy's modifiers and drivers that read From's rig,
+body or head read To's, and its modifiers' distances are in To's units (`_Carried`); the settings a modifier holds (a
+Cloth's collisions) are read too, and a collection there that holds one of From's objects is refused. The garments themselves don't change. Everything is checked and worked out before anything is
+made, and what was made is taken back if anything fails, so a refusal makes nothing.
 """
 from __future__ import annotations
 
@@ -29,12 +31,13 @@ from . import meshio as MIO
 from ..core import bind as B
 from ..core import refit as R
 from ..dna.reader import read_dna
-from . import bind, penetration, rig
+from . import bind, garment, penetration, rig
 from .build import PROP_DNA_PATH, PROP_MESH_INDEX, same_corners
 from .fit_report import not_shown
 
 LOOSE_MM = 20.0         # from this far from the skin, a garment's moves are smoothed fully
 SMOOTH_MM = 50.0        # ... over about this far along it
+FAR_MM = 100.0          # a garment further than this from From's skin, as a median, gets a note: is it From's?
 PREVIEW_MARKS = (rig.PROP_PREVIEW_HIDDEN, "mfb_game_lod_shown")     # what the game LOD preview puts on what it shows
 
 
@@ -259,13 +262,20 @@ def _parts(obj, group: str, co: np.ndarray, edges: np.ndarray, notes: list) -> n
     return part
 
 
+def shape_count(obj) -> int:
+    """How many shapes of a garment Planned works out: its shape keys, or its mesh."""
+    keys = obj.data.shape_keys
+    return len(keys.key_blocks) if keys else 1
+
+
 class Planned:
     """One garment worked out: where its vertices go, for its mesh and for each of its shape keys, in the copy's own
     space (`shapes`, the Basis or the mesh first), the copy's transform in To's rig space (`placed`), and each edge's
-    stretch (new length over old, NaN for an edge of length 0)."""
+    stretch (new length over old, NaN for an edge of length 0). A shape key that moves no vertex takes the Basis's
+    result. `done` is called after each shape, for the progress shown."""
 
     def __init__(self, obj, src, pair: Pair, rigid_group: str = "", loose_mm: float = LOOSE_MM,
-                 smooth_mm: float = SMOOTH_MM):
+                 smooth_mm: float = SMOOTH_MM, done=None):
         self.obj, self.notes = obj, []
         me = obj.data
         t = _rig_matrix(obj, src)
@@ -279,19 +289,28 @@ class Planned:
         edges = MIO.edges(me)
         base = _apply(t, shapes[0])
         new0, dist0 = R.transfer(base, pair.nearest(base), pair.tris, pair.src, pair.dst, pair.scale)
+        far = float(np.median(dist0)) * pair.mm if len(dist0) else 0.0
+        if far > FAR_MM:
+            self.notes.append(f"{obj.name} is {far:.0f} mm from {src.name}'s skin (the median of its vertices): check "
+                              f"that it was made on {src.name}")
         lengths = np.linalg.norm(base[edges[:, 1]] - base[edges[:, 0]], axis=1) * pair.mm
         lengths = lengths[lengths > 0.0]
-        steps = R.steps_for(smooth_mm, float(np.median(lengths)) if len(lengths) else 0.0)
+        time = R.time_for(smooth_mm, float(np.median(lengths)) if len(lengths) else 0.0)
         part = _parts(obj, rigid_group, shapes[0], edges, self.notes)
         self.shapes = []
         for k, co in enumerate(shapes):
             points = base if k == 0 else _apply(t, co)
-            new, dist = new0.copy(), dist0.copy()
             moved = np.any(points != base, axis=1)      # a key's points that aren't the Basis's are carried anew
+            if k and not moved.any():                   # the same shape as the Basis: the same result
+                self.shapes.append(self.shapes[0].copy())
+                if done is not None:
+                    done()
+                continue
+            new, dist = new0.copy(), dist0.copy()
             if moved.any():
                 new[moved], dist[moved] = R.transfer(points[moved], pair.nearest(points[moved]), pair.tris, pair.src,
                                                      pair.dst, pair.scale)
-            moves = R.smooth(new - points * pair.scale, edges, R.looseness(dist * pair.mm, loose_mm), steps,
+            moves = R.smooth(new - points * pair.scale, edges, R.looseness(dist * pair.mm, loose_mm), time,
                              R.places(co))
             out = points * pair.scale + moves
             if (part >= 0).any():
@@ -300,11 +319,14 @@ class Planned:
                 self.stretch = R.stretch(points, out, edges, pair.scale)
                 self.edges = edges
             self.shapes.append(_apply(back, out))
+            if done is not None:
+                done()
 
     def make(self, dst, name: str, made: list):
         """A copy of the garment, with a mesh of its own, where the plan puts it from `dst`: in the collections of the
-        garment, not parented yet. The report's colours of the garment are left out. The copy is put in `made` as soon
-        as it exists, for the caller to take it back if anything fails."""
+        garment, parented to `dst` with its whole transform from it (a non-uniform scale of the rig shears it, which
+        no location, rotation and scale can). The report's colours of the garment are left out. The copy is put in
+        `made` as soon as it exists, for the caller to take it back if anything fails."""
         obj = self.obj
         copy = obj.copy()
         made.append(copy)
@@ -319,18 +341,68 @@ class Planned:
                 MIO.set_key_positions(kb, co)
         MIO.set_positions(me, self.shapes[0])
         me.update()
-        copy.parent = None
-        copy.matrix_world = dst.matrix_world @ Matrix(self.placed.tolist())
+        placed = Matrix(self.placed.tolist())
+        copy.parent = dst
+        copy.parent_type = "OBJECT"
+        copy.matrix_parent_inverse = placed @ copy.matrix_basis.inverted()     # its own location, rotation and scale
+        copy.matrix_world = dst.matrix_world @ placed    # known now, before the view layer works it out again
         return copy
 
 
 REBOUND = {"SURFACE_DEFORM", "MESH_DEFORM", "HOOK"}     # bound to their object as it was: they can't change object
-POWERS = {"LENGTH": 1, "AREA": 2, "VOLUME": 3}        # how a setting in these units changes with the units of length
-LENGTHS = {("DISPLACE", "strength")}                   # lengths that Blender doesn't mark as such
+# How a setting in these units changes with the units of length (speeds and accelerations are left to SIMULATIONS)
+POWERS = {"LENGTH": 1, "AREA": 2, "VOLUME": 3}
+# Sizes that Blender doesn't mark as such: (the struct, the setting): power
+UNMARKED = {("DisplaceModifier", "strength"): 1, ("CollisionSettings", "thickness_outer"): 1,
+            ("CollisionSettings", "thickness_inner"): 1, ("DynamicPaintBrushSettings", "paint_distance"): 1,
+            ("DynamicPaintBrushSettings", "solid_radius"): 1, ("DynamicPaintBrushSettings", "smooth_radius"): 1,
+            ("DynamicPaintSurface", "depth_clamp"): 1,
+            ("ClothSettings", "internal_spring_max_length"): 1, ("ClothSettings", "target_volume"): 3}
+# Simulations: between units, their speeds, forces and the scene's gravity don't follow the distances
+SIMULATIONS = {"CLOTH", "SOFT_BODY", "COLLISION", "DYNAMIC_PAINT", "FLUID", "PARTICLE_SYSTEM"}
+NESTED = 4                                             # how deep the settings a modifier holds are walked
+LISTS = {("DynamicPaintCanvasSettings", "canvas_surfaces"), ("ParticleSystem", "targets")}   # lists of settings
 
 
 def _is_id(prop, kinds=("Object",)) -> bool:
     return prop is not None and prop.type == "POINTER" and getattr(prop.fixed_type, "identifier", "") in kinds
+
+
+def _settings(m):
+    """(name, holder, property) for each setting of the modifier `m` and of the settings it holds: the structs its
+    settings point at that aren't IDs (a Cloth's `settings` and `collision_settings`, their `effector_weights`, a
+    Collision's `settings`), to a depth of NESTED, and the items of the LISTS (a Dynamic Paint canvas's surfaces).
+    `name` is the setting's path from the modifier (`collision_settings.distance_min`), `holder` the struct it is in.
+    A Geometry Nodes modifier's inputs are read by `_node_inputs`; what else it holds (bakes, panels) isn't walked."""
+    seen = set()
+
+    def walk(s, path, depth):
+        key = (s.as_pointer(), s.bl_rna.identifier)
+        if key in seen:
+            return
+        seen.add(key)
+        owner = s.bl_rna.identifier
+        for prop in s.bl_rna.properties:
+            name = prop.identifier
+            if name == "rna_type":
+                continue
+            yield path + name, s, prop
+            if depth >= NESTED or m.type == "NODES":
+                continue
+            if prop.type == "POINTER":
+                value = getattr(s, name, None)
+                if value is not None and not isinstance(value, bpy.types.ID):
+                    yield from walk(value, f"{path}{name}.", depth + 1)
+            elif prop.type == "COLLECTION" and (owner, name) in LISTS:
+                for i, item in enumerate(getattr(s, name)):
+                    yield from walk(item, f"{path}{name}[{i}].", depth + 1)
+    yield from walk(m, "", 0)
+
+
+def _holder(m, name: str):
+    """(the struct holding the setting `name`, a path from the modifier `m`; the setting's own name)."""
+    head, _, attr = name.rpartition(".")
+    return (m.path_resolve(head) if head else m), attr
 
 
 def _node_inputs(m):
@@ -348,23 +420,24 @@ def _node_inputs(m):
 
 
 def _id_slots(m):
-    """(slot, ID) for each object or collection the modifier `m` reads: its properties, and a Geometry Nodes
-    modifier's inputs (`_node_inputs`). A slot is ("attr", property), ("input", socket) or ("key", ID property)."""
+    """(slot, ID, fixed) for each object or collection the modifier `m` reads: in its settings and those it holds
+    (`_settings`), and a Geometry Nodes modifier's inputs (`_node_inputs`). A slot is ("attr", path from the
+    modifier), ("input", socket) or ("key", ID property); `fixed`: Blender doesn't let it change."""
     kinds = ("Object", "Collection")
-    for prop in m.bl_rna.properties:
-        if _is_id(prop, kinds) and (o := getattr(m, prop.identifier, None)) is not None:
-            yield ("attr", prop.identifier), o
+    for name, holder, prop in _settings(m):
+        if _is_id(prop, kinds) and (o := getattr(holder, prop.identifier, None)) is not None:
+            yield ("attr", name), o, prop.is_readonly
     if m.type != "NODES":
         return
     inputs = _node_inputs(m)
     if inputs is not None:
         for name, socket in inputs:
             if _is_id(socket.bl_rna.properties.get("value"), kinds) and (o := socket.value) is not None:
-                yield ("input", name), o
+                yield ("input", name), o, False
         return
     for key in _keys(m):
         if isinstance(o := m[key], (bpy.types.Object, bpy.types.Collection)):
-            yield ("key", key), o
+            yield ("key", key), o, False
 
 
 def _keys(m) -> list:
@@ -394,12 +467,13 @@ def _ids_in_tree(tree, seen=None):
 
 
 def _sizes(m):
-    """(slot, power) for each setting of the modifier `m` in units of length (power 1), area (2) or volume (3)."""
-    for prop in m.bl_rna.properties:
+    """(slot, power) for each setting of the modifier `m`, and of the settings it holds (`_settings`), in units of
+    length (power 1), area (2) or volume (3): by Blender's units, or UNMARKED."""
+    for name, holder, prop in _settings(m):
         if prop.type == "FLOAT" and not prop.is_readonly:
-            power = POWERS.get(prop.unit, 0) or int((m.type, prop.identifier) in LENGTHS)
+            power = POWERS.get(prop.unit, 0) or UNMARKED.get((holder.bl_rna.identifier, prop.identifier), 0)
             if power:
-                yield ("attr", prop.identifier), power
+                yield ("attr", name), power
     if m.type != "NODES":
         return
     inputs = _node_inputs(m)
@@ -418,10 +492,12 @@ def _sizes(m):
 
 
 def _path(m, slot) -> str:
-    """The data path of a modifier's setting, from its object."""
+    """The data path of a modifier's setting, from its object (a Collision's settings are the object's own:
+    `collision.thickness_outer`)."""
     kind, name = slot
     if kind == "attr":
-        return m.path_from_id(name)
+        holder, attr = _holder(m, name)
+        return holder.path_from_id(attr)
     if kind == "input":
         return getattr(m.properties.inputs, name).path_from_id("value")
     return f'{m.path_from_id()}["{name}"]'
@@ -459,14 +535,14 @@ def _part(obj, part: str | None):
 def _get(m, slot):
     kind, name = slot
     if kind == "attr":
-        return getattr(m, name)
+        return getattr(*_holder(m, name))
     return getattr(m.properties.inputs, name).value if kind == "input" else m[name]
 
 
 def _set(m, slot, value) -> None:
     kind, name = slot
     if kind == "attr":
-        setattr(m, name, value)
+        setattr(*_holder(m, name), value)
     elif kind == "input":
         getattr(m.properties.inputs, name).value = value
     else:
@@ -498,14 +574,15 @@ def _set_driver(copy, kind: str, path: str, index: int, var: str, k: int, new) -
 
 class _Carried:
     """What a garment's copy changes so that it doesn't depend on From, worked out on the garment before anything is
-    made: its modifiers (but its Armature ones) and its drivers (on the object, its mesh and its shape keys). One that
-    reads From's rig, body or head (with `heads`, the heads matched; a split head rig, To's head's rig), or their data
-    or shape keys, reads To's; one that reads one of `garments` reads its copy. Settings of its modifiers in lengths
-    are multiplied by `scale`, for To's units. Raises Refused for a modifier on (in the viewport or in renders) or a
-    driver not muted that reads another object of From's (under its rig, at any depth), a collection holding one, an
-    object of From's inside a node tree (which the copy shares), or a joint or a property To's match doesn't have; for
-    a modifier on bound to one of From's objects (REBOUND): the copy would follow From; and, between units, for a
-    distance that animation or a driver sets. Those turned off are left as they are, and named."""
+    made: its modifiers (but its Armature ones), with the settings they hold (a Cloth's collision settings), and its
+    drivers (on the object, its mesh and its shape keys). One that reads From's rig, body or head (with `heads`, the
+    heads matched; a split head rig, To's head's rig), or their data or shape keys, reads To's; one that reads one of
+    `garments` reads its copy. Settings of its modifiers in lengths are multiplied by `scale`, for To's units. Raises
+    Refused for a modifier on (in the viewport or in renders) or a driver not muted that reads another object of
+    From's (under its rig, at any depth), a collection holding one, an object of From's inside a node tree (which the
+    copy shares), or a joint or a property To's match doesn't have; for a modifier on bound to one of From's objects
+    (REBOUND), or reading one in a setting Blender doesn't let change: the copy would follow From; and, between units,
+    for a distance that animation or a driver sets. Those turned off are left as they are, and named."""
 
     def __init__(self, obj, src: _Skin, dst: _Skin, heads: bool, garments, scale: float):
         self.obj, self.src, self.dst = obj, src.arm, dst.arm
@@ -535,13 +612,14 @@ class _Carried:
                     self.changes.append(lambda copy, find, m=m.name, slot=slot, f=scale ** power:
                                         _scale(copy.modifiers[m], slot, f) or f"{m}: {slot[1]}")
                     self.scaled.add(m.name)
-                if m.type == "NODES" or getattr(m, "texture", None) is not None:
+                if m.type == "NODES" or m.type in SIMULATIONS or getattr(m, "texture", None) is not None:
                     self.unsure.add(m.name)
 
     def _under(self, o) -> bool:
-        """Whether `o` is From's: its rig, or under it at any depth."""
+        """Whether `o` is From's: its rig, under it at any depth, or deformed by it without being parented to it (an
+        active Armature modifier on it, or on an object it is under)."""
         while o is not None:
-            if o in self.owners:
+            if o in self.owners or any(m.object in self.owners for m in bind._active_armatures(o)):
                 return True
             o = o.parent
         return False
@@ -557,7 +635,7 @@ class _Carried:
     def _modifier(self, m) -> None:
         on = m.show_viewport or m.show_render
         src, dst = self.src.name, self.dst.name
-        for slot, o in _id_slots(m):
+        for slot, o, fixed in _id_slots(m):
             if isinstance(o, bpy.types.Collection):
                 if any(self._under(x) for x in o.all_objects):
                     self._cannot(m, on, f"reads the collection {o.name}, which holds objects of {src}: point it at "
@@ -566,7 +644,10 @@ class _Carried:
             if not self._theirs(o):
                 continue
             new = self.match.get(o)
-            if m.type in REBOUND:
+            if fixed:
+                self._cannot(m, on, f"reads {o.name}, of {src}, in a setting that can't be changed ({slot[1]}): apply "
+                             "it or turn it off, then refit")
+            elif m.type in REBOUND:
                 what = o.name if o == self.src else f"{o.name}, of {src},"
                 self._cannot(m, on, f"is bound to {what} and can't be bound to {dst} or its objects: apply it or turn "
                              "it off, then refit")
@@ -653,11 +734,11 @@ class _Carried:
             notes.append(f"{copy.name}'s modifiers {_some(sorted(self.scaled))} have their distances in {dst}'s "
                          "units")
         if failed:
-            notes.append(f"{copy.name}'s settings {_some(failed)} can't hold their distances in {dst}'s units: set "
-                         "them by hand")
+            notes.append(f"{copy.name}'s settings {_some(failed)} can't hold their distances in {dst}'s units, past "
+                         "what Blender allows them: they are at its limit, check them")
         if self.unsure:
-            notes.append(f"{copy.name}'s modifiers {_some(sorted(self.unsure))} may hold sizes in a node tree or a "
-                         f"texture, which weren't changed for {dst}'s units: check them")
+            notes.append(f"{copy.name}'s modifiers {_some(sorted(self.unsure))} may hold sizes or rates that weren't "
+                         f"changed for {dst}'s units (in a node tree, a texture or a simulation): check them")
         return notes
 
 
@@ -677,11 +758,63 @@ def _name_for(arm) -> str:
     return arm.name
 
 
+def _link_of(obj) -> dict | None:
+    """What Bind to Garment recorded on `obj`, as a dict, or None."""
+    link = garment._link(obj)
+    return {k: link[k] for k in link.keys()} if link is not None else None
+
+
+def _follow(context, dst, links: dict, made: dict, cap: int) -> list[str]:
+    """Bind each copy of a piece again to the copy of its garment, as Bind to Garment does, with the options it was
+    bound with (`links`: {copy: what was recorded on the piece}) but no more joints per vertex than `cap`, the refit's
+    (its Influences per Vertex, or the body DNA's limit), each after the one it sits on (garment.Plan). Notes: a piece whose garment wasn't refit with it keeps To's body
+    weights; when one can't be bound, or pieces follow each other in a loop (a link made by hand), they all do."""
+    notes, on = [], {}
+    for c, link in links.items():
+        g = link.get("garment")
+        if g in made:
+            on[c] = made[g]
+        elif g is not None:
+            notes.append(f"{c.name} has {dst.name}'s body weights, and no longer follows {g.name}: refit the garment "
+                         "with it, or bind it to a garment with Bind to Garment")
+
+    def leads(c) -> list:                           # the piece, the one it sits on, and so on; Refused on a loop
+        out = []
+        while c in on:
+            if c in out:
+                loop = sorted(o.name for o in out[out.index(c):])
+                raise garment.Refused(f"{', '.join(loop)} follow each other in a loop: bind one of them to another "
+                                      "garment or to the body")
+            out.append(c)
+            c = on[c]
+        return out
+    if not on:
+        return notes
+    context.view_layer.update()                      # the copies, new to the view layer, are in its list now
+    dna = bind.dna_influences(bind.character_mesh(dst, "body") or bind.character_mesh(dst, "head"))
+    plan = garment.Plan(context)
+    try:
+        depth = {c: len(leads(c)) for c in on}
+        for c in sorted(on, key=lambda c: (depth[c], c.name)):
+            own = int(links[c].get("influences", 0))        # 0: the DNA's limit, as Bind to Garment reads it
+            if (own or dna) > cap:
+                own = cap
+            plan.add(c, on[c], bool(links[c].get("same_per_part", True)), own)
+            if c in on.values():                         # others sit on it: they read its new weights
+                plan.expect(c)
+    except garment.Refused as e:
+        return notes + [f"{_some(sorted(c.name for c in on))} keep {dst.name}'s body weights, and don't follow their "
+                        f"garments' copies: {e}"]
+    plan.write()
+    return notes
+
+
 def refit(context, src, dst, garments, *, keep_weights: bool = False, from_head: bool = False,
           max_influences: int = 0, rigid_group: str = "", loose_mm: float = LOOSE_MM,
-          smooth_mm: float = SMOOTH_MM) -> tuple[list, list[Planned], int, list[str]]:
+          smooth_mm: float = SMOOTH_MM, progress=None) -> tuple[list, list[Planned], int, list[str]]:
     """Copy `garments`, made on `src`'s body, onto `dst`'s, and bind the copies to `dst`. Returns (the copies, their
-    plans, the joints kept per vertex (0 with Keep Weights), notes). Raises Refused, making nothing."""
+    plans, the joints kept per vertex (0 with Keep Weights), notes). Raises Refused, making nothing. `progress` is
+    called with the share of the work done, 0 to 1, as the garments' shapes are worked out."""
     rigs = bind.body_rigs(context.scene)
     for arm in dict.fromkeys((src, dst)):
         why = not_shown(context, arm)
@@ -699,7 +832,13 @@ def refit(context, src, dst, garments, *, keep_weights: bool = False, from_head:
                       "assemble the head and the body with Combine Skeletons, or turn Copy From Head Too off")
     pair = Pair(skin_a, skin_b)
     carried = {obj: _Carried(obj, skin_a, skin_b, pair.heads, garments, pair.scale) for obj in garments}
-    plans = [Planned(obj, src, pair, rigid_group, loose_mm, smooth_mm) for obj in garments]
+    total, count = sum(shape_count(obj) for obj in garments), [0]
+
+    def done():
+        count[0] += 1
+        if progress is not None:
+            progress(count[0] / total)
+    plans = [Planned(obj, src, pair, rigid_group, loose_mm, smooth_mm, done) for obj in garments]
     notes = pair.notes + [n for p in plans for n in p.notes]
 
     suffix = _name_for(dst)
@@ -716,24 +855,25 @@ def refit(context, src, dst, garments, *, keep_weights: bool = False, from_head:
             for c in copies:
                 bind._attach(c, dst, inverse)
                 link = c.get(bind.PROP_GARMENT)
-                garment = link.get("garment") if hasattr(link, "get") else None
-                if garment in made:                         # the piece follows the copy of its garment
-                    c[bind.PROP_GARMENT]["garment"] = made[garment]
+                lead = link.get("garment") if hasattr(link, "get") else None
+                if lead in made:                            # the piece follows the copy of its garment
+                    c[bind.PROP_GARMENT]["garment"] = made[lead]
                 elif link is not None:
                     del c[bind.PROP_GARMENT]
-                    if garment is not None:
-                        notes.append(f"{c.name} keeps its weights, but no longer follows {garment.name}: refit the "
+                    if lead is not None:
+                        notes.append(f"{c.name} keeps its weights, but no longer follows {lead.name}: refit the "
                                      "garment with it, or bind it to the copy's garment")
         else:
             src_joints = {b.name for b in src.data.bones}
             for c in copies:                                # the old rig's joints make way for the new rig's
                 for vg in [vg for vg in c.vertex_groups if vg.name in src_joints]:
                     c.vertex_groups.remove(vg)
+            links = {c: link for c in copies if (link := _link_of(c)) is not None}     # binding removes them
             world = np.array(dst.matrix_world, np.float64)       # the skins validated, placed by To's rig as it stands
             skins = [(o, _apply(world, _Skin.rest(o))) for o in [skin_b.body] + ([skin_b.head] if from_head else [])]
             _, cap, more = bind.bind_meshes(dst, copies, from_head=from_head, max_influences=max_influences,
                                             skins=skins)
-            notes += more
+            notes += more + _follow(context, dst, links, made, cap)
     except BaseException as e:                         # nothing is left made
         names = [(c.name, p.obj.name) for c, p in zip(copies, plans)]
         _remove(copies)
@@ -748,6 +888,11 @@ def refit(context, src, dst, garments, *, keep_weights: bool = False, from_head:
 
 # ---------------------------------------------------------------- the operator
 
+def _rig_names(self, context, edit_text):
+    """What From and To offer: the scene's rigs that hold an assembled body."""
+    return [a.name for a in bind.body_rigs(context.scene)]
+
+
 class MFB_OT_refit_to_character(bpy.types.Operator):
     """Copy the selected garments, made on one character, onto another character's body, at the same distance from its
     skin, and bind the copies to its rig. The garments themselves don't change"""
@@ -755,10 +900,10 @@ class MFB_OT_refit_to_character(bpy.types.Operator):
     bl_label = "Refit to Character"
     bl_options = {"REGISTER", "UNDO"}
 
-    source: StringProperty(name="From", options={"SKIP_SAVE"},
+    source: StringProperty(name="From", options={"SKIP_SAVE"}, search=_rig_names,
                            description="The character the garments were made on (by default, the rig they are bound "
                                        "to)")
-    target: StringProperty(name="To", options={"SKIP_SAVE"},
+    target: StringProperty(name="To", options={"SKIP_SAVE"}, search=_rig_names,
                            description="The character to fit them to. Its LOD 0 body must have the same faces, in the "
                                        "same vertex order")
     keep_weights: BoolProperty(
@@ -806,8 +951,8 @@ class MFB_OT_refit_to_character(bpy.types.Operator):
     def draw(self, context):
         layout = self.layout
         layout.use_property_split = True
-        layout.prop_search(self, "source", context.scene, "objects")
-        layout.prop_search(self, "target", context.scene, "objects")
+        layout.prop(self, "source", icon="ARMATURE_DATA")
+        layout.prop(self, "target", icon="ARMATURE_DATA")
         layout.prop(self, "keep_weights")
         col = layout.column()
         col.active = not self.keep_weights
@@ -838,14 +983,18 @@ class MFB_OT_refit_to_character(bpy.types.Operator):
             self.report({"ERROR"}, f"{self.target} is not a rig with an assembled body in this scene" if self.target
                         else "Pick the character to fit the garments to (To)")
             return {"CANCELLED"}
+        wm = context.window_manager
+        wm.progress_begin(0.0, 1.0)
         try:
             copies, plans, cap, notes = refit(context, src, dst, garments, keep_weights=self.keep_weights,
                                               from_head=self.from_head, max_influences=self.max_influences,
                                               rigid_group=self.rigid_group, loose_mm=self.loose_mm,
-                                              smooth_mm=self.smooth_mm)
+                                              smooth_mm=self.smooth_mm, progress=wm.progress_update)
         except Refused as e:
             self.report({"ERROR"}, f"{e}. Nothing was made")
             return {"CANCELLED"}
+        finally:
+            wm.progress_end()
         for o in context.selected_objects:
             o.select_set(False)
         for c in copies:
