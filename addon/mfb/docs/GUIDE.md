@@ -187,8 +187,31 @@ DNA's joints and hierarchy, without the face joints, for clothes that follow the
 Skin, the mask `<name>_body_hidden_faces.png` is written too, when every garment it was made with is exported
 with its skinning: in Unreal, turn the texture's sRGB off and set it as the clothing item's Body Hidden Face Map
 Texture (MetaHuman clothing items only, not a garment added by hand to a Blueprint). The export works on
-copies: the scene is left unchanged. Scripts can call `export_ue.export_character_fbx(path, rig, meshes, joints=None, *, strict=False)`, with
+copies: the scene is left unchanged. Every DNA file it reads, the one that names each mesh's morph
+targets included, is read before the first file is written: one that can't be read stops the export with
+nothing written. With Face Animation Curves on, a character without a head gets the warning *No face curves
+written*. Scripts can call
+`export_ue.export_character_fbx(path, rig, meshes, joints=None, *, strict=False)`, with
 `export_ue.export_meshes(rig, scene)` and `export_ue.body_joints(rig)`.
+
+**Batch Export** (under Export to Unreal) runs the export on a list of .blend files, with the same
+settings, each file's character into a folder of its own in the Output Folder. Add files with **+**, or a
+folder's .blend files with the folder button; rename a file's folder in the list (`Ada_v12.blend` can keep
+writing to `Ada`); two files can't share one. Each file's face curves cover its own frame range, unless
+**Same Frames for All** is on. **Export All** exports the files one after the other, each in a Blender
+started in the background with factory settings, so the open file is left as it is; if it is in the list
+with unsaved changes, Blender asks to save it first. The list shows each file as waiting, exporting, done,
+done with warnings or failed, with the reason; one failure doesn't stop the others. A file's export goes
+into its folder only once it has worked, so a failed or cancelled one leaves the earlier files as they
+were, and files of the folder it didn't write are named. **Cancel** stops the file being exported and those
+waiting. A file still exporting after **Time Limit per File** (30 minutes; 0 for none) is stopped and fails.
+Each file needs one character assembled with Combine Skeletons on; two rigs, several characters,
+none, a linked rig or a rig outside the scene the file opens on fail with what to do, and so does a character
+with nothing to write. The list and the settings are kept with Blender's preferences; an Output Folder given
+relative to the open file is kept as the full path it names. The exporting Blender runs at a lower priority,
+ends with Blender if it crashes, and what a batch leaves behind then is removed by the next one, except a
+backup of a character's earlier files. In a script, `bpy.ops.mfb.batch_export()` raises a `RuntimeError` when no
+file could be exported.
 
 ## Not included
 - Machine-learning joint matching (needs Epic's model, which cannot be redistributed).

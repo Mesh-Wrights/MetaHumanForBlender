@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import shutil
 
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import bpy
@@ -215,6 +216,7 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
 
     Scripted exports may rely on this signature and on export_meshes() and body_joints().
     """
+    path = Path(path)                      # a script may give a str
     meshes = list(meshes)                    # read twice below: an iterator would be spent by the first pass
     joints = None if joints is None else list(joints)
     lost = {}
@@ -307,12 +309,15 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
         # and no conversion scale lands on the root bone
         scene.unit_settings.scale_length = 0.01
         with bpy.context.temp_override(**window_override(), selected_objects=copies, active_object=arm):
-            bpy.ops.export_scene.fbx(filepath=str(path), use_selection=True, object_types={"ARMATURE", "MESH"},
-                                     apply_unit_scale=True, global_scale=1.0, apply_scale_options="FBX_SCALE_NONE",
-                                     add_leaf_bones=False, primary_bone_axis="Y", secondary_bone_axis="X",
-                                     use_armature_deform_only=joints is not None, mesh_smooth_type="FACE",
-                                     bake_anim=False,
-                                     use_mesh_modifiers=False)
+            done = bpy.ops.export_scene.fbx(filepath=str(path), use_selection=True,
+                                            object_types={"ARMATURE", "MESH"},
+                                            apply_unit_scale=True, global_scale=1.0,
+                                            apply_scale_options="FBX_SCALE_NONE", add_leaf_bones=False,
+                                            primary_bone_axis="Y", secondary_bone_axis="X",
+                                            use_armature_deform_only=joints is not None, mesh_smooth_type="FACE",
+                                            bake_anim=False, use_mesh_modifiers=False)
+        if "FINISHED" not in done or not path.is_file():
+            raise RuntimeError(f"Blender's FBX exporter didn't write {path.name} ({', '.join(sorted(done))})")
         if full_names:
             rename_objects(path, full_names)
     finally:
@@ -355,6 +360,160 @@ def bake_face_curves(arm, frame_start: int, frame_end: int) -> dict:
 
 UE_SCRIPT = Path(__file__).resolve().parents[1] / "ue" / "mfb_import_face_curves.py"
 
+SKELETONS = (("FULL", "Full", "Every bone of the rig, face joints included"),
+             ("BODY", "Body Only", "The joints of the body DNA, for clothes that follow the body in Unreal "
+                                   "(metahuman_base_skel)"))
+
+
+class Refused(Exception):
+    """Why Export to Unreal won't export a character. Nothing was written."""
+
+
+# Windows names no file or folder can have, whatever its extension
+_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"{p}{i}" for p in ("COM", "LPT") for i in range(1, 10)}
+
+
+def name_problem(name: str) -> str:
+    """Why `name` can't name a file or a folder of its own, on Windows too (a separator or ".." would put it
+    elsewhere), or ""."""
+    if not name.strip():
+        return "an empty name"
+    if name in (".", "..") or any(c in name for c in '<>:"/\\|?*') or any(ord(c) < 32 for c in name):
+        return f"{name!r} can't name a file"
+    if name.endswith((".", " ")) or name.split(".")[0].strip().upper() in _RESERVED:
+        return f"{name!r} can't name a file on Windows"
+    return ""
+
+
+@dataclass
+class Exported:
+    """What export_unreal wrote: the folder, the files as the status bar names them (a name can carry a note), the
+    warnings, and the names of the files themselves."""
+    directory: Path
+    written: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+    files: list = field(default_factory=list)
+
+
+def _readable(path, what: str, full: bool = False):
+    """The DNA read from `path` (the definition only, unless full), or Refused: `what` can't be read, and why."""
+    try:
+        return read_dna(path) if full else read_dna(path, geometry=False, blend_shapes=False)
+    except OSError as exc:
+        raise Refused(f"Can't read {what} {path} ({exc.strerror or exc}): nothing was exported") from exc
+    except Exception as exc:   # a file that isn't DNA, or a version the reader doesn't know
+        raise Refused(f"Can't read {what} {path} ({type(exc).__name__}: {exc}): nothing was exported") from exc
+
+
+def export_unreal(context, arm, directory, *, character: bool = True, animation: bool = True, dna: bool = True,
+                  selected=None, skeleton: str = "FULL", frame_start: int = -1, frame_end: int = -1) -> Exported:
+    """Export to Unreal for one rig, without the status bar: what the operator writes, and its warnings.
+
+    Every check comes before the first file is written, so a refused export (Refused) writes nothing: the frames,
+    a baked character, and every DNA file the export reads (the head and body DNA, and the DNA that names each
+    mesh's morph targets). selected: None writes every mesh the rig deforms; a list of objects, only those of them
+    (Selected Meshes Only). frame_start and frame_end: -1 for the scene's. Batch Export (batch_export.py) runs it
+    in a background Blender, for each file.
+    """
+    from .build import PROP_DNA_PATH, PROP_ROLE, SHAPE_CHANNELS
+    warnings = []
+    meshes, skipped = export_meshes(arm, context.scene, selected) if character else ([], [])
+    joints = None
+    if character:
+        if selected is not None and not meshes:
+            raise Refused(f"No selected mesh is deformed by {arm.name}: nothing was exported")
+        if skeleton == "BODY":
+            try:
+                joints = body_joints(arm)
+            except ValueError as exc:
+                raise Refused(f"{exc}: nothing was exported") from exc
+    # without a head mesh in the FBX, the head DNA and the face curves have nothing to drive
+    head = not character or any(m.get(PROP_ROLE) == "head" for m in meshes)
+    has_head = bool(arm.get("mfb_head_dna"))
+    curves = animation and has_head and head
+    if curves:
+        scene = context.scene
+        fs = frame_start if frame_start >= 0 else scene.frame_start
+        fe = frame_end if frame_end >= 0 else scene.frame_end
+        if fe < fs:
+            raise Refused(f"End frame {fe} is before Start frame {fs}: nothing was exported")
+        if rig.baked(arm):   # the curves are the face controls run through the rig, which a bake holds
+            raise Refused(f"{rig.baked_message(arm)}, or turn Face Animation Curves off: nothing was exported")
+    # every DNA file the export reads is read before anything is written
+    dnas = {}
+    if dna:
+        for kind in ("head", "body"):
+            src = body_dna_path(arm) if kind == "body" else arm.get("mfb_head_dna")
+            if src and (kind == "body" or head):
+                dnas[kind] = _readable(src, f"{arm.name}'s {kind} DNA", full=True)
+    if curves and "head" not in dnas:
+        _readable(rig.head_dna_path(arm), f"{arm.name}'s head DNA")      # the face rig runs on it to bake
+    if curves and arm.get(rig.PROP_BODY_RIG) and arm.get(rig.PROP_BODY_DNA) and "body" not in dnas:
+        _readable(arm[rig.PROP_BODY_DNA], f"{arm.name}'s body DNA")      # and the body rig, frame by frame
+    # a DNA that can't be read would leave the morph targets without the names Unreal's RigLogic looks for; the
+    # meshes of a character share a few, read once each
+    named = {}
+    for m in meshes:
+        if m.get(SHAPE_CHANNELS) and m.get(PROP_DNA_PATH):
+            named.setdefault(str(m[PROP_DNA_PATH]), m.name)
+    for path, mesh in named.items():
+        _readable(path, f"the DNA that names {mesh}'s morph targets,")
+    name = arm.name.removesuffix("_head_rig").removesuffix("_body_rig").removesuffix("_rig")
+    why = name_problem(name)
+    if why:
+        raise Refused(f"The files are named after {arm.name}, and {why}: rename the rig. Nothing was exported")
+    out = Path(directory)
+    out.mkdir(parents=True, exist_ok=True)
+    written, files = [], []
+    for kind, data in dnas.items():
+        p = out / f"{name}_{kind}.dna"
+        write_dna(data, p)
+        written.append(p.name)
+        files.append(p.name)
+    lost = {}
+    if character:
+        p = out / f"{name}.fbx"
+        lost = export_character_fbx(p, arm, meshes, joints, strict=True)
+        written.append(p.name)
+        files.append(p.name)
+        from . import hidden_skin
+        mask = out / f"{name}{hidden_skin.SUFFIX}"
+        masked, why = hidden_skin.export_mask(arm, meshes, joints, mask, hidden_skin.PB.mm_per_unit(context))
+        if masked:
+            written.append(masked)
+            files.append(mask.name)
+            if why:
+                warnings.append(why)
+        elif why or mask.exists():
+            warnings.append(f"No body mask written: {why or 'no skin is marked as covered'}"
+                            + (f". {mask.name} there is from an earlier export: don't use it with this one"
+                               if mask.exists() else ""))
+    if curves:
+        data = bake_face_curves(arm, fs, fe)
+        p = out / f"{name}_face_curves.json"
+        p.write_text(json.dumps(data), encoding="utf-8")
+        shutil.copy(UE_SCRIPT, out / UE_SCRIPT.name)
+        written += [p.name, UE_SCRIPT.name]
+        files += [p.name, UE_SCRIPT.name]
+    left = [what for what, on in (("the head DNA", dna), ("the face curves", animation)) if on]
+    if has_head and not head and left:
+        warnings.append(f"No head mesh in the FBX: {' and '.join(left)} left out, with nothing to drive")
+    elif animation and not has_head:
+        warnings.append(f"No face curves written: {arm.name} has no head")
+    bare = [m.name for m in meshes if not skinned(m, arm, strict=True)]
+    if bare:
+        warnings.append(f"Written without skin weights (no Armature modifier on {arm.name} using vertex "
+                        f"groups, or no weight on its bones): {', '.join(bare)}")
+    envelopes = [m.name for m in meshes if uses_envelopes(m, arm, strict=True)]
+    if envelopes:
+        warnings.append(f"Bone envelopes don't go into the FBX, only vertex group weights: {', '.join(envelopes)}")
+    if skipped:
+        warnings.append(f"Left out, not deformed by {arm.name}: {', '.join(o.name for o in skipped)}")
+    if lost:
+        detail = ", ".join(f"{n} ({c})" for n, c in lost.items())
+        warnings.append(f"Vertices left without weights on the body skeleton: {detail}")
+    return Exported(out, written, warnings, files)
+
 
 class MFB_OT_export_unreal(bpy.types.Operator):
     """Export the DNA files, the character FBX and the face animation curves for Unreal Engine"""
@@ -374,12 +533,7 @@ class MFB_OT_export_unreal(bpy.types.Operator):
         name="Selected Meshes Only",
         description="Write only the selected meshes the rig deforms in the character FBX. With no head mesh "
                     "among them, the head DNA and the face curves are left out")
-    skeleton: EnumProperty(
-        name="Skeleton",
-        items=(("FULL", "Full", "Every bone of the rig, face joints included"),
-               ("BODY", "Body Only", "The joints of the body DNA, for clothes that follow the body in Unreal "
-                                     "(metahuman_base_skel)")),
-        default="FULL")
+    skeleton: EnumProperty(name="Skeleton", items=SKELETONS, default="FULL")
     # -1: the scene's start or end; the minimum, so no other negative value stands for it
     frame_start: IntProperty(name="Start", default=-1, min=-1)
     frame_end: IntProperty(name="End", default=-1, min=-1)
@@ -404,7 +558,6 @@ class MFB_OT_export_unreal(bpy.types.Operator):
         return next((o for o in bpy.data.objects if is_character_rig(o)), None), ""
 
     def execute(self, context):
-        # every check comes before the first file is written, so a refused export writes nothing
         # the context's selection, so a script can pass its own with temp_override(selected_objects=...)
         selected = list(context.selected_objects or []) if self.selected_only else None
         arm, error = self._rig(selected or [])
@@ -414,80 +567,23 @@ class MFB_OT_export_unreal(bpy.types.Operator):
         if arm is None:
             self.report({"ERROR"}, "No assembled character found")
             return {"CANCELLED"}
-        meshes, skipped = export_meshes(arm, context.scene, selected) if self.character else ([], [])
-        joints = None
-        if self.character:
-            if self.selected_only and not meshes:
-                self.report({"ERROR"}, f"No selected mesh is deformed by {arm.name}: nothing was exported")
-                return {"CANCELLED"}
-            if self.skeleton == "BODY":
-                try:
-                    joints = body_joints(arm)
-                except ValueError as exc:
-                    self.report({"ERROR"}, f"{exc}: nothing was exported")
-                    return {"CANCELLED"}
-        from .build import PROP_ROLE
-        # without a head mesh in the FBX, the head DNA and the face curves have nothing to drive
-        head = not self.character or any(m.get(PROP_ROLE) == "head" for m in meshes)
-        curves = self.animation and bool(arm.get("mfb_head_dna")) and head
-        if curves:
-            scene = context.scene
-            fs = self.frame_start if self.frame_start >= 0 else scene.frame_start
-            fe = self.frame_end if self.frame_end >= 0 else scene.frame_end
-            if fe < fs:   # checked first, so a refused export writes nothing
-                self.report({"ERROR"}, f"End frame {fe} is before Start frame {fs}: nothing was exported")
-                return {"CANCELLED"}
-            if rig.baked(arm):   # the curves are the face controls run through the rig, which a bake holds
-                self.report({"ERROR"}, f"{rig.baked_message(arm)}, or turn Face Animation Curves off: nothing was "
-                                       f"exported")
-                return {"CANCELLED"}
-        out = Path(bpy.path.abspath(self.directory))
-        out.mkdir(parents=True, exist_ok=True)
-        name = arm.name.removesuffix("_head_rig").removesuffix("_body_rig").removesuffix("_rig")
-        written = []
-        if self.dna:
-            for kind, prop in (("head", "mfb_head_dna"), ("body", rig.PROP_BODY_DNA)):
-                src = body_dna_path(arm) if kind == "body" else arm.get(prop)
-                if src and (kind == "body" or head):
-                    p = out / f"{name}_{kind}.dna"
-                    write_dna(read_dna(src), p)
-                    written.append(p.name)
-        lost = {}
-        if self.character:
-            p = out / f"{name}.fbx"
-            lost = export_character_fbx(p, arm, meshes, joints, strict=True)
-            written.append(p.name)
-            from . import hidden_skin
-            mask = out / f"{name}{hidden_skin.SUFFIX}"
-            masked, why = hidden_skin.export_mask(arm, meshes, joints, mask, hidden_skin.PB.mm_per_unit(context))
-            if masked:
-                written.append(masked)
-                if why:
-                    self.report({"WARNING"}, why)
-            elif why or mask.exists():
-                self.report({"WARNING"}, f"No body mask written: {why or 'no skin is marked as covered'}"
-                            + (f". {mask.name} there is from an earlier export: don't use it with this one"
-                               if mask.exists() else ""))
-        if curves:
-            data = bake_face_curves(arm, fs, fe)
-            p = out / f"{name}_face_curves.json"
-            p.write_text(json.dumps(data), encoding="utf-8")
-            shutil.copy(UE_SCRIPT, out / UE_SCRIPT.name)
-            written += [p.name, UE_SCRIPT.name]
-        bare = [m.name for m in meshes if not skinned(m, arm, strict=True)]
-        if bare:
-            self.report({"WARNING"}, f"Written without skin weights (no Armature modifier on {arm.name} using vertex "
-                                     f"groups, or no weight on its bones): {', '.join(bare)}")
-        envelopes = [m.name for m in meshes if uses_envelopes(m, arm, strict=True)]
-        if envelopes:
-            self.report({"WARNING"}, f"Bone envelopes don't go into the FBX, only vertex group weights: "
-                                     f"{', '.join(envelopes)}")
-        if skipped:
-            self.report({"WARNING"}, f"Left out, not deformed by {arm.name}: {', '.join(o.name for o in skipped)}")
-        if lost:
-            detail = ", ".join(f"{n} ({c})" for n, c in lost.items())
-            self.report({"WARNING"}, f"Vertices left without weights on the body skeleton: {detail}")
-        self.report({"INFO"}, f"Wrote {', '.join(written)} to {out}")
+        try:
+            done = export_unreal(context, arm, bpy.path.abspath(self.directory), character=self.character,
+                                 animation=self.animation, dna=self.dna, selected=selected, skeleton=self.skeleton,
+                                 frame_start=self.frame_start, frame_end=self.frame_end)
+        except Refused as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        except (OSError, RuntimeError) as exc:   # a file that can't be written, an exporter that fails
+            self.report({"ERROR"}, f"The export stopped ({exc}): the files it wrote before that are in "
+                                   f"{bpy.path.abspath(self.directory)}")
+            return {"CANCELLED"}
+        for warning in done.warnings:
+            self.report({"WARNING"}, warning)
+        if not done.written:              # what was asked has nothing to write for this character
+            self.report({"WARNING"}, f"Nothing was written to {done.directory}")
+        else:
+            self.report({"INFO"}, f"Wrote {', '.join(done.written)} to {done.directory}")
         return {"FINISHED"}
 
 
