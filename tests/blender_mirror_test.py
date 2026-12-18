@@ -45,6 +45,11 @@ def control(name):
     return next(c for c, e in X.expression_graph(dna()).items() if e.name == name)
 
 
+def lock(name, on):
+    """Lock or unlock an expression in the list, found anew: an operator that commits rebuilds the list."""
+    st.expressions[[e.name for e in st.expressions].index(name)].locked = on
+
+
 def pick(name):
     st.expr_index = [e.name for e in st.expressions].index(name)
 
@@ -374,8 +379,7 @@ try:
           f"{len(lefts)} expressions, largest error {worst:.4f} mm; {st.status}")
 
     # Strength 0.9, a partner locked: the locked one stays, the jaw stays fully open in the correctives
-    item = st.expressions[[e.name for e in st.expressions].index("mouthCornerPullR")]
-    item.locked = True
+    lock("mouthCornerPullR", True)
     held = shape("mouthCornerPullR")
     st.mirror_strength = 0.9
     done = bpy.ops.mfb.expr_mirror(every=True)
@@ -395,7 +399,7 @@ try:
     check("the jaw opens all the way at Strength 0.9 in the correctives whose only middle input is jawOpen",
           jawed and gap < 0.05,
           f"{len(jawed)} correctives, largest error {gap:.4f} mm")
-    item.locked = False
+    lock("mouthCornerPullR", False)          # looked up again: Mirror rebuilt the list, the old item is gone
 
     # nothing to mirror: refused, the working copy not written
     for e in st.expressions:
