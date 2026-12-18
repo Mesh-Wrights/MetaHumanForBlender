@@ -46,11 +46,13 @@ name; running the report with Colours off removes it. The frame and the pose are
 above it, by at least **Gap (mm)** (1 mm), and the cloth around with them over **Falloff (mm)** (20 mm), as
 one smooth bulge: split seams stay closed and separate pieces follow. Never those of the **Protect**
 vertex group. With **Crossing Faces** on, faces that cut through the skin with all their vertices outside
-it are pushed out too, by their corners, round after round until none crosses. At the current frame, or each vertex at its deepest frame of a **Frame Range**. One undo
-step; the report on the armature and its colour attribute are refreshed. For meshes bound with Bind to
-Body (one Armature modifier, plain linear skinning) or not bound at all (current frame only); any other
-is left out, by name, and the rest are pushed (the reasons are in the Info log). With Subdivision or
-Solidify off in the viewport, the mesh itself is pushed: what they render around it can still go under.
+it are pushed out too, along their normal by their corners, in up to six rounds (a round that doesn't
+help is given back); one that crosses a thin part edgewise (an ear) asks no move. At the current frame, or
+each vertex at its deepest frame of a **Frame Range**. One undo step; the report on the armature and
+its colour attribute are refreshed. For meshes bound with Bind to Body (one Armature modifier, plain
+linear skinning) or not bound at all (current frame only); any other is left out, by name, and the rest
+are pushed (the reasons are in the Info log). With Subdivision or Solidify off in the viewport, the mesh
+itself is pushed: what they render around it can still go under.
 **Find Covered Skin** (under Bind to Body): marks the LOD 0 body's skin that the selected garments
 cover, in the vertex group `MFB Hidden Skin` (1 = hidden), for Export to Unreal to write the mask Unreal
 removes it with. Select the whole outfit but its see-through garments, in the rest pose.

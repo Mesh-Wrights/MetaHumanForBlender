@@ -23,14 +23,17 @@ one smooth bulge. No bpy: the skin queries and the garment's matrices come from 
 5. At every frame (`solve`): a seed whose deepest place over the frames is no better than before, or a neighbour
    newly under the skin, gets its place back, and the rest is made again.
 6. Crossing faces (`face_pushes`, opt in): a face that crosses the skin with all its vertices outside it is sampled,
-   and the move that takes its deepest sample under the skin to the gap goes to its corners free to move, in
-   proportion to that sample's barycentric weights (the least moves that give it: d_i = b_i m / sum of b_j^2 over the
-   free corners). Each corner then takes where it shows plus that move as its whole move (`solve`'s `pushes`), and the
-   cloth around follows it as it follows a seed. A push that would leave its corner short of what its own move gives it
-   (a seed), or under the skin, is dropped, and the corner is no longer asked. The caller measures again and asks
-   again, round after round: each round moves the face's deepest sample left. A vertex left lower at a frame than the
-   vertex pass left it there (`base`, `below`: deeper under the skin, newly under it, or a seed under the gap it
-   reached) drops the pushes whose falloff reaches it (`undone`).
+   and the move along its own normal that takes its deepest sample under the skin to the gap goes to its corners free
+   to move, in proportion to that sample's barycentric weights (the least moves that give it: d_i = b_i m / sum of
+   b_j^2 over the free corners). Only samples where the skin's normal is within 60 degrees of the face's count: across
+   a thin part of the skin (an ear, the edge of a finger) the skin's normal lies along the face, a move along it would
+   shear the face without clearing it, and the face is left. Each corner then takes where it shows plus that move as
+   its whole move (`solve`'s `pushes`), and the cloth around follows it as it follows a seed. A push that would leave
+   its corner short of what its own move gives it (a seed), or under the skin, is dropped, and the corner is no longer
+   asked. The caller measures again and asks again, round after round, and keeps a round only if it leaves the
+   crossing faces fewer or less deep (`crossing_score`, `lower`). A vertex left lower at a frame than the vertex pass
+   left it there (`base`, `below`: deeper under the skin, newly under it, or a seed under the gap it reached), or the
+   corner of a face turned over since then (`turned`), drops the pushes whose falloff reaches it (`undone`).
 """
 from __future__ import annotations
 
@@ -53,6 +56,10 @@ SAMPLE_MM = 1.0            # a crossing face is sampled this finely...
 MAX_SPLIT = 64             # ... with at most this many steps along a side (2145 samples)
 FACE_BATCH = 100_000       # samples measured at once, at most (or one face's)
 FACE_ROUNDS = 6            # times the crossing faces are measured and pushed again
+FACE_PASSES = 12           # ... and at most this many passes for them, those that drop pushes included
+FACING = 0.5               # a face moves along its normal only where the skin's is within 60 degrees of it
+
+LEFT_HELD, LEFT_EDGEWISE = 1, 2                 # why a crossing face is left (`face_pushes`)
 
 CLEARED, SHORT, UNDER, SKIPPED = 0, 1, 2, 3     # what became of a seed
 
@@ -548,19 +555,30 @@ def face_pushes(corners, points, movable, query, gap_mm: float, mm_per_unit: flo
     """The world moves (V, 3) that the triangles `corners` (T, 3), vertex numbers into the world points (V, 3), ask
     of their corners to take each one's deepest point under the skin to the gap; zero where none is asked. Each
     triangle is sampled every SAMPLE_MM, in at most MAX_SPLIT steps along a side, FACE_BATCH samples measured at a
-    time. Its deepest sample under the skin (measured, unambiguous, with a normal) whose move its corners free to move
-    (`movable` (V,) bool) can give without one of them moving more than MAX_AMPLIFY times as far splits that move among
-    them: d_i = b_i m / sum of b_j^2 over those corners, so the sample moves by m. A corner asked by several triangles
-    takes the longest move. query is as in `trail`. Also (T,) bool: the triangles with a sample under the skin that
-    their free corners can't push."""
+    time. A triangle moves along its own normal, on the side of the skin's normal at the sample: its corners then
+    stay where they are in its plane, so its own move never shears it or turns it over (a corner it shares may take
+    another triangle's longer move: `turned`). A sample counts where the skin's normal
+    there is within 60 degrees of that normal (a cosine of FACING or more); its move m is (gap - clearance) along it,
+    which takes it no further than needed over skin that curves away from the face (a bump), and short of it over
+    skin that slants: the next round measures again. The deepest under the skin (measured, unambiguous, with a normal)
+    whose move its corners free to move (`movable` (V,) bool) can give without one of them moving more than
+    MAX_AMPLIFY times as far splits that move among them: d_i = b_i m / sum of b_j^2 over those corners, so the
+    sample moves by m. A corner asked by several triangles takes the longest move. query is as in `trail`.
+    Also (T,) the triangles left: LEFT_EDGEWISE where no sample under the skin faces the triangle's way (a thin part
+    of the skin, an ear or the edge of a finger, crossing it edgewise: moving the triangle along its normal can't
+    clear it), LEFT_HELD where its free corners can't give one that does, 0 for the others; and (T,) the depth of its
+    deepest sample under the skin, in mm (0 where none is)."""
     t = np.asarray(corners, np.int64).reshape(-1, 3)
     p = np.asarray(points, np.float64).reshape(-1, 3)
     free = np.asarray(movable, bool)
     out, longest = np.zeros_like(p), np.zeros(len(p))
-    left = np.zeros(len(t), bool)
+    left, depth = np.zeros(len(t), np.int8), np.zeros(len(t))
     if not len(t):
-        return out, left
+        return out, left, depth
     tp = p[t]
+    normal = np.cross(tp[:, 1] - tp[:, 0], tp[:, 2] - tp[:, 0])
+    area = np.linalg.norm(normal, axis=1)
+    normal = normal / np.where(area > 0.0, area, 1.0)[:, None]  # zero for a triangle without area: none faces it
     side = np.linalg.norm(tp - tp[:, [1, 2, 0]], axis=2).max(1) * mm_per_unit
     split = np.clip(np.ceil(side / SAMPLE_MM), 1, MAX_SPLIT).astype(np.int64)
     count = (split + 1) * (split + 2) // 2                       # samples of each
@@ -576,13 +594,16 @@ def face_pushes(corners, points, movable, query, gap_mm: float, mm_per_unit: flo
         under = (c < -UNDER_MM) & ~amb & (np.linalg.norm(nrm, axis=1) > 0.5)
         for j in np.flatnonzero(np.add.reduceat(under, start[:-1]) > 0):
             k, rows = k0 + j, np.arange(start[j], start[j + 1])[under[start[j]:start[j + 1]]]
+            depth[k] = -float(c[rows].min())
             bf = b_all[rows] * free[t[k]]                         # the weights of the free corners
             s2 = (bf * bf).sum(1)
             amplify = np.where(s2 > 0.0, bf.max(1) / np.where(s2 > 0.0, s2, 1.0), np.inf)
-            need = ((gap_mm - c[rows]) / mm_per_unit)[:, None] * nrm[rows]
-            ok = amplify <= MAX_AMPLIFY
+            cos = nrm[rows] @ normal[k]
+            facing = np.abs(cos) >= FACING
+            need = ((gap_mm - c[rows]) / mm_per_unit * np.where(cos < 0.0, -1.0, 1.0))[:, None] * normal[k]
+            ok = facing & (amplify <= MAX_AMPLIFY)
             if not ok.any():
-                left[k] = True
+                left[k] = LEFT_HELD if facing.any() else LEFT_EDGEWISE
                 continue
             best = int(np.argmax(np.where(ok, np.linalg.norm(need, axis=1), -np.inf)))
             d = (bf[best] / s2[best])[:, None] * need[best]
@@ -591,7 +612,43 @@ def face_pushes(corners, points, movable, query, gap_mm: float, mm_per_unit: flo
                 if n > longest[corner]:
                     out[corner], longest[corner] = move, n
         k0 = k1
-    return out, left
+    return out, left, depth
+
+
+def crossing_score(frames) -> tuple[int, float]:
+    """(how many, how deep, in mm) a garment's crossing faces are over the frames measured, as `lower` weighs them:
+    `frames` lists, per frame, (the polygon of each crossing triangle (T,), the depth of its deepest sample (T,), as
+    `face_pushes` gives it). A polygon counts once, as the Penetration Report counts it, at its deepest over its
+    triangles and the frames."""
+    deepest: dict[int, float] = {}
+    for polys, depth in frames:
+        for p, d in zip(np.asarray(polys, np.int64).tolist(), np.asarray(depth, np.float64).tolist()):
+            deepest[p] = max(deepest.get(p, 0.0), d)
+    return len(deepest), float(sum(deepest.values()))
+
+
+def lower(now, then) -> bool:
+    """Whether the crossing faces of a garment, (count, depth in mm) `now` (`crossing_score`), are fewer or less deep
+    than `then`, and neither more nor deeper: a face round is kept only then. Less deep means by more than TOL_MM."""
+    (n, d), (n0, d0) = now, then
+    return n <= n0 and d <= d0 + 1e-9 and (n < n0 or d < d0 - TOL_MM)
+
+
+def turned(before, after, tris) -> np.ndarray:
+    """(V,) bool: the corners of the triangles `tris` (T, 3), vertex numbers into the points before and after (V, 3),
+    that turned over between the two: their normals 90 degrees apart or more, or no area left (a triangle without
+    area before is left out). A face round may tilt a face whose corner it shares with one it pushes, never turn it
+    over (`undone`)."""
+    t = np.asarray(tris, np.int64).reshape(-1, 3)
+    b, a = np.asarray(before, np.float64).reshape(-1, 3), np.asarray(after, np.float64).reshape(-1, 3)
+    out = np.zeros(len(b), bool)
+    if not len(t):
+        return out
+    n0 = np.cross(b[t[:, 1]] - b[t[:, 0]], b[t[:, 2]] - b[t[:, 0]])
+    n1 = np.cross(a[t[:, 1]] - a[t[:, 0]], a[t[:, 2]] - a[t[:, 0]])
+    over = (np.einsum("ij,ij->i", n0, n1) <= 0.0) & (np.linalg.norm(n0, axis=1) > 0.0)
+    out[t[over].ravel()] = True
+    return out
 
 
 def base(signed_mm, ambiguous, kept, gap_mm: float) -> np.ndarray:

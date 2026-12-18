@@ -27,7 +27,10 @@ normals, a named group of vertices 2 mm in, and bound with Bind to Body.
 - The report's colour layer is refreshed with its own Red At, a user's isn't; a crossing-only garment moves nothing.
 - Crossing Faces: a square across the crown, its corners outside the skin, is pushed out until no face crosses it,
   unbound and bound; protected corners don't move, nor their copies along a split seam; with the option off,
-  nothing moves; a protected vertex under the skin beside them; the faces sampled are those measured.
+  nothing moves; a protected vertex under the skin beside them; the faces sampled are those measured. Faces that
+  cross only once the vertex pass moved the cloth are pushed out and said; faces the pushes make cross are counted
+  apart, and faces left are counted by their reason. A round that leaves the faces deeper is given back, the passes
+  that drop pushes count against the cap, and a square across the ear edgewise is left where it is, as such.
 """
 import contextlib
 import io
@@ -1000,6 +1003,9 @@ def crown(name, split=False, quad=False, loose=False):
     return ob_
 
 
+halves_ = np.array([(0, 1, 2), (0, 2, 3)])
+
+
 def put(obj, co):
     obj.data.vertices.foreach_set("co", np.asarray(co, np.float64).ravel())
     obj.data.update()
@@ -1103,6 +1109,189 @@ check("bound with Bind to Body: its crossing faces are pushed out too, through i
       worn.modifiers and was["crossing_faces"] == 2 and now["crossing_faces"] == 0 and now["under"] == 0
       and not np.array_equal(mesh_points(worn), worn_co), f"{msg}; {was} -> {now}")
 bpy.data.objects.remove(worn)
+worn = crown("WornRange")
+bind_to([worn])
+real_score, scores = U.crossing_score, []
+
+
+def scored(frames):
+    scores.append((len(frames), real_score(frames)))
+    return scores[-1][1]
+
+
+U.crossing_score = scored
+try:
+    push([worn], gap_mm=3.0, falloff_mm=14.0, faces=True, use_range=True, frame_start=1, frame_end=3)
+finally:
+    U.crossing_score = real_score
+level, msg = last["message"]
+check("over three frames, the two faces that cross at each count as two, not six, in the score of a round",
+      scores and scores[0][0] == 3 and scores[0][1][0] == 2 and "none crosses it now" in msg, f"{scores}; {msg}")
+bpy.data.objects.remove(worn)
+
+# --- what the status bar and the Info log say of the crossing faces
+st, line = PO._crossing_lines(True, [({0, 1}, {0, 1}, {2, 3, 4}, {})])
+check("crossing faces the pushes made cross are counted apart from those pushed out",
+      st == "pushed out 2 faces crossing the skin, 3 others cross it now"
+      and line == "3 garment faces cross the skin with no vertex under it: subdivide them and push again",
+      f"{st}; {line}")
+st, line = PO._crossing_lines(True, [(set(), {5, 6}, {6}, {})])
+check("... none crossed before, two once the vertices moved: the face pushes are still said",
+      st == "pushed out 1 of 2 faces crossing the skin (2 of them once the vertices moved), 1 still crosses it", st)
+st, line = PO._crossing_lines(True, [({1, 2, 3, 4, 5}, {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5},
+                                      {1: "protected", 2: "edge", 3: "held", 4: "edgewise"})])
+check("... each face left counted with its own reason, and the others told to subdivide",
+      st == "pushed out none of 5 faces crossing the skin, 5 still cross it"
+      and line == "5 garment faces cross the skin with no vertex under it: 3 can't be moved out by their corners free "
+      "to move (1 with a protected corner, 1 with a corner by an open edge of the skin, 1 with a corner held back, as "
+      "moving it took the cloth toward the skin or turned a face over); 1 crosses a thin part of the skin edgewise (an "
+      "ear, the edge of a finger), which moving its corners can't clear: move it by hand; subdivide the other and push "
+      "again",
+      f"{st}; {line}")
+st, line = PO._crossing_lines(False, [({1}, set(), {1}, {})])
+check("... Crossing Faces off: no face push said, and how to push the face out", st == "" and line ==
+      "1 garment face crosses the skin with no vertex under it: turn on Crossing Faces to push it out by its corners",
+      f"{st}; {line}")
+
+# a fan over the crown: its middle vertex 5 mm under the skin; once the vertex pass takes it out, its faces cross
+fan_me = bpy.data.meshes.new("Fan")
+fan_me.from_pydata([tuple(crown_at + (i * crown_r, j * crown_r, 0.0)) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+                   + [tuple(crown_top - np.array((0.0, 0.0, 0.005 * UNIT)))], [],
+                   [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)])
+fan_me.update()
+fan = bpy.data.objects.new("Fan", fan_me)
+scene.collection.objects.link(fan)
+fan_co = mesh_points(fan).copy()
+was = report_run([fan], crossing=True, colours=False)
+push([fan], gap_mm=0.3, falloff_mm=0.0, faces=True)
+level, msg = last["message"]
+now = report_run([fan], crossing=True, colours=False)
+check("a fan whose middle vertex is under the skin: no face crosses before, the vertex pass makes them cross, and "
+      "the status bar says the faces were pushed out", was["under"] == 1 and was["crossing_faces"] == 0
+      and "faces crossing the skin (4 of them once the vertices moved), none crosses it now" in msg
+      and now["crossing_faces"] == 0 and now["under"] == 0, f"{msg}; {was} -> {now}")
+put(fan, fan_co)
+
+# a round that leaves the crossing faces no fewer and no less deep is given back
+real_face_pushes, real_solve, solves = U.face_pushes, U.solve, []
+
+
+def downward(corners, points, *args, **kwargs):
+    """What the faces ask, turned 1 mm down: deeper into the skin."""
+    d, left, deep = real_face_pushes(corners, points, *args, **kwargs)
+    return np.where(d.any(1)[:, None], (0.0, 0.0, -0.001 * UNIT), 0.0), left, deep
+
+
+def counted(*args, **kwargs):
+    solves.append(1)
+    return real_solve(*args, **kwargs)
+
+
+patch = crown("Patch")
+patch_co = mesh_points(patch).copy()
+U.face_pushes, U.solve = downward, counted
+try:
+    push([patch], gap_mm=3.0, falloff_mm=14.0, faces=True)
+finally:
+    U.face_pushes, U.solve = real_face_pushes, real_solve
+level, msg = last["message"]
+now = report_run([patch], crossing=True, colours=False)
+check("a face round that leaves the faces deeper is given back: the patch is back where it was, without being "
+      "worked out again", np.array_equal(mesh_points(patch), patch_co) and len(solves) == 2
+      and "pushed out none of 2 faces crossing the skin, 2 still cross it" in msg and now["crossing_faces"] == 2
+      and any("subdivide them and push again" in d for d in last["details"]), f"{msg}; {len(solves)} solves")
+
+# the passes of the face rounds, those that drop pushes included, are capped
+real_below, passes_cap = U.below, U.FACE_PASSES
+
+
+def always_lower(signed_mm, ambiguous, floor):
+    """Every vertex lower than the vertex pass left it: each push is dropped, a pass at a time."""
+    return np.ones(len(signed_mm), bool)
+
+
+for cap, want in ((U.FACE_PASSES, 3), (1, 2)):
+    solves.clear()
+    U.below, U.solve, U.FACE_PASSES = always_lower, counted, cap
+    try:
+        push([patch], gap_mm=3.0, falloff_mm=14.0, faces=True)
+    finally:
+        U.below, U.solve, U.FACE_PASSES = real_below, real_solve, passes_cap
+    level, msg = last["message"]
+    check(f"pushes dropped at every pass, at most {cap} face pass{'es' if cap > 1 else ''}: {want} solves, the "
+          "patch back as the vertex pass left it, and its faces said to be held back, not to subdivide",
+          len(solves) == want and np.array_equal(mesh_points(patch), patch_co)
+          and any("they can't be moved out by their corners free to move (2 with a corner held back" in d
+                  for d in last["details"]) and not any("subdivide" in d for d in last["details"]),
+          f"{len(solves)} solves; {msg}; {last['details']}")
+real_turned = U.turned
+U.turned = lambda before, after, tris: np.ones(len(before), bool)     # every face turned over by any push
+try:
+    push([patch], gap_mm=3.0, falloff_mm=14.0, faces=True)
+finally:
+    U.turned = real_turned
+level, msg = last["message"]
+check("a push that turns a face over is dropped, as one that takes the cloth lower: the patch back as the vertex "
+      "pass left it", np.array_equal(mesh_points(patch), patch_co)
+      and any("2 with a corner held back, as moving it took the cloth toward the skin or turned a face over" in d
+              for d in last["details"]), f"{msg}; {last['details']}")
+bpy.data.objects.remove(patch)
+bpy.data.objects.remove(fan)
+
+
+def given_back(refused_before, refused_now):
+    """A garment of two triangles given back to a state in which `refused_before` were refused, `refused_now` being
+    refused since: the reasons `explain` gives the faces that still cross."""
+    g = PO._Garment.__new__(PO._Garment)
+    g.co = np.array([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)])
+    none4 = np.zeros(4, bool)
+    g.moves, g.push, g.push_frame = np.zeros((4, 3)), np.zeros((4, 3)), np.full(4, -1)
+    g.refused, g.fixed, g.protected, g.frozen = np.array(refused_now, bool), none4.copy(), none4, none4
+    g.kept = {"score": (2, 1.0), "left": {}, "moves": g.moves.copy(), "push": g.push.copy(),
+              "push_frame": g.push_frame.copy(), "refused": np.array(refused_before, bool), "fixed": none4.copy()}
+    g.give_back()
+    g.crossing_at = [(halves_, np.array([0, 1]))]
+    g.explain()
+    return g.faces_left
+
+
+check("given back: a corner already refused in the state given back makes no face held, one refused since does",
+      given_back([0, 1, 0, 0], [0, 1, 0, 0]) == {}
+      and given_back([0, 1, 0, 0], [0, 1, 0, 1]) == {1: "held"}, str(given_back([0, 1, 0, 0], [0, 1, 0, 1])))
+
+# a square across the ear edgewise, its corners outside the skin: nothing to push it by, and the Info log says so
+upper = head_pts[head_pts[:, 2] > crown_top[2] - 0.12 * UNIT]
+ear_tip = upper[np.argmax(upper[:, 0])]
+surface = PB.SkinSurface(bpy.context, [body, head])
+ear_q = lambda p: surface.signed(np.asarray(p, float), normals=True)     # noqa: E731
+square_at, side = None, 0.003 * UNIT
+for off in [(-x, y, -z) for x in (0.007, 0.005, 0.009) for y in (0.004, 0.002, 0.006, 0.0) for z in (0.007, 0.005,
+                                                                                                    0.009)]:
+    c = ear_tip + np.array(off) * UNIT
+    sq = np.array([c + (i * side, j * side, 0.0) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    s_, a_, _ = ear_q(sq)
+    if (s_ > 0.5).all() and not a_.any():
+        _, left_, deep_ = U.face_pushes(halves_, sq, np.ones(4, bool), ear_q, 3.0, PB.mm_per_unit(bpy.context))
+        if (deep_ > 0).all() and (left_ == U.LEFT_EDGEWISE).all():
+            square_at = sq
+            break
+check("a 6 mm square across the ear edgewise, its corners outside the skin, found by the ear's tip",
+      square_at is not None, str(ear_tip))
+if square_at is not None:
+    ear_me = bpy.data.meshes.new("EarPatch")
+    ear_me.from_pydata([tuple(p) for p in square_at], [], [(0, 1, 2), (0, 2, 3)])
+    ear_me.update()
+    ear = bpy.data.objects.new("EarPatch", ear_me)
+    scene.collection.objects.link(ear)
+    ear_co = mesh_points(ear).copy()
+    was = report_run([ear], crossing=True, colours=False)
+    push([ear], gap_mm=3.0, falloff_mm=14.0, faces=True)
+    level, msg = last["message"]
+    check("... Crossing Faces leaves it where it is, and says it crosses a thin part edgewise, not that it is "
+          "protected", was["crossing_faces"] == 2 and np.array_equal(mesh_points(ear), ear_co)
+          and any("they cross a thin part of the skin edgewise" in d for d in last["details"])
+          and not any("protected" in d for d in last["details"]), f"{msg}; {last['details']}")
+    bpy.data.objects.remove(ear)
 
 # --- the head rig of split skeletons, and a mirrored unbound garment, come later; first a range on the sleeve
 wrist = bone_world("hand_l") - shoulder

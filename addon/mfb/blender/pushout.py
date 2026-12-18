@@ -14,11 +14,14 @@ and in both cases no shape keys, no animated or driven vertex positions or weigh
 a mesh of its own (not shared with other objects, not linked from a library), shown where that skinning (or its
 transform) puts it. Any other is left out, by name, and the rest are pushed.
 
-With Crossing Faces on, a face that crosses the skin with all its vertices outside it moves out by its corners
-(core/pushout.face_pushes): after each measurement the faces still crossing, as they were measured, ask their corners
-free to move for more, up to FACE_ROUNDS times, and the cloth around follows them. A push never undoes the vertex pass:
-one that would leave a vertex lower at a frame than that pass left it (deeper, newly under the skin, or a seed under
-the gap it reached), its own corner or one its falloff reaches, is dropped, and that corner isn't asked again.
+With Crossing Faces on, a face that crosses the skin with all its vertices outside it moves out by its corners, along
+its own normal (core/pushout.face_pushes): after each measurement the faces still crossing, as they were measured, ask
+their corners free to move for more, up to FACE_ROUNDS times, and the cloth around follows them. A round that leaves
+them neither fewer nor less deep is given back, and the rounds end (`_Garment.face_round`); so do they after
+FACE_PASSES passes, those that drop pushes included, back to the last round that held. A push never undoes the vertex
+pass: one that would leave a vertex lower at a frame than that pass left it (deeper, newly under the skin, or a seed
+under the gap it reached), or that would turn a face over, its own corner or one its falloff reaches, is dropped, and
+that corner isn't asked again.
 
 The moves are worked out with that skinning, without touching the scene, then written and measured. What guards them
 is the check after the write, made once more after the report is written: at every sampled frame the skin and the rigs
@@ -273,24 +276,73 @@ class _Garment:
         self.push[which], self.push_frame[which] = 0.0, -1
         self.refused |= which
 
-    def push_faces(self, skin, gap_mm: float, mm: float) -> bool:
-        """Ask the corners of the faces that crossed the skin, at each sampled frame, as last measured, for the moves
-        that take them out (core/pushout.face_pushes): a corner asked takes where it shows now plus that move as its
-        whole move; asked at several frames, the longest. A corner that shares its place with a fixed vertex, or with
-        one whose push was dropped, isn't free to move. The faces are the triangles of the last measurement at each
-        frame (Blender may split a quad or an n-gon another way once it moves). True if anything more was asked."""
+    def face_round(self, skin, gap_mm: float, mm: float, ask: bool) -> bool:
+        """One face round, after a measurement that holds (nothing in it to give back): the faces crossing the skin
+        now, as measured, are weighed against the state kept at the last round. A round that left them neither fewer
+        nor less deep (core/pushout.lower) is given back (`give_back`: True, that state is to be written again) and
+        the rounds end. Otherwise this state is kept and, if `ask`, the corners are asked for more (`_asks`; True if
+        anything was); if not, or if nothing was, the rounds end."""
+        if self.faces_done:
+            return False
+        more, frame_of, score, left = self._asks(skin, gap_mm, mm)
+        if self.kept is not None and not U.lower(score, self.kept["score"]):
+            self.give_back()
+            return True
+        self.kept = {"score": score, "left": left, "moves": self.moves.copy(), "push": self.push.copy(),
+                     "push_frame": self.push_frame.copy(), "refused": self.refused.copy(), "fixed": self.fixed.copy()}
+        self.faces_left = left
+        asked = more.any(1)
+        if not ask or not asked.any():
+            self.faces_done = True
+            return False
+        self.push[asked] = self.moves[asked] + more[asked]
+        self.push_frame[asked] = frame_of[asked]
+        return True
+
+    def give_back(self) -> None:
+        """Back to the state kept at the last face round, which held: written again without being worked out again
+        (`restored`); the rounds end. What was held back since that state is kept for `explain`: what was held
+        before has its reasons in that state's."""
+        k = self.kept
+        self.held_back = (self.refused & ~k["refused"]) | (self.fixed & ~k["fixed"] & ~self.protected & ~self.frozen)
+        self.moves, self.push, self.push_frame = k["moves"].copy(), k["push"].copy(), k["push_frame"].copy()
+        self.refused, self.fixed, self.faces_left = k["refused"].copy(), k["fixed"].copy(), k["left"]
+        self.moved = self.moves.any(1)
+        self.faces_done = self.restored = True
+
+    def _asks(self, skin, gap_mm: float, mm: float):
+        """What the faces that crossed the skin, at each sampled frame, as last measured, ask of their corners
+        (core/pushout.face_pushes): a corner asked takes where it shows now plus that move as its whole move; asked at
+        several frames, the longest. A corner that shares its place with a fixed vertex, or with one whose push was
+        dropped, isn't free to move. The faces are the triangles of the last measurement at each frame (Blender may
+        split a quad or an n-gon another way once it moves). Returns (the mesh moves asked (V, 3), the frame each was
+        asked at (V,), how many faces cross and how deep, each counted once over the frames
+        (core/pushout.crossing_score), {face: why it can't be pushed: "protected", "edge" (a corner by an open edge of
+        the skin), "held" (a corner held back after a move of it took the cloth toward the skin or turned a face over)
+        or "edgewise" (it crosses a thin part of the skin edgewise)})."""
         _, place = U.places(self.co)
-        held = np.zeros(place.max() + 1 if len(place) else 0, bool)
-        held[place[self.fixed | self.refused]] = True
-        free = ~held[place]
+        n = place.max() + 1 if len(place) else 0
+
+        def at_place(which):
+            out = np.zeros(n, bool)
+            out[place[which]] = True
+            return out[place]
+
+        free = ~at_place(self.fixed | self.refused)
+        protected, edge = at_place(self.protected), at_place(self.frozen)
         more, longest, frame_of = np.zeros_like(self.co), np.zeros(len(self.co)), np.zeros(len(self.co), np.int64)
-        self.faces_left = set()
+        measured, why = [], {}
         for fi, (tris, of) in enumerate(self.crossing_at):
             if not len(tris):
                 continue
-            world, left = U.face_pushes(tris, self.shown[fi], free,
-                                        lambda points, fi=fi: skin[fi].signed(points, normals=True), gap_mm, mm)
-            self.faces_left |= set(of[left].tolist())
+            world, left, deep = U.face_pushes(tris, self.shown[fi], free,
+                                              lambda points, fi=fi: skin[fi].signed(points, normals=True), gap_mm, mm)
+            measured.append((of, deep))
+            for k in np.flatnonzero(left):
+                c = tris[k]
+                reason = ("edgewise" if left[k] == U.LEFT_EDGEWISE else "protected" if protected[c].any() else
+                          "edge" if edge[c].any() else "held")
+                why.setdefault(int(of[k]), reason)
             ids = np.flatnonzero(world.any(1))
             if not len(ids):
                 continue
@@ -300,10 +352,20 @@ class _Garment:
             take = length > longest[ids]
             ids, d, length = ids[take], d[take], length[take]
             more[ids], longest[ids], frame_of[ids] = d, length, fi
-        asked = more.any(1)
-        self.push[asked] = self.moves[asked] + more[asked]
-        self.push_frame[asked] = frame_of[asked]
-        return bool(asked.any())
+        return more, frame_of, U.crossing_score(measured), why
+
+    def explain(self) -> None:
+        """Once the face rounds have ended on a state given back: a face that still crosses the skin, with no reason
+        from that state, and a corner held back since that state (its push dropped, or fixed after a worse move) is
+        said to be held (`faces_left`): pushing it again would meet the same."""
+        if self.held_back is None:
+            return
+        _, place = U.places(self.co)
+        held = np.zeros(place.max() + 1 if len(place) else 0, bool)
+        held[place[self.held_back]] = True
+        for tris, of in self.crossing_at:
+            for k in np.flatnonzero(held[place[tris]].any(1)):
+                self.faces_left.setdefault(int(of[k]), "held")
 
     def must_show(self, context, points, at: str = "") -> None:
         """Refuse unless the garment shows exactly these points."""
@@ -358,6 +420,56 @@ def _vertices(n: int) -> str:
 
 def _faces(n: int) -> str:
     return f"{n} face{'' if n == 1 else 's'}"
+
+
+def _crossing_lines(on: bool, garments) -> tuple[str, str]:
+    """What the status bar says of the faces that cross the skin with no vertex under it ("" with Crossing Faces off,
+    or if none crossed it before nor once the vertices moved), and the Info log's line on those crossing now ("" if
+    none). `on`: Crossing Faces; `garments` lists, for each, (the faces crossing before, those crossing once the
+    vertices moved (as the face rounds began), those crossing now, {face: why the last face round couldn't push it}
+    (`_Garment._asks`)), polygon numbers."""
+    worked = cleared = since = still = others = now = 0
+    why = {"protected": 0, "edge": 0, "held": 0, "edgewise": 0}
+    for before, start, after, left in garments:
+        aimed, after = set(before) | set(start), set(after)
+        worked, cleared, since = worked + len(aimed), cleared + len(aimed - after), since + len(aimed - set(before))
+        still, others, now = still + len(after & aimed), others + len(after - aimed), now + len(after)
+        for face in after:
+            if face in left:
+                why[left[face]] += 1
+    status = ""
+    if on and worked:
+        status = (f"pushed out {_faces(worked)} crossing the skin" if cleared == worked else
+                  f"pushed out {cleared or 'none'} of {_faces(worked)} crossing the skin")
+        status += f" ({since} of them once the vertices moved)" if since else ""
+        status += ", none crosses it now" if not now else ""
+        status += f", {still} still cross{'es' if still == 1 else ''} it" if still else ""
+        status += (f", {others} other{'' if others == 1 else 's'} cross{'es' if others == 1 else ''} it now" if others
+                   else "")
+    if not now:
+        return status, ""
+    head = f"{'1 garment face crosses' if now == 1 else f'{now} garment faces cross'} the skin with no vertex under it"
+    if not on:
+        return status, (f"{head}: turn on Crossing Faces to push {'it' if now == 1 else 'them'} out by "
+                        f"{'its' if now == 1 else 'their'} corners")
+    parts, stuck, w = [], why["protected"] + why["edge"] + why["held"], why["edgewise"]
+    who = lambda n: ("it" if n == 1 else "they") if n == now else str(n)     # noqa: E731
+    if stuck:
+        which = [f"{n} {what}" for n, what in ((why["protected"], "with a protected corner"),
+                                               (why["edge"], "with a corner by an open edge of the skin"),
+                                               (why["held"], "with a corner held back, as moving it took the cloth "
+                                                             "toward the skin or turned a face over")) if n]
+        parts.append(f"{who(stuck)} can't be moved out by {'its' if stuck == 1 else 'their'} corners free to move "
+                     f"({', '.join(which)})")
+    if w:
+        parts.append(f"{who(w)} cross{'es' if w == 1 else ''} a thin part of the skin edgewise (an ear, the edge of a "
+                     f"finger), which moving {'its' if w == 1 else 'their'} corners can't clear: move "
+                     f"{'it' if w == 1 else 'them'} by hand")
+    rest = now - stuck - w
+    if rest:
+        parts.append(f"subdivide {'it' if now == 1 else 'them'} and push again" if rest == now else
+                     f"subdivide the other{'' if rest == 1 else 's'} and push again")
+    return status, f"{head}: {'; '.join(parts)}"
 
 
 def _store(context, arm, report) -> None:
@@ -423,7 +535,7 @@ class _Skin:
 def push_out(context, kept, arm, garments, frames, gap_mm: float, falloff_mm: float, faces: bool = False):
     """Measure the garments, move them, measure again, then write the report, with its colours, and check that nothing
     measured follows it. With `faces`, the faces that still cross the skin with their vertices outside it are then
-    pushed out by their corners, round after round (`_Garment.push_faces`). Returns (the garments pushed, {name: why}
+    pushed out by their corners, round after round (`_Garment.face_round`). Returns (the garments pushed, {name: why}
     of those left out, the tally of the last measurement, {name: (signed_mm, ambiguous)} at its worst frame, the
     report). Raises Refused if none can be pushed or if a check after the write fails: the caller gives back the
     frame (`kept`) and the garments."""
@@ -461,8 +573,8 @@ def push_out(context, kept, arm, garments, frames, gap_mm: float, falloff_mm: fl
             g.crossing_at.append((tris[on], polys[on]))
             if g.floors is None:                                 # where the vertex pass leaves it, so far
                 g.last.append(U.base(signed, ambiguous, g.seed & (g.seed_frame == fi), gap_mm))
-            else:
-                g.undone |= U.below(signed, ambiguous, g.floors[fi])
+            else:                                                # lower than that, or a face turned over since
+                g.undone |= U.below(signed, ambiguous, g.floors[fi]) | U.turned(g.start_shown[fi], co, tris)
         before, under = g.frames[fi], P.under(signed, ambiguous)
         if g.moved.any():
             g.largest = max(g.largest, float(np.linalg.norm((co - before["co"])[g.moved], axis=1).max()) * mm)
@@ -473,37 +585,58 @@ def push_out(context, kept, arm, garments, frames, gap_mm: float, falloff_mm: fl
         g.lowest = np.minimum(g.lowest, reached)
         g.worse |= g.moved & under & ~g.under_before
 
-    todo, rounds = garments, 0
+    todo, rounds, passes = garments, 0, 0                        # passes: those of the face rounds
     for g in garments:
-        g.faces_left, g.floors = set(), None
-    while todo:
-        for g in todo:
-            g.solve(skin, gap_mm, falloff_mm / mm, mm)
-        for g in todo:                                           # once all are worked out
-            g.write(g.co + g.moves)
-        for g in garments:
-            n, g.shown, g.crossing_at, g.last = len(g.co), [], [], []
-            g.after, g.lowest, g.largest = np.full(n, -np.inf), np.full(n, np.inf), 0.0
-            g.deeper, g.worse, g.undone = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, bool)
-        tally, at_worst, _ = PB.measure(context, kept, kept.skins, list(by_obj), frames, True, seen, skin.again)
-        undone = []
-        for g in garments:                                       # what `solve` promises, held to what is measured:
-            g.worse |= g.moved & g.seed & ~(g.lowest > g.lowest_before)      # far from the origin, rounding can tell
-            if g.undone.any():                                   # a push never undoes the vertex pass
-                bad = U.undone([f["co"] for f in g.frames], g.undone, g.push_frame, falloff_mm / mm)
-                if bad.any():
-                    g.refuse(bad)
-                    g.worse &= ~g.undone                         # back where the vertex pass put them, not at rest
-                    undone.append(g)
-            g.fixed |= g.worse
-        todo = [g for g in garments if g.worse.any() or g in undone]
-        if not todo and faces and rounds < U.FACE_ROUNDS:        # then the faces that still cross, by their corners
-            if not rounds:
-                for g in garments:                               # where the vertex pass left each vertex
-                    g.floors = g.last
-            rounds += 1
-            todo = [g for g in garments if g.push_faces(skin, gap_mm, mm)]
+        g.faces_left, g.floors, g.kept, g.crossing_start, g.held_back = {}, None, None, set(), None
+        g.faces_done, g.restored = not faces, False
+    wm = context.window_manager
+    if faces:
+        wm.progress_begin(0, U.FACE_PASSES)                      # the passes of the face rounds, on the cursor
+    try:
+        while todo:
+            for g in todo:
+                if g.restored:                                   # a face round given back: written as it was
+                    g.restored = False
+                else:
+                    g.solve(skin, gap_mm, falloff_mm / mm, mm)
+            for g in todo:                                       # once all are worked out
+                g.write(g.co + g.moves)
+            for g in garments:
+                n, g.shown, g.crossing_at, g.last = len(g.co), [], [], []
+                g.after, g.lowest, g.largest = np.full(n, -np.inf), np.full(n, np.inf), 0.0
+                g.deeper, g.worse, g.undone = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, bool)
+            tally, at_worst, _ = PB.measure(context, kept, kept.skins, list(by_obj), frames, True, seen, skin.again)
+            undone = []
+            for g in garments:                                   # what `solve` promises, held to what is measured:
+                g.worse |= g.moved & g.seed & ~(g.lowest > g.lowest_before)  # far from the origin, rounding can tell
+                if g.undone.any():                               # a push never undoes the vertex pass
+                    bad = U.undone([f["co"] for f in g.frames], g.undone, g.push_frame, falloff_mm / mm)
+                    if bad.any():
+                        g.refuse(bad)
+                        g.worse &= ~g.undone                     # back where the vertex pass put them, not at rest
+                        undone.append(g)
+                g.fixed |= g.worse
+            todo = [g for g in garments if g.worse.any() or g in undone]
+            if rounds:                                           # a pass of the face rounds
+                passes += 1
+                wm.progress_update(min(passes, U.FACE_PASSES))
+                if passes >= U.FACE_PASSES:                      # enough: back to the last round that held
+                    for g in todo:
+                        if not g.faces_done:
+                            g.give_back()
+            if not todo and faces:                               # then the faces that still cross, by their corners
+                if not rounds:
+                    for g in garments:                           # where the vertex pass left each vertex
+                        g.floors, g.start_shown = g.last, list(g.shown)
+                        g.crossing_start = set(tally.meshes[g.name]["crossing"])
+                ask = rounds < U.FACE_ROUNDS and passes < U.FACE_PASSES
+                rounds += 1
+                todo = [g for g in garments if g.face_round(skin, gap_mm, mm, ask)]
+    finally:
+        if faces:
+            wm.progress_end()
     for g in garments:
+        g.explain()
         g.status = U.status_of(g.after[g.seed], gap_mm, g.moved[g.seed])
         _refresh(g.obj, *at_worst[g.name])
     report = PB.summary(arm, kept.skins, list(by_obj), frames, kept, tally, True)
@@ -676,13 +809,8 @@ class MFB_OT_push_out(bpy.types.Operator):
         largest, totals, worst = max(g.largest for g in garments), tally.totals(), tally.worst
         still = (f"{totals['under']} still under it, by up to {worst['depth']:.2f} mm" if totals["under"]
                  else "none is under it now")
-        crossed, crossing = sum(len(g.crossing_before) for g in garments), totals["crossing_faces"]
-        faces = ""
-        if self.faces and crossed:
-            cleared = sum(len(g.crossing_before - tally.meshes[g.name]["crossing"]) for g in garments)
-            faces = (f"pushed out {_faces(crossed)} crossing the skin, none crosses it now" if not crossing
-                     else f"pushed out {cleared or 'none'} of {_faces(crossed)} crossing the skin, {crossing} cross "
-                     "it now")
+        faces, crossing_line = _crossing_lines(self.faces, [
+            (g.crossing_before, g.crossing_start, tally.meshes[g.name]["crossing"], g.faces_left) for g in garments])
         corners = sum(int((g.moved & (g.push_frame >= 0)).sum()) for g in garments)     # moved for a face
         stays = "Left in place" if corners else "Nothing pushed"
         if not n_before and faces:
@@ -716,18 +844,8 @@ class MFB_OT_push_out(bpy.types.Operator):
                         (frozen, "Left in place, nearest an open edge of the skin at some frame")):
             if n:
                 warn.append(f"{what}: {_vertices(n)}")
-        if crossing:
-            held = sum(len(g.faces_left & tally.meshes[g.name]["crossing"]) for g in garments)
-            if not self.faces:
-                why = "turn on Crossing Faces to push them out by their corners"
-            elif held:
-                why = (f"{'they' if held == crossing else held} can't be moved out by their corners free to move "
-                       "(protected, or by an open edge of the skin)"
-                       + ("" if held == crossing else "; subdivide the others and push again"))
-            else:
-                why = "subdivide them and push again"
-            warn.append(f"{'1 garment face crosses' if crossing == 1 else f'{crossing} garment faces cross'} the "
-                        f"skin with no vertex under it: {why}")
+        if crossing_line:
+            warn.append(crossing_line)
         if largest > U.WARN_MM:
             warn.append(f"A vertex moved {largest:.1f} mm: check the garment in other poses")
         for g in garments:
