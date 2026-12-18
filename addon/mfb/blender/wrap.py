@@ -53,7 +53,8 @@ def set_landmarks(obj, points: dict, space: str = "LOCAL") -> list[str]:
     Returns the needed keys still missing, in the order Place Landmarks asks for them: [] once they are all there.
     Neutral From Mesh then checks where they are, and can still refuse them. Raises TypeError for an object that
     isn't a mesh or points that aren't a mapping, and ValueError for a key that isn't a landmark's, a point that
-    isn't three finite numbers, or another space; nothing is changed then."""
+    isn't three finite numbers, another space, or in "WORLD" an object whose matrix_world can't be inverted (scaled
+    to nothing); nothing is changed then."""
     if not isinstance(obj, bpy.types.Object) or obj.type != "MESH":
         raise TypeError(f"{getattr(obj, 'name', obj)!r} is not a mesh object")
     if not hasattr(points, "keys"):         # a list or an iterator would read as no landmark and remove them all
@@ -90,9 +91,16 @@ def _to_local(obj, world) -> np.ndarray:
     return local
 
 
-def _unknown(key) -> str:
+def _near(key) -> str | None:
+    """The landmark's key closest to `key`, which isn't one, or None."""
     near = difflib.get_close_matches(str(key).lower(), W.KEYS, n=1)
-    return repr(key) + (f" (did you mean {near[0]!r}?)" if near else "")
+    return near[0] if near else None
+
+
+def _unknown(key, shown=None) -> str:
+    """`key`, which isn't a landmark's, quoted (or `shown` in its place), with the key it is closest to."""
+    near = _near(key)
+    return repr(key if shown is None else shown) + (f" (did you mean {near!r}?)" if near else "")
 
 
 def _store(obj, placed: dict) -> None:
@@ -318,6 +326,10 @@ KEYS_TEXT = "Click: place   Left / Right: previous / next   Delete: remove   Ent
 PLACED, CURRENT = (0.25, 0.8, 1.0, 1.0), (1.0, 0.65, 0.1, 1.0)
 
 
+NO_VIEWPORT = ("Place Landmarks takes clicks in a 3D Viewport. From a script, call wrap.set_landmarks, or select "
+               "empties named after the landmarks and run Landmarks From Empties (mfb.expr_wrap_from_empties)")
+
+
 class MFB_OT_wrap_landmarks(bpy.types.Operator):
     """Place the landmarks that guide Neutral From Mesh on the picked mesh, one click each. A circle shows about
     where the next one goes. Enter or Esc finishes and keeps them; start again to add or correct some"""
@@ -330,8 +342,8 @@ class MFB_OT_wrap_landmarks(bpy.types.Operator):
         return XU._arm(context) is not None and XU._st(context).source_mesh is not None
 
     def invoke(self, context, event):
-        if context.area is None or context.area.type != "VIEW_3D":
-            self.report({"ERROR"}, "Use it in a 3D Viewport")
+        if context.area is None or context.area.type != "VIEW_3D":      # a script's INVOKE_DEFAULT, say
+            self.report({"ERROR"}, NO_VIEWPORT)
             return {"CANCELLED"}
         if context.mode != "OBJECT":
             self.report({"ERROR"}, "Switch to Object Mode first")
@@ -357,9 +369,7 @@ class MFB_OT_wrap_landmarks(bpy.types.Operator):
         return {"RUNNING_MODAL"}
 
     def execute(self, context):     # called with no mouse event: from a script, or in background mode (blender -b)
-        self.report({"ERROR"}, "Place Landmarks takes clicks in a 3D Viewport. From a script, call "
-                               "wrap.set_landmarks, or select empties named after the landmarks and run "
-                               "Landmarks From Empties (mfb.expr_wrap_from_empties)")
+        self.report({"ERROR"}, NO_VIEWPORT)
         return {"CANCELLED"}
 
     def modal(self, context, event):
@@ -516,12 +526,13 @@ _COPY = re.compile(r"\.\d{3,}$")       # what Blender adds to the name of a copy
 
 class MFB_OT_wrap_from_empties(bpy.types.Operator):
     """Place landmarks on the picked mesh where the selected empties are, each empty named after its landmark's key
-    (nose_tip, eye_in_l...; the .001 of a copy left out). The others stay, unless Replace is on"""
+    (nose_tip, eye_in_l...; the .001 of a copy left out). The others stay, unless Replace is on, for this run"""
     bl_idname = "mfb.expr_wrap_from_empties"
     bl_label = "Landmarks From Empties"
     bl_options = {"REGISTER", "UNDO"}
 
-    replace: bpy.props.BoolProperty(name="Replace", description="Remove the landmarks no selected empty is named after")
+    replace: bpy.props.BoolProperty(name="Replace", description="Remove the landmarks no selected empty is named after",
+                                    default=False, options={"SKIP_SAVE"})     # never remembered for the next run
 
     @classmethod
     def poll(cls, context):
@@ -530,22 +541,28 @@ class MFB_OT_wrap_from_empties(bpy.types.Operator):
     def execute(self, context):
         source = XU._st(context).source_mesh
         context.view_layer.update()                 # empties a script has just made or moved, where they are now
-        found, other = {}, []
+        found, other, kind = {}, [], []             # left out, said: not named after a landmark, not an empty
         for obj in sorted(context.selected_objects, key=lambda o: o.name):
-            if obj.type != "EMPTY":
-                continue
             key = _COPY.sub("", obj.name)
+            if obj.type != "EMPTY":
+                if key.lower() in W.KEYS:           # a marker of another kind (not the head, nor the rest)
+                    kind.append(f"{obj.name!r} (a {obj.type.lower()})")
+                continue
             if key not in W.KEYS:
-                other.append(obj.name)
+                other.append((_near(key) is None, _unknown(key, obj.name)))
             elif key in found:
                 self.report({"ERROR"}, f"{found[key].name} and {obj.name} are both for the landmark {key}: select "
                                        f"one of them")
                 return {"CANCELLED"}
             else:
                 found[key] = obj
+        other = [said for _, said in sorted(other, key=lambda o: o[0])]     # those close to a key first
+        left_out = "; ".join(([f"not named after a landmark: {_listed(other)}"] if other else [])
+                             + ([f"not an empty: {_listed(kind)}"] if kind else []))
         if not found:
+            why = f". {left_out[0].upper()}{left_out[1:]}" if left_out else ""
             self.report({"ERROR"}, "Select empties named after the landmarks they place, such as nose_tip or eye_in_l "
-                                   "(the guide lists them)")
+                                   "(the guide lists them)" + why)
             return {"CANCELLED"}
         keys = list(found)
         try:
@@ -557,11 +574,15 @@ class MFB_OT_wrap_from_empties(bpy.types.Operator):
         placed = landmarks(source)
         said = (f"Landmarks on {source.name}: {len(found)} from empties, {len(placed)} placed. "
                 f"{to_place(placed) or 'Ready to wrap'}")
-        if other:
-            said += f". Not named after a landmark, left out: {', '.join(other[:3])}{'...' if len(other) > 3 else ''}"
+        if left_out:
+            said += f". Left out, {left_out}"
         XU._st(context).status = said
-        self.report({"WARNING" if other else "INFO"}, said)
+        self.report({"WARNING" if left_out else "INFO"}, said)
         return {"FINISHED"}
+
+
+def _listed(said: list, most: int = 3) -> str:
+    return ", ".join(said[:most]) + (f" and {len(said) - most} more" if len(said) > most else "")
 
 
 class MFB_OT_wrap_clear(bpy.types.Operator):

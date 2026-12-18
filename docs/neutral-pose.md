@@ -96,7 +96,10 @@ keeping its own vertices, rig and expressions.
    - **From empties:** name an empty after each landmark's key, as [the table](#the-landmarks)
      gives it, select the empties and click the empty icon next to **Place Landmarks**. Each
      landmark goes where its empty is, and the others stay, unless you turn on **Replace** in the
-     Adjust Last Operation panel. A copy's `.001` doesn't count: `nose_tip.001` places `nose_tip`.
+     Adjust Last Operation panel. **Replace** is off again at the next click. A copy's `.001`
+     doesn't count: `nose_tip.001` places `nose_tip`. The status line names up to three of the
+     selected empties it left out, those close to a key first, with that key (`Nose_Tip`:
+     `nose_tip`).
 4. **Click Neutral From Mesh.** It takes about 15 seconds. Then Apply Neutral runs, with the same
    options as above. The eyeballs, teeth, tongue and eyelashes, and their joints, go with the new
    face. The joints inside the eyes and the teeth always follow them: with **Match Joints** off,
@@ -129,8 +132,9 @@ jaw. The fit follows the surface you give it, noise included: smooth a rough sca
 
 ### Set the landmarks from a script
 
-Place Landmarks takes clicks in a 3D Viewport. Run from a script or in background mode
-(`blender -b`), it stops with an error that says what to use instead: `set_landmarks`.
+Place Landmarks takes clicks in a 3D Viewport. Run from a script, in background mode
+(`blender -b`) or outside a 3D Viewport, it stops with an error that says what to use instead:
+`set_landmarks`.
 
 ```python
 import bpy
@@ -165,9 +169,13 @@ else:
   nearest point of the mesh, and refuses one further than 2% of the face's height (from the bridge
   of the nose to the chin).
 - It raises `ValueError` for a key that isn't in the table, a point that isn't three finite
-  numbers, or another space, and `TypeError` for an object that isn't a mesh or points that aren't
-  a mapping: a dict, or another head's `mfb_wrap_landmarks`, which copies its landmarks. Nothing is
-  changed then.
+  numbers, another space, or in `"WORLD"` an object scaled to nothing (its `matrix_world` can't be
+  inverted), and `TypeError` for an object that isn't a mesh or points that aren't a mapping.
+  Nothing is changed then. A mapping is a dict, or another head's `mfb_wrap_landmarks`, which
+  copies its landmarks in that head's own space: they land in the same place only if both heads
+  have the same transform. Otherwise pass them through that head's transform, in world space:
+  `{k: other.matrix_world @ Vector(p) for k, p in wrap.landmarks(other).items()}` (`Vector` from
+  `mathutils`) with `space="WORLD"`.
 - With empties instead, select them and run `bpy.ops.mfb.expr_wrap_from_empties()`. Unlike
   `set_landmarks`, it keeps the landmarks no empty is named after, unless you pass
   `replace=True`, and it returns `{'FINISHED'}`: what is placed and what is still needed is on the
@@ -387,11 +395,15 @@ removes the added nodes.
 - **"… has changed under its landmarks, or one is off its surface"** (Any Topology). The mesh was
   edited after you placed them, or a landmark set from a script or an empty is further from the
   surface than 2% of the face's height: place again the one named.
-- **"Place Landmarks takes clicks in a 3D Viewport"**. It was run from a script or in background
-  mode: [set the landmarks from a script](#set-the-landmarks-from-a-script) instead.
-- **"Select empties named after the landmarks …"** or **"… are both for the landmark …"**. Landmarks
-  From Empties found no selected empty named after a key of [the table](#the-landmarks), or two
-  for one key (`nose_tip` and `nose_tip.001`): select one empty for each landmark.
+- **"Place Landmarks takes clicks in a 3D Viewport"**. It was run from a script, in background
+  mode or outside a 3D Viewport: [set the landmarks from a script](#set-the-landmarks-from-a-script)
+  instead.
+- **"Select empties named after the landmarks …"**. Landmarks From Empties found no selected empty
+  named after a key of [the table](#the-landmarks). Keys are lower case. The message names up to
+  three of the selected empties it left out, those close to a key first, with that key, and up to
+  three objects named after a key that aren't empties.
+- **"… are both for the landmark …"**. Two selected empties are for one key (`nose_tip` and
+  `nose_tip.001`): select one empty for each landmark.
 - **"The eyes or the mouth no longer close fully"** (Any Topology). See step 5. Eyes wider open, or
   larger, than the original head's leave a gap even with exact landmarks.
 - **"Closing not checked"** (Any Topology). The character's DNA lacks the controls that close the

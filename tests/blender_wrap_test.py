@@ -315,6 +315,13 @@ try:
         err = run(lambda: bpy.ops.mfb.expr_wrap_landmarks(how))
         check(f"Place Landmarks with no viewport ({how}): an error says what to use", err and "set_landmarks" in err
               and "Landmarks From Empties" in err, err)
+    for where, area in (("no area", None), ("a Text Editor", SimpleNamespace(type="TEXT_EDITOR"))):
+        said = []
+        done = BW.MFB_OT_wrap_landmarks.invoke(SimpleNamespace(report=lambda kind, text: said.append((kind, text))),
+                                               SimpleNamespace(area=area), None)
+        check(f"Place Landmarks invoked outside a 3D Viewport ({where}, a script's INVOKE_DEFAULT in a window): the "
+              "same error", done == {"CANCELLED"} and said == [({"ERROR"}, BW.NO_VIEWPORT)]
+              and "set_landmarks" in BW.NO_VIEWPORT, said)
     check("and nothing is placed", BW.landmarks(source).keys() == clicked.keys() and all(
         np.array_equal(BW.landmarks(source)[k], clicked[k]) for k in clicked))
 
@@ -363,6 +370,17 @@ try:
     check("the stored property of another source serves as points", BW.set_landmarks(
         twin, source[BW.PROP_LANDMARKS]) == [] and all(np.array_equal(BW.landmarks(twin)[k], stored[k]) for k in stored)
           and BW.landmarks(twin).keys() == stored.keys())
+    twin.matrix_world = Matrix.Translation((0.3, 0.0, 0.1)) @ Matrix.Rotation(0.4, 4, "Z") @ source.matrix_world
+    ctx.view_layer.update()
+    BW.set_landmarks(twin, source[BW.PROP_LANDMARKS])
+    moved = max(float(np.linalg.norm(XU._world(twin, BW.landmarks(twin)[k][None])[0] - XU._world(
+        source, stored[k][None])[0])) for k in stored) / size
+    BW.set_landmarks(twin, {k: source.matrix_world @ Vector(p) for k, p in BW.landmarks(source).items()}, space="WORLD")
+    back = max(float(np.linalg.norm(XU._world(twin, BW.landmarks(twin)[k][None])[0] - XU._world(
+        source, stored[k][None])[0])) for k in stored) / size
+    check("... in that head's own space: on a head moved and turned, they move with it; through the other's transform, "
+          "in WORLD, as the docs say, they land where they were", moved > 0.5 and back < 1e-5,
+          f"{moved:.2f} and {back:.1e} of the face off")
     mesh = twin.data
     bpy.data.objects.remove(twin)
     bpy.data.meshes.remove(mesh)
@@ -384,9 +402,12 @@ try:
           and got.keys() == on.keys() and off < 1e-5, err or f"{len(got)} placed, up to {off:.1e} of the face off")
     check("the status line counts them and names what it left out", st.status.startswith(
         f"Landmarks on {source.name}: {len(on) - 1} from empties, {len(on)} placed. Ready to wrap")
-          and "left out: Empty" in st.status, st.status)
+          and st.status.endswith("Left out, not named after a landmark: 'Empty'"), st.status)
     err = run(lambda: bpy.ops.mfb.expr_wrap_from_empties(replace=True))
     check("with Replace, only the empties' stay", err is None and set(BW.landmarks(source)) == set(on) - {ear}, err)
+    prop = bpy.ops.mfb.expr_wrap_from_empties.get_rna_type().properties["replace"]
+    check("Replace is off at every run, never remembered from the last (the panel's button, Adjust Last Operation)",
+          prop.is_skip_save and prop.default is False)
     made.append(empty("chin.001", on["chin"]))
     before = BW.landmarks(source)
     err = run(bpy.ops.mfb.expr_wrap_from_empties)
@@ -396,6 +417,28 @@ try:
         bpy.data.objects.remove(obj)
     err = run(bpy.ops.mfb.expr_wrap_from_empties)
     check("no empty named after a landmark: refused", err and "Select empties named after" in err, err)
+    marker = bpy.data.objects.new("chin", bpy.data.meshes.new("chin"))
+    ctx.scene.collection.objects.link(marker)
+    marker.select_set(True)
+    wrong = [empty(k, on["chin"]) for k in ("Nose_Tip", "eye_in_L.001")]
+    before = BW.landmarks(source)
+    err = run(bpy.ops.mfb.expr_wrap_from_empties)
+    tail = (". Not named after a landmark: 'Nose_Tip' (did you mean 'nose_tip'?), 'eye_in_L.001' (did you mean "
+            "'eye_in_l'?); not an empty: 'chin' (a mesh)")
+    check("only empties named with the wrong case: refused, naming them with the key each is closest to, and a marker "
+          "that isn't an empty", err and err.rstrip().endswith(tail) and BW.landmarks(source).keys() == before.keys(),
+          err)
+    wrong += [empty(k, on["chin"]) for k in ("Empty", "Empty.001", "Empty.002")] + [empty("nose_tip", on["nose_tip"])]
+    err = run(bpy.ops.mfb.expr_wrap_from_empties)
+    check("... and with one right: placed, three of those left out named on the status line, those close to a key "
+          "first, the others counted", err is None and st.status.endswith(
+              "Left out, not named after a landmark: 'Nose_Tip' (did you mean 'nose_tip'?), 'eye_in_L.001' (did you "
+              "mean 'eye_in_l'?), 'Empty' and 2 more; not an empty: 'chin' (a mesh)"), err or st.status)
+    for obj in wrong:
+        bpy.data.objects.remove(obj)
+    mesh = marker.data
+    bpy.data.objects.remove(marker)
+    bpy.data.meshes.remove(mesh)
     check("these leave the character as it was", same(untouched, state(arm)) < 1e-6 and XU._dna(arm) is old_dna)
     for obj in ctx.selected_objects:
         obj.select_set(False)

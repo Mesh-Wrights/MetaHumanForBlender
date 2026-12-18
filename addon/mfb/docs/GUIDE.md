@@ -133,10 +133,14 @@ Place Landmarks needs clicks in a 3D Viewport. From a script or in background mo
 `wrap.set_landmarks(obj, {key: (x, y, z)}, space="LOCAL")` (from `bl_ext.user_default.mfb.blender`;
 `space="WORLD"` reads the points through the object's `matrix_world`). It replaces the landmarks
 placed before and returns the needed keys still missing, `[]` once they are all there (Neutral From
-Mesh still checks where they are); a wrong key or point raises `ValueError` and changes nothing.
-`bpy.ops.mfb.expr_wrap_from_empties()` places them at the selected empties instead, keeping those no
-empty names unless `replace=True`, and puts what is still needed on the status line. They are stored on the object as `mfb_wrap_landmarks`, `{key: [x, y, z]}`
-in its own space, and Neutral From Mesh moves each to the nearest point of its surface. Left and
+Mesh still checks where they are). A wrong key or point, or in `"WORLD"` an object scaled to
+nothing, raises `ValueError`; an object that isn't a mesh, or points that aren't a mapping,
+`TypeError`; nothing changes then. `bpy.ops.mfb.expr_wrap_from_empties()` places them at the
+selected empties instead, keeping those no empty names unless `replace=True` (off again at the next
+run), and puts what is still needed, and the empties it left out, on the status line. They are
+stored on the object as `mfb_wrap_landmarks`, `{key: [x, y, z]}` in its own space (copied to another
+head, they land in the same place only if both have the same transform), and Neutral From Mesh
+moves each to the nearest point of its surface. Left and
 right are the character's. The three *open mouth* points go together: all three, or none.
 
 | Key | Where | Needed |
