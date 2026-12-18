@@ -42,8 +42,9 @@ Pick a character from a gallery of your MetaHumans and click **Assemble**. In mo
 complete character: head and body, skin and eye textures, every level of detail, and a rig that's
 ready to animate. Then dress it in your own clothes and hair: **Bind to Body** skins them to the rig
 with the body's weights, the **Penetration Report** finds where the skin shows through them, in a
-pose or over a range of frames, **Push Out** moves them back above the skin, and **Find Covered Skin**
-marks the skin they hide, so that Unreal removes it.
+pose or over a range of frames, **Push Out** moves them back above the skin (with **Crossing Faces**
+on, the faces that cut through it too), and **Find Covered Skin** marks the skin they hide, so that
+Unreal removes it.
 
 **Bind to Garment** keeps buttons, pockets and belts on the cloth they sit on.
 

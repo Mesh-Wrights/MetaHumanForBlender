@@ -183,6 +183,10 @@ measures them as the Penetration Report does.
    - **Protect**: a vertex group whose vertices never move (a waistband, a seam): those with a
      weight above 0 in it. Blank: none. With several meshes, nothing is protected on one that has no
      such group.
+   - **Crossing Faces**: also push out the faces that cut through the skin while all their vertices
+     are outside it (a large face over the top of the head, say). Push Out moves their corners, and
+     the cloth around them, in up to six rounds, so some faces can still cross afterwards: the status
+     bar says how many. Off by default.
 3. **Click OK.** The status bar says how many vertices were pushed out and how many are still under
    the skin. The details are in the **Info** editor: the longest move, why a vertex stayed, the
    meshes left out.
@@ -192,6 +196,27 @@ place move together: a seam split for its UVs or its normals doesn't open, and a
 over the cloth (a pocket, a button) moves with it. Where the skin faces itself (between two fingers,
 under the arm) a vertex that can't get to the gap keeps the best place found, or stays where it is
 if none is better. No vertex that was above the skin ends under it.
+
+With **Crossing Faces** on, a face that crosses the skin with no vertex under it moves out by its
+corners. Push Out finds the point of the face deepest under the skin and moves its corners to take
+that point toward the gap above the skin, along the face's own normal, so its own move doesn't shear
+it. A corner that two faces share takes the longer of their moves, which tilts the other face; a move
+that would turn a face over is dropped. Then it measures
+the faces again and repeats, up to six times. It stops sooner once no face crosses, so a face that
+clears the skin may stay closer to it than the gap, and a round that leaves the crossing faces neither
+fewer nor less deep is given back.
+Each round measures the whole mesh, over every frame of the range, and so does each pass that gives
+back a push (below): after twelve passes in all, Push Out stops and keeps the last round that held.
+The cursor shows how many passes it has made.
+
+A protected corner doesn't move: the face's other corners move more. Pushing faces never undoes the
+vertices' push: a corner whose move would take a vertex back under the skin, at any frame of the
+range, or below the gap it was pushed to, stays where it was, and the face's other corners move. A
+face that crosses a thin part of the skin edgewise (an ear, the edge of a finger) asks no move of its
+own, as moving it along its normal can't clear it: it moves only with a face it shares a corner with,
+or with the cloth around. The Info log counts apart the faces left, and why. A large
+face over a curved skin may end up bent at its diagonal, because only its corners move: subdivide it
+for a smoother result.
 
 Over a range, each vertex is moved for its deepest frame only, so it may still be under the skin at
 another frame, or even a little deeper there than it was: the Info log counts those apart. A vertex
@@ -369,6 +394,18 @@ the mask's name.
 - **Push Out: "the skin or the rig changes…" or "… doesn't show where Push Out put it".** The skin,
   the rig or a mesh follows the vertices that were pushed, or the report (a driver, a constraint, a
   parent). Everything was given back: turn that link off, push, then turn it on again.
+- **Push Out: "… garment faces cross the skin with no vertex under it".** Turn on **Crossing Faces**
+  to push those faces out by their corners. If some still cross after that, the Info log says why:
+  - *"… can't be moved out by their corners free to move"*: a corner is protected, nearest an open
+    edge of the skin, or held back because moving it took the cloth back toward the skin or turned a
+    face over. Free that corner (take it out of the **Protect** group), or move the face by hand.
+  - *"… cross a thin part of the skin edgewise"*: the face cuts through an ear or the edge of a
+    finger. Move it by hand.
+  - *"subdivide … and push again"*: the rounds ran out, or the last one didn't help. Subdivide those
+    faces (in Edit Mode, select them and use **Subdivide**), then push again.
+- **Push Out: "… other faces cross it now".** Pushing the faces out, or the cloth around them, made
+  other faces cross the skin. They're counted apart from those that crossed before. Push again with
+  Crossing Faces on, or subdivide them.
 - **Push Out: some vertices stay under the skin, or are "short of the … mm gap".** The skin faces
   itself there (between the arm and the body at a bent elbow, between two fingers), or the pose folds
   the mesh so much that a move can't be carried back. Lower the gap, or fix those vertices by hand in
