@@ -2,9 +2,11 @@
 
 blender -b --factory-startup --python tests/blender_mirror_test.py -- <template.dna> <out_dir>
 """
+import math
 import sys
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 
 import bpy
 import numpy as np
@@ -14,7 +16,7 @@ sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import expression_ui as XU, pose_ui  # noqa: E402
+from mfb.blender import expression_ui as XU, pose_ui, rig  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble  # noqa: E402
 from mfb.core import expression as X, mirror as M  # noqa: E402
 
@@ -71,7 +73,7 @@ def still(c):
     rest = XU._evaluated_coords(ctx, head)
     if not middle:
         return np.zeros_like(rest)
-    XU._set_raw(arm, {XU.rig.raw_attr_name(names[i]): 1.0 for i in middle})
+    XU._set_raw(arm, {rig.raw_attr_name(names[i]): 1.0 for i in middle})
     return XU._evaluated_coords(ctx, head) - rest
 
 
@@ -81,6 +83,62 @@ def expected(c, strength):
     graph = X.expression_graph(dna())
     j = still(c)
     return j + strength * M.mirrored_shape(move(graph[c].name) - j, table, axis)
+
+
+def run(op, **kw):
+    """Run an operator: None if it finished, else the error it gave (or what it returned)."""
+    try:
+        done = op(**kw)
+    except RuntimeError as exc:
+        return str(exc)
+    return None if done == {"FINISHED"} else f"returned {done}"
+
+
+def blend_shapes():
+    """The head LOD 0 mesh's blend shapes in the working DNA, as bytes."""
+    return sorted((t.channel, t.vertex_indices.tobytes(), t.deltas.tobytes()) for t in dna().meshes[mi].blend_shapes)
+
+
+def shown():
+    """What the face shows: every bone's transforms, the face root's values, the drive mode."""
+    return ([np.array(b.matrix_basis).tolist() for b in arm.pose.bones],
+            {k: v for k, v in arm.pose.bones[rig.FACE_ROOT].items() if isinstance(v, (int, float))},
+            arm.get(rig.PROP_DRIVE))
+
+
+def nodes_modifier(obj, name):
+    """(a Geometry Nodes modifier with an empty group, the group, its input socket, its output socket)"""
+    g = bpy.data.node_groups.new(name, "GeometryNodeTree")
+    for way in ("INPUT", "OUTPUT"):
+        g.interface.new_socket("Geometry", in_out=way, socket_type="NodeSocketGeometry")
+    mod = obj.modifiers.new(name, "NODES")
+    mod.node_group = g
+    return mod, g, g.nodes.new("NodeGroupInput").outputs[0], g.nodes.new("NodeGroupOutput").inputs[0]
+
+
+def reverse_modifier(obj):
+    """A modifier that numbers the vertices from the last to the first."""
+    mod, g, start, end = nodes_modifier(obj, "Reverse")
+    sort, index, minus = (g.nodes.new(t) for t in (
+        "GeometryNodeSortElements", "GeometryNodeInputIndex", "ShaderNodeMath"))
+    sort.domain, minus.operation = "POINT", "MULTIPLY"
+    minus.inputs[1].default_value = -1.0
+    g.links.new(index.outputs[0], minus.inputs[0])
+    g.links.new(minus.outputs[0], sort.inputs["Sort Weight"])
+    g.links.new(start, sort.inputs["Geometry"])
+    g.links.new(sort.outputs[0], end)
+    return mod
+
+
+def only_when(mod, attr, sign):
+    """Show a modifier only when the raw attribute is above (">") or below ("<") 0.5."""
+    curve = mod.id_data.driver_add(f'modifiers["{mod.name}"].show_viewport')
+    var = curve.driver.variables.new()
+    var.name = "v"
+    var.targets[0].id = arm
+    var.targets[0].data_path = f'pose.bones["{rig.FACE_ROOT}"]["{attr}"]'
+    curve.driver.expression = f"v {sign} 0.5"
+    return mod
 
 
 def off_mm(a, b):
@@ -180,11 +238,13 @@ try:
     bpy.ops.mfb.expr_apply_sculpt()
     before = move("jawOpen")
     pick("jawOpen")
+    st.mirror_strength = 0.5                    # for Mirror only: Make Symmetrical copies the whole half
     done = bpy.ops.mfb.expr_mirror()
+    st.mirror_strength = 1.0
     after = move("jawOpen")
     XU._set_raw(arm, {})
     keep = M.side_mask(XU._evaluated_coords(ctx, head), table, axis, 1.0)
-    check("Make Symmetrical: jawOpen's left half as it was, its right half the left's mirror",
+    check("Make Symmetrical at Strength 0.5: jawOpen's left half as it was, its right half the left's whole mirror",
           done == {"FINISHED"} and off_mm(after[keep], before[keep]) < 0.05
           and off_mm(after, M.mirrored_shape(after, table, axis)) < 0.05 and st.status.startswith("Made jawOpen "),
           f"left half off by {off_mm(after[keep], before[keep]):.4f} mm, "
@@ -205,6 +265,98 @@ try:
     check("a locked partner is refused, the DNA and the shape keys as they were",
           done == {"CANCELLED"} and dna() is was and same)
     st.expressions[[e.name for e in st.expressions].index("mouthCornerPullR")].locked = False
+
+    # a modifier that changes the head only in the source pose: refused, the DNA and the pose as they were
+    graph = X.expression_graph(dna())
+    source_attr = next(iter(XU._expression_values(arm, graph, control("mouthCornerPullL"))))
+    jaw_attr = next(iter(XU._expression_values(arm, graph, control("jawOpen"))))
+    pick("mouthCornerPullL")
+    st.mirror_direction, st.mirror_strength = "L_TO_R", 1.0
+    for label, add, said in (("reorders its vertices", reverse_modifier, "vertex order"),
+                             ("subdivides it", lambda o: o.modifiers.new("Subsurf", "SUBSURF"), "vertex count")):
+        XU._set_raw(arm, {jaw_attr: 0.3})       # a pose of the user's, to be given back
+        pose, data = shown(), blend_shapes()
+        mod = only_when(add(head), source_attr, ">")
+        mod_name = mod.name
+        err = run(bpy.ops.mfb.expr_mirror)
+        head.driver_remove(f'modifiers["{mod_name}"].show_viewport')
+        head.modifiers.remove(mod)
+        check(f"Mirror: a modifier that {label} only in the source's pose is refused, the DNA and the pose kept",
+              err is not None and f"changes its {said} in mouthCornerPullL" in err and blend_shapes() == data
+              and shown() == pose, err or "ran")
+
+    # any failure while the poses are measured gives the pose back
+    XU._set_raw(arm, {jaw_attr: 0.3})
+    pose, data = shown(), blend_shapes()
+    keep_mirror = M.mirrored_shape
+
+    def broken(*a, **kw):
+        raise ValueError("broken")
+    class Direct:                               # the operator run directly: its error reaches the test, unprinted
+        every = False
+
+        def report(self, kind, text):
+            pass
+    M.mirrored_shape = broken
+    try:
+        XU.MFB_OT_expr_mirror.execute(Direct(), ctx)
+        err = None
+    except ValueError as exc:
+        err = str(exc)
+    finally:
+        M.mirrored_shape = keep_mirror
+    check("Mirror: an error while the poses are measured gives the pose back, nothing written",
+          err is not None and "broken" in err and blend_shapes() == data and shown() == pose, err or "ran")
+
+    # a turned head: refused, and nothing changes; at rest the face is well within the limit
+    XU._set_raw(arm, {})
+    rest_off = XU._off_rest_mm(arm, dna(), head, XU._evaluated_coords(ctx, head))
+    check("at rest, with every expression at 0, the face is on its rest shape", rest_off < XU.AT_REST_MM / 10,
+          f"{rest_off:.6f} mm off")
+    turned = arm.pose.bones["head"]
+    turned.rotation_mode = "XYZ"
+    turned.rotation_euler = (0.0, 0.0, math.radians(30))
+    ctx.view_layer.update()
+    pose, data = shown(), blend_shapes()
+    err = run(bpy.ops.mfb.expr_mirror)
+    check("Mirror with the head turned is refused, says how to put it back, the DNA and the pose kept",
+          err is not None and "isn't at rest" in err and "Clear Transform" in err and blend_shapes() == data
+          and shown() == pose, err or "ran")
+    turned.rotation_euler = (0.0, 0.0, 0.0)
+    ctx.view_layer.update()
+
+    # the vertex table follows each mesh's own numbering, not its name and counts
+    def grid_mesh(order):
+        """A 9 x 5 grid of quads, its vertices numbered in `order`; (DNA-like, the mirror of each vertex)."""
+        idx, pts = {}, []
+        for j in range(5):
+            for i in range(-4, 5):
+                idx[i, j] = len(pts); pts.append((float(i), float(j), 0.0))
+        new = np.empty(len(pts), np.int64); new[order] = np.arange(len(pts))
+        faces = [new[[idx[i, j], idx[i + 1, j], idx[i + 1, j + 1], idx[i, j + 1]]]
+                 for j in range(4) for i in range(-4, 4)]
+        positions = np.empty((len(pts), 3)); positions[new] = pts
+        truth = np.empty(len(pts), np.int64)
+        for (i, j), v in idx.items():
+            truth[new[v]] = new[idx[-i, j]]
+        mesh = SimpleNamespace(faces=faces, layout_positions=np.arange(len(pts)), positions=positions)
+        return SimpleNamespace(meshes=[mesh], definition=SimpleNamespace(mesh_names=["head_lod0_mesh"])), truth
+    one, truth_one = grid_mesh(np.arange(45))
+    two, truth_two = grid_mesh(np.random.default_rng(89).permutation(45))
+    check("two meshes of one name and size, numbered differently, each get their own table",
+          np.array_equal(XU._mirror_table(one, 0), truth_one) and np.array_equal(XU._mirror_table(two, 0), truth_two)
+          and not np.array_equal(truth_one, truth_two))
+
+    # the DNA the head was assembled from is gone: Mirror All Changed says so, and changes nothing
+    original = pose_ui.ORIGINAL_PROP.format(kind="head")
+    recorded = arm.get(original)
+    arm[original] = str(out / "gone.dna")
+    data = blend_shapes()
+    err = run(bpy.ops.mfb.expr_mirror, every=True)
+    arm[original] = recorded
+    check("Mirror All Changed with the original DNA gone is refused, nothing written",
+          recorded is not None and err is not None and "Can't read the DNA" in err and blend_shapes() == data,
+          err or "ran")
 
     # Mirror All Changed: every changed expression on the left goes to the right, correctives included
     graph = X.expression_graph(dna())

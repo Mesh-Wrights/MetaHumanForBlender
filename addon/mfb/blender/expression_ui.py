@@ -6,6 +6,7 @@ Works on a head assembled by the Character Assembler. Edits go to the head's wor
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import weakref
@@ -437,8 +438,9 @@ class MFB_ExprState(bpy.types.PropertyGroup):
         ("R_TO_L", "Right to Left", "Copy the face's right side (the R expressions) to its left")),
         description="Mirror: which side of the face is copied to the other")
     mirror_strength: FloatProperty(name="Mirror Strength", default=1.0, min=0.01, max=1.0,
-                                   description="Mirror: how much of the mirrored shape the other side gets (0.9 makes "
-                                               "it a little weaker)")
+                                   description="Mirror only: how much of the mirrored movement the other side gets "
+                                               "(0.9 makes it a little weaker). Make Symmetrical always copies the "
+                                               "whole half")
     copy_target: StringProperty(name="Copy Joints To", description="Expression name that receives the joint motion")
     bookmarks: CollectionProperty(type=MFB_Bookmark)
     bookmark_index: IntProperty()
@@ -1034,22 +1036,46 @@ class MFB_OT_expr_apply_mesh(_ExprOp):
         return {"FINISHED"}
 
 
-_mirror_tables: dict = {}       # (mesh name, vertex count, face count): its left/right vertex table, or why none
+_mirror_tables: dict = {}       # the topology's key (_topology_key): its left/right vertex table
+_mirror_misses: dict = {}       # (the topology's key, the positions' digest): why that head gives none
+
+
+def _digest(*arrays) -> str:
+    h = hashlib.sha1()
+    for a in arrays:
+        a = np.ascontiguousarray(a)
+        h.update(str((a.dtype.str, a.shape)).encode())
+        h.update(a.tobytes())
+    return h.hexdigest()
+
+
+def _topology_key(m) -> str:
+    """The mesh's indexed topology: its faces' corners and sizes, and its layout-to-position mapping."""
+    corners = np.concatenate([np.asarray(f, np.int64) for f in m.faces]) if m.faces else np.zeros(0, np.int64)
+    sizes = np.array([len(f) for f in m.faces], np.int64)
+    return _digest(np.array([len(m.positions)], np.int64), sizes, corners, np.asarray(m.layout_positions, np.int64))
 
 
 def _mirror_table(dna, mi: int) -> np.ndarray:
-    """The left/right vertex table of the head's LOD 0 mesh (core.mirror.topology_mirror), built once per topology.
-    Raises _Refused when its faces give none."""
+    """The left/right vertex table of the head's LOD 0 mesh (core.mirror.topology_mirror), built once per topology:
+    the faces and the layout-to-position mapping, not the mesh's name or counts. Raises _Refused when its faces give
+    none; that is kept per topology and positions (which pick where the search starts), so another head isn't refused
+    for it."""
     m = dna.meshes[mi]
-    key = (dna.definition.mesh_names[mi], len(m.positions), len(m.faces))
-    if key not in _mirror_tables:              # a topology that gives none is tried once too
+    key = _topology_key(m)
+    if key in _mirror_tables:
+        return _mirror_tables[key]
+    miss = (key, _digest(np.asarray(m.positions, np.float32)))
+    if miss not in _mirror_misses:
         try:
             _mirror_tables[key] = M.topology_mirror(m.faces, m.layout_positions, m.positions)
+            return _mirror_tables[key]
         except ValueError as exc:
-            _mirror_tables[key] = f"Can't mirror {key[0]}: {exc}"
-    if isinstance(_mirror_tables[key], str):
-        raise _Refused(_mirror_tables[key])
-    return _mirror_tables[key]
+            _mirror_misses[miss] = f"Can't mirror {dna.definition.mesh_names[mi]}: {exc}"
+    raise _Refused(_mirror_misses[miss])
+
+
+AT_REST_MM = 0.01           # the face at 0 this far from its rest shape (mm) is posed: a turned head or neck
 
 
 def _mirror_pairs(graph, controls, direction: str) -> tuple[list[tuple[int, int]], list[str]]:
@@ -1074,14 +1100,17 @@ def _mirror_pairs(graph, controls, direction: str) -> tuple[list[tuple[int, int]
     return pairs, notes
 
 
-def _mirror_targets(context, arm, pairs: list[tuple[int, int]]) -> dict[int, np.ndarray]:
+def _mirror_targets(context, arm, pairs: list[tuple[int, int]], bare: set | None = None) -> dict[int, np.ndarray]:
     """{target expression: the world-space shape to apply to it} for Mirror: how far the head moves from its neutral
     in the source expression (joints and shapes, as RigLogic poses it), mirrored through the left/right vertex table
     and Mirror Strength times it, on the target's neutral; for an expression in the middle, the half on the side
-    copied from onto the other (Make Symmetrical). A corrective's inputs in the middle (jawOpen in
-    mouthCornerPullL+jawOpen) are left out of the mirror and of Strength: the target moves as they do posed alone, plus
-    the rest of the movement mirrored, so Strength never takes back part of the jaw, nor flips a lopsided one. Mirrored
-    in the head's own space, across its side axis. Leaves the face posed: the caller puts it back."""
+    copied from onto the other, whole (Make Symmetrical: Strength is for Mirror only). A corrective's inputs in the
+    middle (jawOpen in mouthCornerPullL+jawOpen) are left out of the mirror and of Strength: the target moves as they
+    do posed alone, plus the rest of the movement mirrored, so Strength never takes back part of the jaw, nor flips a
+    lopsided one. Mirrored in the head's own space, across its side axis, which is the face's only while the face is
+    at rest with every expression at 0: a turned head or neck is refused. Every pose measured is checked as Apply
+    Sculpt checks its own: a modifier that changes the head's vertex count or order there is refused. Leaves the face
+    posed: the caller puts it back. `bare`: see _reordered."""
     st = _st(context)
     dna = _dna(arm)
     graph = X.expression_graph(dna)
@@ -1092,10 +1121,19 @@ def _mirror_targets(context, arm, pairs: list[tuple[int, int]]) -> dict[int, np.
         if not _poseable(arm, graph, src):
             raise _Refused(_unposeable(graph[src].name))
     table = _mirror_table(dna, mi)
-    _set_raw(arm, {})
-    neutral = _evaluated_coords(context, head)
-    if len(neutral) != len(table):
-        raise _Refused(f"A modifier on {head.name} changes its vertex count: turn it off")
+
+    def measure(values: dict, what: str) -> np.ndarray:
+        _set_raw(arm, values)
+        changed = _modifier_changes(context, head, dna.meshes[mi], bare)
+        if changed:
+            raise _Refused(f"A modifier on {head.name} changes its {changed} in {what}: turn it off")
+        return _evaluated_coords(context, head)
+    neutral = measure({}, "the neutral")
+    off = _off_rest_mm(arm, dna, head, neutral)
+    if off > AT_REST_MM:
+        raise _Refused(f"The face of {arm.name} isn't at rest with every expression at 0 ({off:.2f} mm off): a turned "
+                       f"head or neck, perhaps. Clear the pose of its head and neck bones (Pose > Clear Transform) "
+                       f"and mirror again")
     axis = M.side_axis(neutral, table)
     bones = arm.data.bones
     at = _local(head, np.array([arm.matrix_world @ b.head_local for b in bones]))
@@ -1105,26 +1143,32 @@ def _mirror_targets(context, arm, pairs: list[tuple[int, int]]) -> dict[int, np.
     names = dna.definition.raw_control_names
     out = {}
     for src, dst in pairs:
-        _set_raw(arm, _expression_values(arm, graph, src))
-        move = _evaluated_coords(context, head) - neutral
+        move = measure(_expression_values(arm, graph, src), graph[src].name) - neutral
         if src == dst:
-            move = M.symmetrical_shape(move, table, axis, keep, st.mirror_strength)
+            move = M.symmetrical_shape(move, table, axis, keep)
         else:
             inputs = X.raw_inputs(graph, src, len(names)) or () if graph[src].is_psd else ()
             middle = [c for c in inputs if c in graph and M.partner(graph, c) == c]
             still = np.zeros_like(move)
             if middle:
-                _set_raw(arm, {rig.raw_attr_name(names[c]): 1.0 for c in middle})
-                still = _evaluated_coords(context, head) - neutral
+                still = measure({rig.raw_attr_name(names[c]): 1.0 for c in middle},
+                                f"{'+'.join(graph[c].name for c in middle)}, alone") - neutral
             move = still + st.mirror_strength * M.mirrored_shape(move - still, table, axis)
         out[dst] = _world(head, neutral + move)
     return out
 
 
+def _off_rest_mm(arm, dna, head, neutral: np.ndarray) -> float:
+    """How far (mm) the head's points with every expression at 0 are from its rest shape (its basis)."""
+    m_per_unit = 1.0 / max(_space(arm, dna).s, 1e-12) * UNIT_TO_METRES.get(dna.descriptor.translation_unit, 0.01)
+    return float(np.abs(neutral - _basis_coords(head)).max()) * m_per_unit * 1000
+
+
 def _changed_expressions(arm, dna, mi: int, graph) -> list[int] | None:
     """The expressions whose shape on the head's LOD 0 mesh isn't the one in the DNA the head was assembled from, or
-    None when that file can't be read."""
-    path = _source_path(arm, "head")
+    None when that file can't be read. Once the working copy exists, its original is recorded: that file is read, never
+    the working copy in its place."""
+    path = arm.get(pose_ui.ORIGINAL_PROP.format(kind="head")) or _source_path(arm, "head")
     try:
         first = read_dna(bpy.path.abspath(path), meshes={mi})
     except (OSError, ValueError):
@@ -1147,7 +1191,7 @@ class MFB_OT_expr_mirror(_ExprOp):
     mouthCornerPullR), or, for one in the middle such as jawOpen, one half of the face onto the other (Make
     Symmetrical). The face's movement is copied, as the joints and shapes pose it; the partner's joints stay as they
     are and its shape makes up the difference. Mirror Direction says which side is copied, Strength how much of the
-    movement the other side gets"""
+    movement the other side gets (Mirror only: Make Symmetrical copies the whole half)"""
     bl_idname = "mfb.expr_mirror"
     bl_label = "Mirror"
 
@@ -1207,11 +1251,17 @@ class MFB_OT_expr_mirror(_ExprOp):
             return {"CANCELLED"}
         pose, bare = _pose_state(arm), set()
         try:
-            targets = _mirror_targets(context, arm, pairs)
-            todo = X.apply_order(graph, list(targets), len(dna.definition.raw_control_names))
-            _apply_and_commit(context, arm, todo, targets, message, pose=pose, bare=bare)
-        except _Refused as exc:
+            targets = _mirror_targets(context, arm, pairs, bare)
+        except BaseException as exc:                # the face goes back to its pose, whatever failed
             _put_pose_state(arm, pose)
+            if not isinstance(exc, _Refused):
+                raise
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        todo = X.apply_order(graph, list(targets), len(dna.definition.raw_control_names))
+        try:
+            _apply_and_commit(context, arm, todo, targets, message, pose=pose, bare=bare)
+        except _Refused as exc:                     # _apply_and_commit gave everything back
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
         _warn_unchecked(self, bare)
