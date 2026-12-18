@@ -49,6 +49,13 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
 3. **Pick the output folder and click Export to Unreal** at the bottom right. The status bar says
    *Wrote … to …*.
 
+Before writing anything, the export reads every DNA file it needs: the head and body DNA, and the DNA
+that names each mesh's morph targets. If one of them can't be read, the export stops with nothing
+written: without it, the morph targets would lose the names Unreal's RigLogic looks for. With **Face
+Animation Curves** on and a character that has no head (a body only), the status bar warns *No face
+curves written*: turn the option off to export without the warning. When nothing is left to write, it
+says *Nothing was written*.
+
 ## Export clothes for a MetaHuman built in Unreal
 
 To keep the face exactly as Unreal builds it, build the MetaHuman in Unreal and bring in only the
@@ -82,10 +89,13 @@ Each file needs one character, assembled with **Combine Skeletons** on, as for E
 3. **Choose what to write,** once for all the files: **DNA Files**, **Character FBX** with its
    **Skeleton**, and **Face Animation Curves**. The face curves of each file cover its own scene's frame
    range. To give them all the same frames, turn on **Same Frames for All** and set **Start** and **End**.
-4. **Choose the Output Folder and click Export All.** The files are exported one after the other, each
-   by a Blender started in the background. You can keep working meanwhile, and the file you have open
-   is left as it is. If that file is in the list with unsaved changes, Blender asks to save it first:
-   the batch exports each file as it is saved on disk.
+   **Time Limit per File** (30 minutes) stops a file still exporting after that long, so a Blender that
+   hangs doesn't hold up the batch: the file fails, and the next one starts. 0 sets no limit.
+4. **Choose the Output Folder and click Export All.** A folder given relative to the open file
+   (`//exports`) is kept as the full path it names then, since the settings serve every file. The files
+   are exported one after the other, each by a Blender started in the background. You can keep working
+   meanwhile, and the file you have open is left as it is. If that file is in the list with unsaved
+   changes, Blender asks to save it first: the batch exports each file as it is saved on disk.
 5. **Read the list.** Each file shows **Waiting**, **Exporting**, **Done**, **Done with Warnings** or
    **Failed**. Select a file to read what was written and the warnings, or why it failed. One failure
    doesn't stop the other files.
@@ -102,11 +112,21 @@ What to expect:
   starts from them. Blender saves them when it quits if **Auto-Save Preferences** is on; otherwise use
   **Save Preferences**.
 - The Blender that exports a file starts with Blender's factory settings: other add-ons and the
-  scripts saved in the file don't run in it.
+  scripts saved in the file don't run in it. It runs at a lower priority, and asks for one thread fewer
+  than the processor has, so that Blender stays usable meanwhile.
+- If Blender crashes or is closed in the middle of a batch, the Blender exporting a file ends with it.
+  The folders the batch was working in (`.mfb_batch_…` in the Output Folder, `mfb_batch_…` in the
+  temporary folder) are removed by the next batch you start on that computer. A folder that holds a
+  character's earlier files (`.mfb_batch_backup_…`, named in a failure's message) is never removed: move
+  its files back by hand. The output a failure names is kept until then too.
+- A file whose character has nothing to write with the settings chosen (only **Face Animation Curves**,
+  and no head) fails, and gets no folder.
 - Not in this version: several characters in one file, and **Selected Meshes Only**.
 
 In a script run with `blender -b`, `bpy.ops.mfb.batch_export()` exports the whole list before it
-returns. When the add-on isn't enabled (a script that imports it), the list is kept for the session only.
+returns `{'FINISHED'}`, with a warning if some files failed. When no file could be exported, it raises a
+`RuntimeError` that says so, as it does when it refuses to start: catch it to go on. When the add-on
+isn't enabled (a script that imports it), the list is kept for the session only.
 
 ## Hide the skin under the clothes
 
@@ -253,6 +273,12 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
   off".** The character is baked, and its face rig doesn't run while it plays the bake. Click
   **Un-bake** in the Face Rig panel, export, then bake again; or export without the curves. Nothing
   was written.
+- **"Can't read … (…): nothing was exported".** A DNA file the export needs can't be read: the head or
+  body DNA, or the one that names a mesh's morph targets (*the DNA that names …'s morph targets*). It was
+  moved, deleted, or isn't a DNA file. Put it back, or assemble the character again. Nothing was
+  written.
+- **"No face curves written: … has no head".** The character has a body only. Turn **Face Animation
+  Curves** off to export without the warning.
 - **"The export stopped (…)".** A file couldn't be written (a full disk, a file open in another
   program), or Blender's FBX exporter failed. The files written before that are in the folder: export
   again once the cause is fixed.
@@ -270,6 +296,20 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
   - *Blender stopped before the export ended*, or *Blender ended with exit code …*: the Blender that
     exported it closed, crashed or reported an error. Its files weren't used. The message names the file
     that holds its output. Open the .blend file and run Export to Unreal on it to see what goes wrong.
+  - *Stopped: still exporting after …, the Time Limit*: the Blender that exported it took longer than
+    **Time Limit per File**. A long face animation can take a while: raise the limit, or set it to 0. If
+    the file always stops, open it and run Export to Unreal on it to see where it hangs. The message
+    names the file that holds its output.
+  - *Not exported: the Blender that would export it wouldn't end with this one*: the Blender started for
+    the file can't watch the one you work in (security software may block it), so it would go on if that
+    one crashed. Nothing was exported. Export the file with Export to Unreal, or allow Blender to open its
+    own processes.
+  - *Its Blender (process …) didn't stop*: the Blender stopped (by Cancel or the Time Limit) was still
+    running a minute later, so the batch went on without it. Its folder, which the message names, is
+    removed once it ends, and it ends when you quit Blender at the latest. If it stays, end it in the Task
+    Manager.
+  - *… nothing was written (No face curves written: … has no head)*: only **Face Animation Curves** is
+    on, and the character has no head. Turn on what you want written.
   - *The files are named after …: rename the rig*: the rig's name has a character a file name can't
     hold, such as `/`. Rename the rig in that file and save it.
   - *Can't put the files in …*: a file of the folder is open in another program, Unreal for example.
@@ -279,9 +319,11 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
     character's folder.
 - **Batch Export: "Files would write to the same folder".** Give each file its own folder in the list.
   Nothing was written. When the names differ, one of them is a link or a junction to the other.
-- **Batch Export: "A folder of the list is a link to another place".** A link or a junction of that name
-  in the Output Folder leads out of it. Give the file another folder, or remove the link. Nothing was
-  written.
+- **Batch Export: "A folder of the list can't be the character's own".** A link or a junction of that
+  name in the Output Folder leads out of it, or a file of that name is where the folder goes. Give the
+  file another folder, or move the link or the file. Nothing was written.
+- **Batch Export: "The output folder //… is relative to a file".** It was set while the open file wasn't
+  saved, so it has no full path. Choose the Output Folder again. Nothing was written.
 - **Batch Export: "… has unsaved changes".** The open file is in the list: save it, or click **Save
   and Export All** when Blender asks.
 - **Batch Export: "… also holds what this export didn't write".** Those files are in the character's

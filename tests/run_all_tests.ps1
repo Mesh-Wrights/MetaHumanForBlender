@@ -91,4 +91,6 @@ Run-Suite "Hidden Skin maths" { & $py tests\hidden_skin_core_test.py }
 Run-Suite "Hidden Skin (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_hidden_skin_test.py -- $arch "$out\hidden_skin" }
 Run-Suite "Unreal export (Blender)" { & $blender -b --factory-startup --python tests\blender_export_test.py -- $arch "$out\ue_export" $tmpl }
 Run-Suite "Batch Export (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_batch_export_test.py -- "$out\batch_export" $arch }
+# opens Blender windows of its own (a display is needed, so not in CI)
+Run-Suite "Batch Export (window)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_batch_export_window_test.py -- "$out\batch_window" }
 Run-Suite "Unreal face curves script" { & $py tests\face_curves_script_test.py }

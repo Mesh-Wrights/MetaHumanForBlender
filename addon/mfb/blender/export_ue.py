@@ -580,7 +580,10 @@ class MFB_OT_export_unreal(bpy.types.Operator):
             return {"CANCELLED"}
         for warning in done.warnings:
             self.report({"WARNING"}, warning)
-        self.report({"INFO"}, f"Wrote {', '.join(done.written)} to {done.directory}")
+        if not done.written:              # what was asked has nothing to write for this character
+            self.report({"WARNING"}, f"Nothing was written to {done.directory}")
+        else:
+            self.report({"INFO"}, f"Wrote {', '.join(done.written)} to {done.directory}")
         return {"FINISHED"}
 
 

@@ -18,18 +18,32 @@ each file in a background Blender as in the window:
 - the open file in the list with unsaved changes: refused, unless saved first; the open file outside the list keeps its
   unsaved changes;
 - the files move into the character's folder all or none;
+- a Blender that hangs is stopped at the Time Limit, and the file fails; the exporting Blender runs below normal
+  priority (Windows) and asks for one thread fewer than the processor has;
+- an error while the timer moves the batch on stops it and cleans up;
+- a Blender killed in the middle of a batch: the Blender exporting a file ends with it (with the Windows job object,
+  and without it), and the next batch removes what it left, but nothing it can't tell is that: a backup, a name of
+  another form, a folder without the note of who made it, another machine's, a Blender's that runs;
+- a Blender that doesn't end when stopped: its staging folder is kept, and nothing starts until it ends; a status
+  that can't be told: the batch still ends, cleaned up;
+- only face curves for a character without a head: the file fails, with no folder; a file where a character's folder
+  goes, an output folder relative to an unsaved file: refused; one relative to a saved file is kept as a full path;
+- a file, an output folder and a temporary folder whose names aren't ASCII;
 - the extension built and installed in a Blender of its own runs a batch from its preferences, and the list and the
   settings are still there in the next session.
+The confirm dialog and the timer run in a window: tests/blender_batch_export_window_test.py.
 With the ArchetypeDNA folder: two characters with their own frame ranges, then one range for all, and the same DNA,
 face curves and Unreal script as Export to Unreal gives in the window, and an FBX that differs only in its time stamp.
 """
 import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 from pathlib import Path
 
@@ -508,6 +522,430 @@ try:
           not batch.poll() and snapshot(exp / "Ada") == before and not leftovers(exp), leftovers(exp))
     check("each change of status is told as it happens",
           seen[:3] == [("Ada.blend", "WAITING"), ("Bea.blend", "WAITING"), ("Ada.blend", "RUNNING")], seen)
+
+    # ------------------------------------------------------------ a Blender that hangs: the Time Limit
+    st = set_list([ada, bea], exp, animation=False)
+    check("a file may take 30 minutes by default", abs(st.time_limit - batch_export.TIME_LIMIT) < 1e-6
+          and batch_export.TIME_LIMIT == 1800.0, st.time_limit)
+    before = snapshot(exp / "Ada")
+    boot = batch_export._BOOT
+    batch_export._BOOT = (                   # Ada's Blender hangs once it has started
+        "import json, sys, time\n"
+        "job = json.load(open(sys.argv[sys.argv.index('--') + 1], encoding='utf-8'))\n"
+        "if job['blend'].endswith('Ada.blend'):\n"
+        "    print('hanging', flush=True)\n"
+        "    time.sleep(600)\n") + boot
+    seen = {}
+
+    def note(job):
+        if job.status == "RUNNING" and Path(job.path).name == "Ada.blend":
+            seen["pid"] = batch.proc.pid
+            if os.name == "nt":
+                import ctypes
+                seen["priority"] = ctypes.windll.kernel32.GetPriorityClass(int(batch.proc._handle))
+    try:
+        jobs, where, options = batch_export.plan(bpy.context)
+        batch = batch_export.Batch(jobs, where, options, on_change=note, time_limit=8.0)
+        started = time.monotonic()
+        batch.wait()
+        took = time.monotonic() - started
+    finally:
+        batch_export._BOOT = boot
+    check("a file still exporting after the Time Limit is stopped and fails, saying so, with its output kept",
+          jobs[0].status == "FAILED" and "Time Limit" in jobs[0].message and "8 s" in jobs[0].message
+          and ": hanging" in jobs[0].message and "Its output" in jobs[0].message, jobs[0].message)
+    check("... its Blender ended, its folder is as it was, nothing is left in the output folder, and the next file "
+          "is exported", seen.get("pid") and batch_export._alive(seen["pid"]) is False and jobs[1].status == "DONE"
+          and snapshot(exp / "Ada") == before and not leftovers(exp) and took < 60, f"{took:.0f} s, {jobs[1].message}")
+    check("the Blender that exports a file runs below normal priority (Windows), with one thread fewer than the "
+          "processor has",
+          (os.name != "nt" or seen.get("priority") == batch_export.BELOW_NORMAL_PRIORITY_CLASS)
+          and batch_export.command("blender", Path("job.json"))[3:5]
+          == ["--threads", str(max(1, (os.cpu_count() or 2) - 1))], seen.get("priority"))
+    kept_log = batch.work
+    limits = []
+
+    class Spy(batch_export.Batch):
+        def __init__(self, *a, **kw):
+            limits.append(kw.get("time_limit"))
+            super().__init__(*a, **kw)
+    st.time_limit = 120.0
+    batch_export.Batch = Spy
+    try:
+        r, msg = run()
+    finally:
+        batch_export.Batch = Spy.__mro__[1]
+    check("Export All gives the batch the Time Limit of the settings", limits == [120.0] and r == {"FINISHED"},
+          f"{limits} {msg}")
+    check("the work folder a failure kept, with its output, is removed by the batch after it", not kept_log.exists(),
+          kept_log)
+
+    # ------------------------------------------------------------ an error while the batch runs from the timer
+    st = set_list([ada, bea], exp, animation=False)
+    jobs, where, options = batch_export.plan(bpy.context)
+    batch = batch_export.Batch(jobs, where, options)
+
+    def broken():
+        raise RuntimeError("a fault in the batch")
+    batch.poll = broken
+    batch_export._active = batch
+    quiet = batch_export.traceback
+    batch_export.traceback = type("Quiet", (), {"print_exc": staticmethod(lambda: None)})
+    try:
+        again = batch_export._tick()
+    finally:
+        batch_export.traceback = quiet
+        batch_export._active = None
+    check("an error while the timer moves the batch on: it stops, its work folder is removed, nothing left behind",
+          again is None and [j.status for j in jobs] == ["CANCELLED", "CANCELLED"] and not batch.work.exists()
+          and not leftovers(exp), [(j.status, j.message) for j in jobs])
+
+    # ------------------------------------------------------------ a Blender that crashed in the middle of a batch
+    crash = Path(tempfile.mkdtemp(prefix="crash_", dir=out))
+    temp = Path(tempfile.mkdtemp(prefix="temp_", dir=out))       # the temporary folder of these Blenders: the test's
+    temp_env = dict(os.environ, TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp))
+    early = crash / "Ada"
+    early.mkdir()
+    (early / "Ada.fbx").write_text("the earlier export", encoding="utf-8")
+    hang_boot = (
+        "import importlib, json, sys, time\n"
+        "with open(sys.argv[sys.argv.index('--') + 1], encoding='utf-8') as f:\n"
+        "    job = json.load(f)\n"
+        "sys.path.insert(0, job['addon_parent'])\n"
+        "importlib.import_module(job['addon'] + '.blender.batch_export')._watch_parent(job)\n"
+        "importlib.import_module(job['addon']).register()\n"
+        "print('hanging', flush=True)\n"
+        "time.sleep(600)\n")
+
+    def killed_midway(tag, no_job=False):
+        """A Blender that starts a batch and is killed (as a crash) while a file is exported: what it left."""
+        info = crash / f"{tag}.json"
+        script = crash / f"{tag}.py"
+        script.write_text("\n".join([
+            "import json, os, sys, time",
+            "from pathlib import Path",
+            f"sys.path.insert(0, {str(ROOT / 'addon')!r})",
+            "import mfb",
+            "mfb.register()",
+            "from mfb.blender import batch_export as be",
+            f"be._BOOT = {hang_boot!r}",
+            "be._job_object = lambda: None" if no_job else "",
+            f"batch = be.Batch([be.Job({str(ada)!r}, 'Ada')], Path({str(crash)!r}), {{'dna': False, 'character': True,"
+            " 'animation': False, 'skeleton': 'FULL', 'frame_start': -1, 'frame_end': -1})",
+            "batch.poll()",
+            f"Path({str(info)!r}).write_text(json.dumps({{'child': batch.proc.pid, 'staging': str(batch.staging),"
+            " 'work': str(batch.work), 'parent': os.getpid()}), encoding='utf-8')",
+            "time.sleep(600)",
+            ""]), encoding="utf-8")
+        parent = subprocess.Popen([bpy.app.binary_path, "-b", "--factory-startup", "--python", str(script)],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=temp_env)
+        deadline = time.monotonic() + 120
+        while not info.exists() and parent.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.2)
+        left = json.loads(info.read_text(encoding="utf-8")) if info.exists() else {}
+        time.sleep(3.0)                       # the exporting Blender is past its start, waiting
+        parent.kill()                         # nothing of the add-on runs
+        parent.wait(timeout=30)
+        deadline = time.monotonic() + 20
+        while left and batch_export._alive(left["child"]) is not False and time.monotonic() < deadline:
+            time.sleep(0.2)
+        return left
+
+    left = killed_midway("killed")
+    check("a Blender exporting a file ends when the Blender that started it is killed",
+          left and batch_export._alive(left["child"]) is False, left)
+    staging, work = Path(left.get("staging", "none")), Path(left.get("work", "none"))
+    check("... and what it was working in is left behind, each folder holding a note of who made it",
+          staging.exists() and work.exists() and (staging / batch_export.OWNER).exists(), left)
+    note = (staging / batch_export.OWNER).read_text(encoding="utf-8") if staging.exists() else "{}"
+    owner = json.loads(note).get("host", "")
+    machine = batch_export._machine_id()
+    check("... a note that names the machine by a digest, not by its name or its id",
+          owner == batch_export._host() and len(owner) == 32 and machine and machine not in note.casefold()
+          and platform.node().casefold() not in owner, note)
+    lone = killed_midway("killed_no_job", no_job=True)          # its batch removes what the first one left
+    check("... and without the Windows job object too: its own watch on that Blender ends it",
+          lone and batch_export._alive(lone["child"]) is False and not staging.exists(), lone)
+    staging, work = Path(lone.get("staging", "none")), Path(lone.get("work", "none"))
+    pid = left.get("parent", 0)
+    kept = []
+
+    def made(where, name, owner=None, file=None):
+        p = where / name
+        p.mkdir()
+        kept.append(p)
+        if owner is not None:
+            (p / batch_export.OWNER).write_text(json.dumps(owner), encoding="utf-8")
+        if file:
+            (p / file).write_text("keep me", encoding="utf-8")
+        return p
+    host = batch_export._host()
+    here = {"format": 1, "host": host, "kind": batch_export.STAGING}
+    was = tempfile.tempdir
+    try:
+        tempfile.tempdir = str(temp)
+        made(crash, f"{batch_export.STAGING}{batch_export.BACKUP}{pid}_abcdefgh", file="Ada.fbx")    # a backup
+        made(crash, f"{batch_export.STAGING}{batch_export.BACKUP}{pid}_hollow00")                    # an empty one
+        made(crash, f"{batch_export.STAGING}0_abcdef", file="Ada.fbx")           # as tempfile named one before this
+        made(crash, f"{batch_export.STAGING}{pid}_family00", file="photo.jpg")   # no note, though named as ours
+        made(crash, f"{batch_export.STAGING}{pid}_another0", {**here, "host": host + "-other", "pid": pid},
+             "Ada.fbx")                                                          # another machine's, shared folder
+        made(crash, f"{batch_export.STAGING}{os.getppid()}_runs0000", {**here, "pid": os.getppid()}, "Ada.fbx")
+        made(crash, f"{batch_export.STAGING}²_abcdefgh", file="x")               # names that aren't process ids
+        made(crash, f"{batch_export.STAGING}{'9' * 25}_abcdefgh", file="x")
+        made(temp, f"{batch_export.WORK}²_abcdefgh", file="x")
+        made(temp, f"{batch_export.WORK}{'9' * 25}_abcdefgh", file="x")
+        made(temp, f"{batch_export.WORK}0_family00", file="photo.jpg")
+        made(crash, f"{batch_export.STAGING}{pid}_samename", {**here, "host": platform.node().casefold(), "pid": pid},
+             "Ada.fbx")                                       # a machine with this one's name, but not its id
+        st = set_list([bea], crash, animation=False)
+        r, msg = run()
+        check("the next batch removes what the killed one left: its staging and its work folders",
+              r == {"FINISHED"} and lone and not staging.exists() and not work.exists(), msg)
+        check("... but nothing it can't tell is a folder this machine's batches made for a Blender that has ended: "
+              "backups, names of another form or without the note, another machine's (one with this one's name "
+              "too), a Blender's that runs",
+              all(p.exists() for p in kept) and all((p / "Ada.fbx").exists() for p in kept[:1] + kept[4:6])
+              and (early / "Ada.fbx").read_text(encoding="utf-8") == "the earlier export",
+              [p.name for p in kept if not p.exists()])
+    finally:
+        tempfile.tempdir = was
+        for p in kept:
+            shutil.rmtree(p, ignore_errors=True)
+    ended = batch_export._mkdtemp(batch_export.STAGING, crash)           # a folder of a Blender that has ended
+    note = json.loads((ended / batch_export.OWNER).read_text(encoding="utf-8"))
+    batch_export._in_use.discard(str(ended))
+    gone = ended.with_name(f"{batch_export.STAGING}{pid}_{ended.name[-8:]}")
+    ended.rename(gone)
+    (gone / batch_export.OWNER).write_text(json.dumps({**note, "pid": pid}), encoding="utf-8")
+    host_was = batch_export._HOST
+    try:
+        batch_export._HOST = ""                   # a machine whose id can't be read
+        batch_export.sweep(crash)
+        unknown = gone.exists()
+    finally:
+        batch_export._HOST = host_was
+    batch_export.sweep(crash)
+    check("a machine whose id can't be read sweeps nothing: the folder of a Blender that has ended is kept, and "
+          "removed once the id is known", unknown and not gone.exists(), gone.name)
+
+    # ------------------------------------------------------------ a Blender that can't watch the one that started it
+    boot_was = batch_export._BOOT
+    batch_export._BOOT = boot_was.replace("    job = json.load(f)\n", "    job = json.load(f)\njob['parent'] = 0\n")
+    try:
+        st = set_list([bea], exp, animation=False)
+        before = snapshot(exp / "Bea")
+        r, msg = run()
+    finally:
+        batch_export._BOOT = boot_was
+    s, m = status(st, "Bea.blend")
+    check("a Blender that can't watch the Blender that started it doesn't export: the file fails, saying so, and "
+          "its folder is as it was", s == "FAILED" and "wouldn't end with this one" in m
+          and snapshot(exp / "Bea") == before and not leftovers(exp), f"{s}: {m}")
+
+    # ------------------------------------------------------------ a Blender that doesn't stop when it is told to
+    class Stubborn:
+        """A process that outlives the kill until told otherwise."""
+        pid = 4242
+        ended = False
+
+        def kill(self):
+            pass
+
+        def poll(self):
+            return 0 if Stubborn.ended else None
+
+        def wait(self, timeout=None):
+            if not Stubborn.ended:
+                raise subprocess.TimeoutExpired("blender", timeout)
+            return 0
+    st = set_list([ada, bea], exp, animation=False)
+    jobs, where, options = batch_export.plan(bpy.context)
+    batch = batch_export.Batch(jobs, where, options)
+    wait_was, batch_export.STOP_WAIT = batch_export.STOP_WAIT, 0.1
+    try:
+        batch.current = 0
+        batch.staging = batch_export._mkdtemp(batch_export.STAGING, exp)
+        (batch.staging / "Ada.fbx").write_text("being written", encoding="utf-8")
+        batch.proc = Stubborn()
+        batch._set(0, "RUNNING")
+        batch.cancel()
+        held = batch.staging, batch.stopping[0][1] if batch.stopping else None
+        waits = batch.poll()
+        check("a Blender that hasn't ended once stopped: its staging folder is kept, and nothing else starts until "
+              "it ends", waits and held[1] is not None and held[1].exists() and jobs[1].status == "CANCELLED"
+              and batch.proc is None, [(j.status, j.message) for j in jobs])
+        Stubborn.ended = True
+        check("... then its folder is removed and the batch ends", not batch.poll() and held[1] is not None
+              and not held[1].exists()
+              and not leftovers(exp) and not batch.work.exists(), leftovers(exp))
+        for count in (2, 1):           # the Time Limit reached, by a Blender that doesn't stop either
+            Stubborn.ended = False
+            st = set_list([ada, bea][:count], exp, animation=False)
+            jobs, where, options = batch_export.plan(bpy.context)
+            batch = batch_export.Batch(jobs, where, options, time_limit=0.5)
+            batch.current = 0
+            batch.staging = batch_export._mkdtemp(batch_export.STAGING, exp)
+            (batch.staging / "Ada.fbx").write_text("being written", encoding="utf-8")
+            batch.proc = Stubborn()
+            batch.started = time.monotonic() - 1.0
+            batch._set(0, "RUNNING")
+            held = batch.stopping[0][1] if batch.poll() and batch.stopping else None
+            check(f"the Time Limit reached by a Blender that doesn't stop ({count} file{'s' * (count > 1)}): the file "
+                  "fails, its staging folder is kept, and nothing else starts and the batch doesn't end until it does",
+                  held is not None and held.exists() and batch.poll() and batch.proc is None
+                  and jobs[0].status == "FAILED" and all(j.status == "WAITING" for j in jobs[1:])
+                  and batch.work.exists(), [(j.status, j.message[:60]) for j in jobs])
+            Stubborn.ended = True
+            batch.time_limit = 300.0           # the next file, a real export, has the time it needs
+            batch.wait()
+            check(f"... then its folder is removed and the batch goes on to its end ({count})",
+                  held is not None and not held.exists() and all(j.status == "DONE" for j in jobs[1:])
+                  and not leftovers(exp), [(j.status, j.message[:60]) for j in jobs])
+            batch_export._remove(batch.work)
+        give_was, batch_export.STOP_GIVE_UP = batch_export.STOP_GIVE_UP, 0.3
+        try:
+            for how in ("cancel", "abort"):       # a Blender that still runs once the batch gives up waiting for it
+                Stubborn.ended = False
+                st = set_list([ada], exp, animation=False)
+                jobs, where, options = batch_export.plan(bpy.context)
+                batch = batch_export.Batch(jobs, where, options)
+                batch.current = 0
+                batch.staging = batch_export._mkdtemp(batch_export.STAGING, exp)
+                (batch.staging / "Ada.fbx").write_text("being written", encoding="utf-8")
+                held = batch.staging
+                batch.proc = Stubborn()
+                batch._set(0, "RUNNING")
+                if how == "cancel":
+                    batch.cancel()
+                    time.sleep(0.4)
+                    ended = not batch.poll()
+                else:
+                    batch.abort()
+                    ended = True
+                watched = [entry for entry in batch_export._orphans if entry[1] == held]
+                batch_export.sweep(exp)
+                check(f"a Blender still running when the batch gives up waiting ({how}): the batch ends, the Blender "
+                      "is still watched, and its staging folder kept, a sweep included",
+                      ended and watched and held.exists() and str(held) in batch_export._in_use
+                      and (how == "abort" or "didn't stop" in jobs[0].message), jobs[0].message[-160:])
+                Stubborn.ended = True
+                check(f"... then its folder is removed once it ends ({how})",
+                      batch_export._reap_orphans() is None and not held.exists() and not batch_export._orphans
+                      and str(held) not in batch_export._in_use and not leftovers(exp), leftovers(exp))
+        finally:
+            batch_export.STOP_GIVE_UP = give_was
+        Stubborn.ended = False                    # one given up on that ends while the next file exports
+        orphan = batch_export._mkdtemp(batch_export.STAGING, exp)
+        batch_export._adopt(Stubborn(), orphan)
+        st = set_list([bea], exp, animation=False)
+        jobs, where, options = batch_export.plan(bpy.context)
+        batch = batch_export.Batch(jobs, where, options)
+        batch.poll()
+        Stubborn.ended = True
+        batch.poll()
+        check("... and one that ends while the next file exports: its folder is removed then, not after",
+              jobs[0].status == "RUNNING" and not orphan.exists() and not batch_export._orphans,
+              [(j.status, j.message[:60]) for j in jobs])
+        batch.wait()
+    finally:
+        batch_export.STOP_WAIT = wait_was
+
+    # ------------------------------------------------------------ telling a status fails
+    st = set_list([ada, bea], exp, animation=False)
+    jobs, where, options = batch_export.plan(bpy.context)
+    calls = []
+
+    def fails(job):
+        calls.append(job.status)
+        if job.status != "WAITING":
+            raise RuntimeError("the list can't be told")
+    batch = batch_export.Batch(jobs, where, options, on_change=fails)
+    batch_export._active = batch
+    quiet = batch_export.traceback
+    batch_export.traceback = type("Quiet", (), {"print_exc": staticmethod(lambda: None)})
+    try:
+        while batch_export._tick() is not None:
+            time.sleep(0.1)
+    finally:
+        batch_export.traceback = quiet
+    check("a status that can't be told, while the batch runs and again while it stops: the batch ends, cleaned up, "
+          "and another can start", batch_export._active is None and not batch.work.exists() and not leftovers(exp)
+          and "RUNNING" in calls and batch.proc is None, calls)
+    batch_export._active = None
+
+    # ------------------------------------------------------------ nothing to write, a file where a folder goes
+    nothing = Path(tempfile.mkdtemp(prefix="nothing_", dir=out))
+    st = set_list([ada], nothing, dna=False, character=False, animation=True)
+    r, msg = run()
+    s, m = status(st, "Ada.blend")
+    check("only face curves, for a character without a head: the file fails, nothing written, no folder made",
+          s == "FAILED" and "nothing was written" in m and "has no head" in m and not any(nothing.iterdir()),
+          f"{s}: {m}")
+    try:
+        bpy.ops.mfb.batch_export()
+        raised = ""
+    except RuntimeError as exc:
+        raised = str(exc)
+    check("a script sees the batch fail when no file was exported: the operator raises, saying so",
+          r == {"CANCELLED"} and "no file was exported" in raised, raised.strip())
+    (nothing / "Cid").write_text("a file, not a folder", encoding="utf-8")
+    st = set_list([ada], nothing, folders=["Cid"], animation=False)
+    r, msg = run()
+    check("a file where a character's folder goes: refused before the start, nothing written",
+          r == {"CANCELLED"} and "is a file, where the folder Cid goes" in msg
+          and sorted(p.name for p in nothing.iterdir()) == ["Cid"], msg.strip())
+
+    # ------------------------------------------------------------ an output folder relative to the open file
+    elsewhere = out / "elsewhere"
+    elsewhere.mkdir(exist_ok=True)
+    shutil.copyfile(bea, elsewhere / "Bea.blend")
+    bpy.ops.wm.open_mainfile(filepath=str(ada))
+    st = set_list([ada, bea], exp, animation=False)
+    st.directory = "//exports"
+    kept = st.directory
+    st.directory = "//exports/"
+    kept_slash = st.directory
+    bpy.ops.wm.open_mainfile(filepath=str(elsewhere / "Bea.blend"))
+    st = set_list([ada, bea], kept, animation=False)    # as the preferences keep it (this suite's list is the window's)
+    _, where, _ = batch_export.plan(bpy.context)
+    st.directory = "//exports"
+    here = st.directory
+    check("an output folder given relative to the open file is kept as the full path it names then, whichever file "
+          "is open later", kept == str(files / "exports") and kept_slash == os.path.join(str(files / "exports"), "")
+          and where == files / "exports" and here == str(elsewhere / "exports"), f"{kept} / {kept_slash} / {where}")
+    bpy.ops.wm.read_homefile(use_empty=True)
+    clear()
+    st = set_list([ada, bea], exp, animation=False)
+    st.directory = "//exports"
+    r, msg = run()
+    check("... and one set while the open file isn't saved stays relative, and is refused",
+          st.directory == "//exports" and r == {"CANCELLED"} and "relative to a file" in msg, msg.strip())
+
+    # ------------------------------------------------------------ names that aren't ASCII
+    uni = out / "Dossier été ünï"
+    uni.mkdir(exist_ok=True)
+    clear()
+    stand_in("Zoë_rig")
+    zoe = save(uni / "Zoë Ann.blend")
+    clear()
+    exp_u = out / "Sortie ñ"
+    temp_u = out / "Temp ø"
+    temp_u.mkdir(exist_ok=True)
+    was = tempfile.tempdir
+    tempfile.tempdir = str(temp_u)            # the work folder, and the job file the Blender started is given
+    try:
+        st = set_list([zoe, bea], exp_u, animation=False)
+        r, msg = run()
+    finally:
+        tempfile.tempdir = was
+    s, m = status(st, "Zoë Ann.blend")
+    check("a file and folders whose names aren't ASCII: exported to the folder named after the file",
+          r == {"FINISHED"} and s == "DONE" and st.files[0].folder == "Zoë Ann"
+          and sorted(p.name for p in (exp_u / "Zoë Ann").iterdir()) == ["Zoë.fbx"] and "Zoë_rig: wrote Zoë.fbx" in m
+          and status(st, "Bea.blend")[0] == "DONE", f"{s}: {m}")
+    check("... and nothing left behind, in the output folder or the temporary one",
+          not leftovers(exp_u) and not any(temp_u.iterdir()), sorted(p.name for p in temp_u.iterdir()))
 
     # ------------------------------------------------------------ the body mask of Hidden Skin
     check("a character with covered skin marked is built", mask_ok)
