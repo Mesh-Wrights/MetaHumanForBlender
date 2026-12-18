@@ -46,6 +46,10 @@ graph = {0: X.Expression(0, "smileL"), 1: X.Expression(1, "smileR"), 2: X.Expres
 check("partner: by name, a corrective by its inputs, itself in the middle, None with no partner",
       M.partner(graph, 0) == 1 and M.partner(graph, 1) == 0 and M.partner(graph, 2) == 2
       and M.partner(graph, 10) == 11 and M.partner(graph, 12) == 12 and M.partner(graph, 3) is None)
+loop = {0: X.Expression(0, "smileL"), 1: X.Expression(1, "smileR"),
+        20: X.Expression(20, "a", [0, 21], True), 21: X.Expression(21, "b", [1, 20], True)}
+check("partner: a corrective that reads another (here in a loop) has none, without recursing",
+      M.partner(loop, 20) is None and M.partner(loop, 21) is None)
 
 # --------------------------------------------------------------------------- a grid of quads
 
@@ -100,10 +104,8 @@ check("side_mask: the vertices on one side of their partner, none in the middle"
 check("symmetrical_shape: the kept half as it was, the other its mirror, the middle without its sideways part",
       np.allclose(sym[keep], delta[keep]) and np.allclose(sym, M.mirrored_shape(sym, truth, 0))
       and np.allclose(sym[middle, 0], 0) and np.allclose(sym[middle, 1:], delta[middle, 1:]))
-half = M.symmetrical_shape(delta, truth, 0, keep, 0.5)
-other = ~keep & ~middle
-check("symmetrical_shape at Strength 0.5: the other half gets half the mirrored shape",
-      np.allclose(half[other], 0.5 * M.mirrored_shape(delta, truth, 0)[other]) and np.allclose(half[keep], delta[keep]))
+check("symmetrical_shape copies the half whole: no step at the middle line, whatever the move",
+      np.allclose(sym[~keep & ~middle], M.mirrored_shape(delta, truth, 0)[~keep & ~middle]))
 
 # --------------------------------------------------------------------------- the MetaHuman head
 

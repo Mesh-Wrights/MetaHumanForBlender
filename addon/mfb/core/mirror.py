@@ -61,14 +61,15 @@ def mirror_expression_name(name: str) -> str:
 
 def partner(graph, control: int) -> int | None:
     """The control of the expression on the other side (`graph`: core.expression.expression_graph); `control` itself
-    for one in the middle; None when the other side has no such expression. A corrective is matched by its inputs."""
+    for one in the middle; None when the other side has no such expression. A corrective is matched by its inputs, which
+    must be expressions: one that reads another corrective has none."""
     e = graph[control]
     if not e.is_psd:
         want = mirror_expression_name(e.name)
         return next((c for c, x in graph.items() if not x.is_psd and x.name == want), None)
     ins = []
-    for c in e.inputs:
-        p = partner(graph, c) if c in graph else None
+    for c in e.inputs:          # a corrective that reads another (which never fires, see expression.raw_inputs): none
+        p = partner(graph, c) if c in graph and not graph[c].is_psd else None
         if p is None:
             return None
         ins.append(p)
@@ -191,16 +192,16 @@ def mirrored_shape(delta: np.ndarray, table: np.ndarray, axis: int) -> np.ndarra
     return reflect(np.asarray(delta, np.float64)[table], axis)
 
 
-def symmetrical_shape(delta: np.ndarray, table: np.ndarray, axis: int, keep: np.ndarray,
-                      strength: float = 1.0) -> np.ndarray:
-    """(P, 3) a shape with the half `keep` (P bools: the vertices on the side copied from) copied onto the other half,
-    `strength` times; the middle vertices (their own partner) lose their sideways part. The kept half doesn't change."""
+def symmetrical_shape(delta: np.ndarray, table: np.ndarray, axis: int, keep: np.ndarray) -> np.ndarray:
+    """(P, 3) a shape with the half `keep` (P bools: the vertices on the side copied from) copied whole onto the other
+    half; the middle vertices (their own partner) lose their sideways part. The kept half doesn't change, and the
+    result is its own mirror."""
     delta = np.asarray(delta, np.float64)
     out = delta.copy()
     table = np.asarray(table, np.int64)
     middle = table == np.arange(len(table))
     other = ~keep & ~middle
-    out[other] = strength * mirrored_shape(delta, table, axis)[other]
+    out[other] = mirrored_shape(delta, table, axis)[other]
     out[middle, axis] = 0.0
     return out
 
