@@ -114,6 +114,65 @@ weights blend the rotations of the bones. A piece doesn't follow the garment's s
 modifiers (Cloth, Corrective Smooth) or a later edit of its shape: move the piece yourself, then click
 Update.
 
+### Dress another character: Refit to Character
+
+**Refit to Character** (under **Bind to Body**) makes a copy of your garments, made on one character,
+fitted to another character's body: each vertex keeps its distance to the skin, so cloth 5 mm above
+the first body is 5 mm above the other. MetaHuman bodies share one topology, so each point of one
+body has its match on another. The garments themselves don't change.
+
+1. **Assemble both characters** with LOD 0. Their LOD 0 bodies must have the same faces, in the same
+   vertex order: every MetaHuman body has them, unless its topology was edited.
+2. **Select the garments** made on the first character (bound to it with Bind to Body, or not bound
+   yet), in **Object Mode**.
+3. **Click Refit to Character** and choose the options:
+   - **From**: the character the garments were made on (by default, the rig they are bound to).
+   - **To**: the character to fit them to (by default, the active rig, or the only other one).
+   - **Keep Weights**: the copies keep the garments' own weights (painted by hand, say) instead of
+     taking the new body's. The new rig must deform with every joint they use: a garment weighted on
+     face joints can't keep its weights on a rig without the head's joints.
+   - **Copy From Head Too** and **Influences per Vertex**: without Keep Weights, as in Bind to Body.
+   - **Rigid Parts**: a vertex group whose separate parts (buttons, buckles, armour plates) are moved
+     and turned as a whole, so they keep their shape. Blank: none.
+   - **Loose At (mm)** and **Smooth Over (mm)**: where the cloth is loose, its moves are smoothed
+     along it, so that a skirt doesn't tear between the legs, where neighbouring vertices sit nearer
+     different legs. The smoothing grows from none on the skin to its full amount at **Loose At**
+     (20 mm) from it, and spreads over **Smooth Over** (50 mm; 0: no smoothing), however fine the
+     garment's mesh. A longer Smooth Over takes longer: the mouse cursor shows the progress.
+4. **Click OK.** The copies are named after the garment and the character (`Shirt_Bea`), go in the
+   garments' collections, are bound to the new rig, and are selected. The status bar says how much
+   their edges stretch: an edge's new length divided by its old one. It also names a garment that is
+   more than 100 mm from the first character's skin (as a median): check that you picked the
+   character it was made on as **From**.
+5. **Run the Penetration Report on the copies.** Where the new body leaves less room (armpits, inner
+   thighs), a copy can go under the skin or through itself. The report checks it against the skin,
+   and **Push Out** moves it back above. Check by eye that the cloth doesn't cross itself.
+
+Both bodies are read at rest, by their LOD 0 meshes' Basis, each in its own rig's space: where the
+characters stand and how they are posed doesn't matter, nor whether one was assembled in metres and
+the other in centimetres. A body reshaped in Blender counts as it is. When both characters have a
+LOD 0 head with the same faces, the heads are used too (a collar needs the neck above the seam); when
+only one has a head, the status bar says that only the bodies were used.
+
+The garments are read at rest too: their mesh, and each of their shape keys, which move with them.
+Each vertex goes from its nearest point on the first body to the same point on the other, and its
+offset from the skin turns as the skin turned there. Something far from the skin (a hat, a cape)
+moves with the skin nearest to it, and a very different body stretches the cloth. A copy keeps the
+garment's modifiers, drivers, materials and UVs. A modifier or a driver that reads the first
+character's rig, body or head (a Shrinkwrap on its body, a corrective shape key driven by its elbow)
+reads the other character's on the copy, and one that reads another garment refit with it reads that
+garment's copy. The settings a modifier holds are read too (a Cloth's collisions and forces, a Dynamic
+Paint canvas's brushes): a collection there, as on a Boolean, can't be swapped for the other
+character's, so one that holds the first character's objects is refused. When one character is in metres and the other in centimetres, the
+copy's modifiers have their distances in its units (a Shrinkwrap's offset, a Cloth's collision
+distance, a Collision's thickness); sizes inside a node tree or a texture, and a simulation's speeds
+and forces, aren't changed, and a distance past Blender's limit for it stays at that limit. The status
+bar names them all. Without Keep Weights, the copies are bound as Bind to Body binds them, with no hair
+band: bind hair again with Bind to Body and its **Hair** options. A piece bound with Bind to Garment
+and refit with its garment follows the garment's copy: with Keep Weights it keeps its own weights,
+otherwise it takes the copy's, with the options it was bound with. A piece refit without its garment
+has the new body's weights (or keeps its own), and the status bar says it no longer follows it.
+
 ### Check where the skin shows through: Penetration Report
 
 **Penetration Report** (under **Bind to Body**) finds the vertices of your meshes that go under
@@ -183,6 +242,10 @@ measures them as the Penetration Report does.
    - **Protect**: a vertex group whose vertices never move (a waistband, a seam): those with a
      weight above 0 in it. Blank: none. With several meshes, nothing is protected on one that has no
      such group.
+   - **Crossing Faces**: also push out the faces that cut through the skin while all their vertices
+     are outside it (a large face over the top of the head, say). Push Out moves their corners, and
+     the cloth around them, in up to six rounds, so some faces can still cross afterwards: the status
+     bar says how many. Off by default.
 3. **Click OK.** The status bar says how many vertices were pushed out and how many are still under
    the skin. The details are in the **Info** editor: the longest move, why a vertex stayed, the
    meshes left out.
@@ -192,6 +255,27 @@ place move together: a seam split for its UVs or its normals doesn't open, and a
 over the cloth (a pocket, a button) moves with it. Where the skin faces itself (between two fingers,
 under the arm) a vertex that can't get to the gap keeps the best place found, or stays where it is
 if none is better. No vertex that was above the skin ends under it.
+
+With **Crossing Faces** on, a face that crosses the skin with no vertex under it moves out by its
+corners. Push Out finds the point of the face deepest under the skin and moves its corners to take
+that point toward the gap above the skin, along the face's own normal, so its own move doesn't shear
+it. A corner that two faces share takes the longer of their moves, which tilts the other face; a move
+that would turn a face over is dropped. Then it measures
+the faces again and repeats, up to six times. It stops sooner once no face crosses, so a face that
+clears the skin may stay closer to it than the gap, and a round that leaves the crossing faces neither
+fewer nor less deep is given back.
+Each round measures the whole mesh, over every frame of the range, and so does each pass that gives
+back a push (below): after twelve passes in all, Push Out stops and keeps the last round that held.
+The cursor shows how many passes it has made.
+
+A protected corner doesn't move: the face's other corners move more. Pushing faces never undoes the
+vertices' push: a corner whose move would take a vertex back under the skin, at any frame of the
+range, or below the gap it was pushed to, stays where it was, and the face's other corners move. A
+face that crosses a thin part of the skin edgewise (an ear, the edge of a finger) asks no move of its
+own, as moving it along its normal can't clear it: it moves only with a face it shares a corner with,
+or with the cloth around. The Info log counts apart the faces left, and why. A large
+face over a curved skin may end up bent at its diagonal, because only its corners move: subdivide it
+for a smoother result.
 
 Over a range, each vertex is moved for its deepest frame only, so it may still be under the skin at
 another frame, or even a little deeper there than it was: the Info log counts those apart. A vertex
@@ -306,6 +390,48 @@ the mask's name.
   - *has a scale of zero*: fix the mesh's or the rig's scale.
 - **Bind to Garment is greyed out.** Select the pieces, then the garment last, in Object Mode.
   **Update** needs a piece, or a garment that has pieces, in the selection.
+- **Refit to Character refuses.** Nothing is made. Fix what the status bar names, then refit again:
+  - *don't have the same faces on the same vertices*: the two LOD 0 bodies don't share a topology,
+    or one character's was edited (the message names it then): assemble that character again;
+  - *has no LOD 0 body mesh*: assemble both characters with LOD 0;
+  - *is bound to …, not …*: pick that character as **From**, or bind the garment to it first;
+  - *uses joints that … doesn't have*: turn **Keep Weights** off, or refit to a character
+    assembled with its head and **Combine Skeletons**;
+  - *uses joints that don't deform on …* or *vertex groups … don't move it on …*: with Keep Weights,
+    the copy must move on the same joints as the garment. Turn Keep Weights off, or rename the vertex
+    groups that aren't weights;
+  - *modifier … reads …, which has no match on …*, or *reads the collection …*: the modifier reads an
+    object of the first character other than its rig, body and head (a garment, a LOD 1 body, an empty
+    under its rig, a mesh its rig deforms), or a collection that holds one (a Boolean's, or a Cloth's
+    collisions or forces).
+    Refit that garment with it, point the modifier at another object, apply it, or turn it off in the
+    viewport and in renders. One that is off is kept as it is, and the status bar names it;
+  - *… inside its node tree …*: a node in the Geometry Nodes tree reads an object of the first
+    character. The copy shares the tree, so it can't read the other's there: make the tree read it
+    through an input of the modifier, which Refit changes, or turn the modifier off;
+  - *driver of … reads …*: a driver of the garment, its mesh or its shape keys reads an object of the
+    first character that the other has no match for, or a joint or a property the other doesn't have.
+    Point it at another object, or mute it;
+  - *modifier … has its … animated or driven*: one character is in metres and the other in centimetres,
+    and keyframes or a driver set that distance, which would go back to the first character's units on
+    the copy. Remove or mute them, refit, then animate the copy's;
+  - *modifier … is bound to …*: a Surface Deform, Mesh Deform or Hook modifier is bound to the first
+    character as it was, and can't be bound again: apply it or turn it off;
+  - *is parented … by Bone*: parent the garment to the rig as an object (**Object → Parent →
+    Object**);
+  - *has a Mirror modifier*, *is moved by object constraints*, *has absolute shape keys*: as for
+    Bind to Body;
+  - *isn't in the view layer* or *isn't evaluated in the view layer*: show the garment's or the rig's
+    collection, or turn off its **Disable in Viewports**.
+- **A refit skirt tears or bunches between the legs.** Raise **Smooth Over**, or lower **Loose
+  At**, then refit again from the garment.
+- **The status bar says a garment is … mm from the skin.** Most of the garment is further than
+  100 mm from the first character's skin: it was made on another character, or it is far from the
+  body (a hat when only the bodies are used). Pick the right **From**, or check the copy by eye.
+- **A piece no longer follows its garment.** It was refit without the garment: select both and refit
+  again, or bind the piece to the copy of its garment with **Bind to Garment**. When the status bar
+  says the pieces *don't follow their garments' copies*, fix what it names on the garment's copy,
+  then bind them with Bind to Garment.
 - **Bind to Garment or Update refuses the garment.** Nothing is changed until every piece can be
   bound. Fix what the status bar names, then try again:
   - *isn't bound to a character's rig*: run Bind to Body on the garment first;
@@ -369,6 +495,18 @@ the mask's name.
 - **Push Out: "the skin or the rig changes…" or "… doesn't show where Push Out put it".** The skin,
   the rig or a mesh follows the vertices that were pushed, or the report (a driver, a constraint, a
   parent). Everything was given back: turn that link off, push, then turn it on again.
+- **Push Out: "… garment faces cross the skin with no vertex under it".** Turn on **Crossing Faces**
+  to push those faces out by their corners. If some still cross after that, the Info log says why:
+  - *"… can't be moved out by their corners free to move"*: a corner is protected, nearest an open
+    edge of the skin, or held back because moving it took the cloth back toward the skin or turned a
+    face over. Free that corner (take it out of the **Protect** group), or move the face by hand.
+  - *"… cross a thin part of the skin edgewise"*: the face cuts through an ear or the edge of a
+    finger. Move it by hand.
+  - *"subdivide … and push again"*: the rounds ran out, or the last one didn't help. Subdivide those
+    faces (in Edit Mode, select them and use **Subdivide**), then push again.
+- **Push Out: "… other faces cross it now".** Pushing the faces out, or the cloth around them, made
+  other faces cross the skin. They're counted apart from those that crossed before. Push again with
+  Crossing Faces on, or subdivide them.
 - **Push Out: some vertices stay under the skin, or are "short of the … mm gap".** The skin faces
   itself there (between the arm and the body at a bent elbow, between two fingers), or the pose folds
   the mesh so much that a move can't be carried back. Lower the gap, or fix those vertices by hand in

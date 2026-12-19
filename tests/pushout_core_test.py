@@ -6,7 +6,10 @@ On small skins whose answers are known (a flat patch, a right-angle recess, faci
 that moves between two frames): the iterated move, what a seed keeps when it can't reach the gap, inverse
 skinning with its checks, the field that moves the cloth around the seeds (no step between two seeds, split seams
 and separate pieces together, nothing pushed into the skin, at any frame), and the split of what stays under the
-skin. The nearest points come from a brute-force search here, in place of Blender's BVH tree. Lengths are in metres,
+skin, and the crossing faces: what a face that crosses the skin with its corners outside asks of them, along its
+normal, round after round until it is out, and how the cloth follows; over a thin part (a fin 2 mm thick), a face
+crossing it edgewise is left, and none is sheared, turned over or left deeper, a round that doesn't help being given
+back. The nearest points come from a brute-force search here, in place of Blender's BVH tree. Lengths are in metres,
 depths in mm.
 """
 import math
@@ -517,6 +520,396 @@ split = U.after(signed.min(0) < -P.UNDER_MM, tally.meshes["G"]["under"], seed, n
 check("each is reported still under at the other frame, with its depth and frame", split["seeds"].all()
       and abs(tally.worst["depth"] - 1.0) < 1e-4 and tally.worst["frame"] == 0 and tally.worst["vertex"] == 1,
       str(tally.worst))
+
+# --- crossing faces: a box pokes through a garment square of two triangles, whose four corners are outside it
+
+
+def box(lo, hi):
+    """A closed box skin from corner lo to corner hi, wound outward."""
+    (x0, y0, z0), (x1, y1, z1) = lo, hi
+    pts = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1),
+           (x0, y1, z1)]
+    return skin_of([(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], pts)
+
+
+grid = U.face_samples(4)
+check("face samples: (n + 1)(n + 2) / 2 points, the corners included, weights adding up to 1",
+      len(grid) == 15 and np.allclose(grid.sum(1), 1.0) and all((grid == c).all(1).any() for c in np.eye(3)))
+q_box = querier(box((-0.004, -0.004, -0.01), (0.004, 0.004, 0.003)))     # its top 3 mm up, 8 mm wide
+square = np.array([(-0.01, -0.01, 0.001), (0.01, -0.01, 0.001), (0.01, 0.01, 0.001), (-0.01, 0.01, 0.001)])
+halves = np.array([(0, 1, 2), (0, 2, 3)])
+
+
+def lowest(points, corners=halves, n=40):
+    """The lowest clearance, in mm, of the triangles sampled n steps along a side."""
+    b_ = U.face_samples(n)
+    return min(q_box(b_ @ points[t])[0].min() for t in corners)
+
+
+check("the square's corners are outside the box, and its faces cross it 2 mm under its top",
+      (q_box(square)[0] > 0).all() and abs(lowest(square) + 2.0) < 1e-9, f"{lowest(square):.3f}")
+d, left, deep = U.face_pushes(halves, square, np.ones(4, bool), q_box, 1.0, MM)
+moved = square + d
+check("face_pushes: the corners are asked to move up, along the faces' normal, none pushed into the box",
+      d.any(1).sum() >= 2 and (d[:, 2] >= 0).all() and not d[:, :2].any() and not left.any()
+      and (q_box(moved)[0] > 0).all(), str((d * MM).round(3)))
+check("... and each face's depth is its deepest sample's, 2 mm", np.allclose(deep, 2.0), str(deep))
+at, rounds = square.copy(), 0
+while lowest(at) < 0 and rounds < U.FACE_ROUNDS:
+    d, _, _ = U.face_pushes(halves, at, np.ones(4, bool), q_box, 1.0, MM)
+    at, rounds = at + d, rounds + 1
+check(f"round after round, the faces leave the box: none crosses it after {rounds} of {U.FACE_ROUNDS} rounds",
+      lowest(at) > 0 and rounds <= U.FACE_ROUNDS, f"{lowest(at):.3f} mm, the corners {(at[:, 2] * MM).round(3)}")
+d, left, _ = U.face_pushes(halves, square, np.zeros(4, bool), q_box, 1.0, MM)
+check("protected corners: nothing is asked, and both faces are told apart as left, held",
+      not d.any() and (left == U.LEFT_HELD).all())
+free = np.array([False, True, True, True])
+d, left, _ = U.face_pushes(halves, square, free, q_box, 1.0, MM)
+check("a fixed corner: it isn't asked to move, the others are", not d[0].any() and d[1:].any())
+far = square + (0.0, 0.0, 0.01)
+d, left, deep = U.face_pushes(halves, far, np.ones(4, bool), q_box, 1.0, MM)
+check("faces above the skin ask for nothing", not d.any() and not left.any() and not deep.any())
+
+# --- solve with what crossing faces ask: the corner keeps it, the cloth around follows within the falloff
+pts, links = sheet(0.008, 0.001, 0.002)
+pts = pts.astype(np.float32).astype(float)
+centre = int(np.argmin(np.linalg.norm(pts[:, :2], axis=1)))
+frames = [shown(pts, q_flat)]
+none_ = np.zeros(len(pts), bool)
+push_, at_ = np.zeros((len(pts), 3)), np.full(len(pts), -1, np.int64)
+push_[centre], at_[centre] = (0.0, 0.0, 0.003), 0
+m = U.solve(pts, links, frames, none_, np.zeros(len(pts), np.int64), none_, 1.0, 0.004, MM, pushes=(push_, at_)) * MM
+r = np.linalg.norm(pts[:, :2] - pts[centre, :2], axis=1)
+check("solve with a push: the corner moves by it, within float32", np.allclose(m[centre], (0, 0, 3.0), atol=1e-4),
+      str(m[centre]))
+ring = m[(r > 0) & (r < 0.002), 2]
+check("... the cloth within the falloff follows, less and less, and beyond it nothing moves",
+      (ring > 0.1).all() and (ring < 3.0).all() and not m[r > 0.0045].any(), f"{ring.min():.3f} to {ring.max():.3f}")
+fixed_ = none_.copy()
+fixed_[centre] = True
+m = U.solve(pts, links, frames, none_, np.zeros(len(pts), np.int64), fixed_, 1.0, 0.004, MM, pushes=(push_, at_))
+check("... a fixed corner isn't moved, nor the cloth for it", not m.any())
+first = U.solve(pts, links, frames, none_, np.zeros(len(pts), np.int64), none_, 1.0, 0.004, MM, pushes=(push_, at_))
+nb = int(np.argmin(np.where(r > 0, r, np.inf)))           # a neighbour the cloth moved
+then_, at2 = push_.copy(), at_.copy()
+then_[nb], at2[nb] = first[nb] + (0.0, 0.0, 0.001), 0     # the next round asks it for 1 mm more than it shows
+m = U.solve(pts, links, frames, none_, np.zeros(len(pts), np.int64), none_, 1.0, 0.004, MM, pushes=(then_, at2)) * MM
+check("... a vertex the cloth moved, then asked for more: it keeps what the cloth gave it, plus what it is asked",
+      first[nb, 2] > 0 and np.allclose(m[nb], first[nb] * MM + (0, 0, 1.0), atol=1e-4) and np.allclose(m[centre],
+      (0, 0, 3.0), atol=1e-4), f"{first[nb, 2] * MM:.3f} mm, then {m[nb, 2]:.3f} mm")
+deep = pts.copy()
+deep[centre, 2] = -0.001                                  # a seed 1 mm under the skin, asked for 3 mm by a face
+sd_, fr_, _, _ = U.seeds([q_flat(deep)[0]], [q_flat(deep)[1]], none_)
+m = U.solve(deep, links, [shown(deep, q_flat)], sd_, fr_, none_, 1.0, 0.004, MM, pushes=(push_, at_)) * MM
+check("... a seed asked by a face takes that as its whole move, its own included", sd_[centre]
+      and np.allclose(m[centre], (0, 0, 3.0), atol=1e-4), str(m[centre]))
+m = U.solve(pts, links, frames, none_, np.zeros(len(pts), np.int64), none_, 1.0, 0.004, MM)
+check("... and without pushes, nothing moves (no vertex under the skin)", not m.any())
+
+# --- a face push never undoes the vertex pass: two balls, a seed in the first, its face through the second
+def balls(*specs):
+    """A skin query for balls ((centre, radius), ...) in metres: the signed distance to the nearest, in mm, and its
+    outward normal."""
+    centres, radii = np.array([c for c, _ in specs], float), np.array([r for _, r in specs], float)
+
+    def query(points):
+        pts = np.asarray(points, float).reshape(-1, 3)
+        off = pts[:, None, :] - centres[None]
+        dist = np.linalg.norm(off, axis=2) - radii
+        k = np.argmin(dist, axis=1)
+        o = off[np.arange(len(pts)), k]
+        return dist[np.arange(len(pts)), k] * MM, np.zeros(len(pts), bool), o / np.linalg.norm(o, axis=1)[:, None]
+    return query
+
+
+q_balls = balls(((0.0, -0.005, 0.0), 0.010), ((0.026, 0.0, 0.0), 0.010))
+tri = np.array([(0.006, -0.005, 0.0), (0.040, 0.01675, 0.010), (0.040, 0.01675, -0.010)])
+tri_edges, one_tri, none3 = np.array([(0, 1), (1, 2), (2, 0)]), np.array([(0, 1, 2)]), np.zeros(3, bool)
+f0 = shown(tri, q_balls)
+sd3, fr3, fz3, _ = U.seeds([f0.signed], [f0.ambiguous], none3)
+moves3 = U.solve(tri, tri_edges, [f0], sd3, fr3, fz3, 1.0, 0.0, MM)
+check("two balls: the seed starts 4 mm in the first, the vertex pass takes it 1 mm out, its face crosses the second",
+      sd3.tolist() == [True, False, False] and abs(f0.signed[0] + 4.0) < 1e-9
+      and abs(q_balls(tri + moves3)[0][0] - 1.0) < 0.05
+      and q_balls(U.face_samples(40) @ (tri + moves3))[0].min() < -P.UNDER_MM, f"{q_balls(tri + moves3)[0][0]:.3f}")
+push3, frame3, refused3, lows = np.zeros((3, 3)), np.full(3, -1, np.int64), np.zeros(3, bool), []
+for _ in range(U.FACE_ROUNDS):                            # as Push Out does: ask, solve with the pushes, measure
+    d, left, _ = U.face_pushes(one_tri, tri + moves3, ~refused3, q_balls, 1.0, MM)
+    if not d.any():
+        break
+    asked = d.any(1)
+    push3[asked], frame3[asked] = moves3[asked] + d[asked], 0
+    gone = np.zeros(3, bool)
+    moves3 = U.solve(tri, tri_edges, [f0], sd3, fr3, fz3, 1.0, 0.0, MM, pushes=(push3, frame3), dropped=gone)
+    refused3 |= gone
+    push3[gone], frame3[gone] = 0.0, -1
+    lows.append(q_balls(tri + moves3)[0][0])
+lowest3 = q_balls(U.face_samples(40) @ (tri + moves3))[0].min()
+check("... the push that would take the seed back in is dropped: it stays at the gap, the others take the face out",
+      refused3[0] and min(lows) >= 1.0 - U.TOL_MM - 1e-9 and lowest3 > 0,
+      f"the seed at {np.round(lows, 3)} mm, the face at least {lowest3:.3f} mm")
+pts, links = sheet(0.008, 0.001, 0.002)
+pts = pts.astype(np.float32).astype(float)
+push_, at_ = np.zeros((len(pts), 3)), np.full(len(pts), -1, np.int64)
+push_[centre], at_[centre] = (0.0, 0.0, -0.004), 0       # into the floor, 2 mm below it
+gone = np.zeros(len(pts), bool)
+m = U.solve(pts, links, [shown(pts, q_flat)], none_, np.zeros(len(pts), np.int64), none_, 1.0, 0.004, MM,
+            pushes=(push_, at_), dropped=gone)
+check("... a push that takes a vertex under the skin is dropped, and nothing moves for it", gone[centre]
+      and gone.sum() == 1 and not m.any())
+
+# --- nor at another frame, by its falloff: a seed 4 mm under a floor at frame 0, under a small ball's edge at frame 1
+q_two = [balls(((0.0, 0.0, -1.0), 1.0), ((0.012, 0.0, -0.001), 0.008)),     # a floor, a ball poking 7 mm out of it
+         balls(((0.0, 0.0, 0.0041), 0.003))]                                  # a ball just above the seed
+two = np.array([(0.0, 0.0, -0.004), (0.004, 0.0, 0.001), (0.018, -0.008, 0.001), (0.018, 0.008, 0.001)])
+two_edges, two_face, none4 = np.array([(0, 1), (1, 2), (2, 3), (3, 1)]), np.array([(1, 2, 3)]), np.zeros(4, bool)
+f2 = [shown(two, q) for q in q_two]
+sd4, fr4, fz4, _ = U.seeds([f.signed for f in f2], [f.ambiguous for f in f2], none4)
+pass4 = U.solve(two, two_edges, f2, sd4, fr4, fz4, 1.0, 0.014, MM)
+floors4 = [U.base(*q(two + pass4)[:2], sd4 & (fr4 == fi), 1.0) for fi, q in enumerate(q_two)]
+left_by_pass = [q(two + pass4)[0][0] for q in q_two]
+
+
+def face_rounds(co, edges, face, queries, gap, radius, check_floors, drop=True, turn=False):
+    """Push Out's rounds on a garment without bones, a skin query per frame, the faces pushed at frame 0: the vertex
+    pass, then the face rounds, each measured at every frame against where the vertex pass left the vertices
+    (`check_floors`), and with `turn` for faces turned over since (`turned`); `drop`: as `solve` does, or not at all.
+    (The moves after the vertex pass, after the rounds, the pushes refused, each measurement's vertices gone lower.)"""
+    frames = [shown(co, q) for q in queries]
+    n = len(co)
+    sd, fr, fz, _ = U.seeds([f.signed for f in frames], [f.ambiguous for f in frames], np.zeros(n, bool))
+    first = U.solve(co, edges, frames, sd, fr, fz, gap, radius, MM)
+    floors = [U.base(*q(co + first)[:2], sd & (fr == fi), gap) for fi, q in enumerate(queries)]
+    m_, push, frame, refused, seen_ = first, np.zeros((n, 3)), np.full(n, -1, np.int64), np.zeros(n, bool), []
+    for _ in range(U.FACE_ROUNDS):
+        d, _, _ = U.face_pushes(face, co + m_, ~refused, queries[0], gap, MM)
+        if not d.any():
+            break
+        asked = d.any(1)
+        push[asked], frame[asked] = m_[asked] + d[asked], 0
+        while True:
+            gone = np.zeros(n, bool)
+            m_ = U.solve(co, edges, frames, sd, fr, fz, gap, radius, MM, pushes=(push, frame),
+                         dropped=gone if drop else None)
+            worse = np.any([U.below(*q(co + m_)[:2], fl) for q, fl in zip(queries, floors)], axis=0)
+            if turn:
+                worse |= U.turned(co + first, co + m_, face)
+            bad = U.undone([f.points for f in frames], worse, frame, radius) if check_floors else np.zeros(n, bool)
+            seen_.append(worse)
+            refused |= gone | bad
+            push[gone | bad], frame[gone | bad] = 0.0, -1
+            if not bad.any():
+                break
+    return first, m_, refused, seen_
+
+
+_, m_old, _, _ = face_rounds(two, two_edges, two_face, q_two, 1.0, 0.014, False)
+check("two frames: the vertex pass leaves the seed 1 mm out at frame 0 and 0.1 mm out at frame 1; a face push's "
+      "falloff alone takes it under the skin at frame 1, above its depth at rest", sd4.tolist() == [True, False,
+      False, False] and np.allclose(left_by_pass, (1.0, 0.1), atol=0.01) and q_two[1](two + m_old)[0][0] < -0.5
+      and abs(f2[0].signed[0] + 4.0) < 1e-9, f"{np.round(left_by_pass, 3)}, then {q_two[1](two + m_old)[0][0]:.3f}")
+_, m4, refused4, seen4 = face_rounds(two, two_edges, two_face, q_two, 1.0, 0.014, True)
+at_end = [q(two + m4)[0][0] for q in q_two]
+lowest4 = q_two[0](U.face_samples(40) @ (two + m4)[two_face[0]])[0].min()
+check("... with the vertex pass as the floor, the push whose falloff reaches it is dropped: the seed stays as that "
+      "pass left it, and the other corners take the face out", seen4[0][0] and refused4.tolist() == [False, True,
+      False, False] and at_end[0] >= 1.0 - U.TOL_MM and at_end[1] > 0.0 and lowest4 > 0.0,
+      f"the seed at {np.round(at_end, 3)} mm, the face at least {lowest4:.3f} mm")
+# a seed the vertex pass takes just out, short of a 0.5 mm gap (+0.005 mm), between two balls 0.505 mm apart
+q_narrow = balls(((0.0, 0.0, -0.010), 0.010), ((0.0, 0.0, 0.010505), 0.010))
+narrow, no_edges = np.array([(0.0, 0.0, -0.001)]), np.zeros((0, 2), np.int64)
+f5 = [shown(narrow, q_narrow)]
+sd5, fr5, fz5, _ = U.seeds([f5[0].signed], [f5[0].ambiguous], np.zeros(1, bool))
+first5 = U.solve(narrow, no_edges, f5, sd5, fr5, fz5, 0.5, 0.0, MM)
+push5 = first5 + (0.0, 0.0, -0.00004)                    # a face asks it 0.04 mm lower: under the skin, by 0.035 mm
+gone5 = np.zeros(1, bool)
+m5 = U.solve(narrow, no_edges, f5, sd5, fr5, fz5, 0.5, 0.0, MM, pushes=(push5, np.zeros(1, np.int64)),
+             dropped=gone5)
+check("a seed left just out, short of the gap: a push that takes it under, though less than 0.05 mm lower, is dropped",
+      abs(q_narrow(narrow + first5)[0][0] - 0.005) < 1e-3 and q_narrow(narrow + push5)[0][0] < -P.UNDER_MM
+      and gone5[0] and np.array_equal(m5, first5), f"{q_narrow(narrow + first5)[0][0]:.4f}, the push to "
+      f"{q_narrow(narrow + push5)[0][0]:.4f}, then {q_narrow(narrow + m5)[0][0]:.4f} mm")
+fl = U.base(np.array([-2.0, 0.5, 1.2, 3.0, 0.4, 0.005]), np.array([0, 0, 0, 0, 1, 0], bool),
+            np.array([0, 0, 1, 1, 1, 1], bool), 1.0)
+check("base: under, 0.05 mm deeper; another vertex, not under; a seed at its frame, 0.05 mm under the gap or where it "
+      "is, but never under the skin (+0.005 mm: not under)",
+      np.allclose(fl, (-2.05, -P.UNDER_MM, 0.95, 0.95, -P.UNDER_MM, -P.UNDER_MM))
+      and fl.dtype == np.float32, str(fl))
+check("below: what goes lower than its floor, measured; the seed left at +0.005 mm, 0.03 mm under", U.below(
+      np.array([-2.1, -0.02, 0.9, 0.96, -5.0, -0.03]),
+      np.array([0, 0, 0, 0, 1, 0], bool), fl).tolist() == [True, True, True, False, False, True])
+pts_u = [np.array([(0.0, 0, 0), (0.005, 0, 0), (0.05, 0, 0), (0.1, 0, 0)])]
+worse_u = np.array([True, False, False, False])
+check("undone: the pushes whose falloff reaches a vertex gone lower, not those beyond it",
+      U.undone(pts_u, worse_u, np.array([-1, 0, 0, -1]), 0.014).tolist() == [False, True, False, False])
+check("... a pushed vertex gone lower drops its own push; none in reach: every push is dropped",
+      U.undone(pts_u, worse_u, np.array([0, -1, 0, -1]), 0.014).tolist() == [True, False, False, False]
+      and U.undone(pts_u, worse_u, np.array([-1, -1, 0, 0]), 0.014).tolist() == [False, False, True, True])
+
+# --- the samples are measured in batches: the same moves, whatever the batch
+d_one, left_one, deep_one = U.face_pushes(halves, square, np.ones(4, bool), q_box, 1.0, MM)
+batch, U.FACE_BATCH = U.FACE_BATCH, 7                     # fewer than one face's samples: a face at a time
+d_few, left_few, deep_few = U.face_pushes(halves, square, np.ones(4, bool), q_box, 1.0, MM)
+U.FACE_BATCH = batch
+check("batches: a face at a time asks the shared corners the same moves as all at once",
+      np.allclose(d_one, d_few, rtol=0, atol=1e-15) and np.array_equal(left_one, left_few) and d_one.any()
+      and np.array_equal(deep_one, deep_few))
+
+# --- a thin part: a fin 2 mm thick and 20 mm wide, the edge of an ear or a finger, that faces cross edgewise
+
+
+def closest_on_triangles(p, tris):
+    """(N, T, 3) Ericson's closest points of the points p (N, 3) on each triangle of tris (T, 3, 3), as
+    closest_on_triangle finds them, for many points at once."""
+    p = np.asarray(p, float)[:, None, :]
+    a, b, c = (np.asarray(tris, float)[None, :, k] for k in range(3))
+    ab, ac, ap, bp, cp = b - a, c - a, p - a, p - b, p - c
+    d1, d2, d3, d4, d5, d6 = ((x * y).sum(-1) for x, y in ((ab, ap), (ac, ap), (ab, bp), (ac, bp), (ab, cp),
+                                                            (ac, cp)))
+    va, vb, vc = d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2
+    with np.errstate(divide="ignore", invalid="ignore"):
+        den = 1.0 / (va + vb + vc)
+        on_ab = a + (d1 / (d1 - d3))[..., None] * ab
+        on_ac = a + (d2 / (d2 - d6))[..., None] * ac
+        on_bc = b + ((d4 - d3) / ((d4 - d3) + (d5 - d6)))[..., None] * (c - b)
+        inside = a + ab * (vb * den)[..., None] + ac * (vc * den)[..., None]
+    a, b, c = (np.broadcast_to(x, inside.shape) for x in (a, b, c))
+    cases = [(d1 <= 0) & (d2 <= 0), (d3 >= 0) & (d4 <= d3), (vc <= 0) & (d1 >= 0) & (d3 <= 0),
+             (d6 >= 0) & (d5 <= d6), (vb <= 0) & (d2 >= 0) & (d6 <= 0), (va <= 0) & ((d4 - d3) >= 0) & ((d5 - d6) >= 0)]
+    out = inside
+    for cond, at in reversed(list(zip(cases, (a, b, on_ab, c, on_ac, on_bc)))):
+        out = np.where(cond[..., None], at, out)
+    return out
+
+
+def fast_querier(skin):
+    """querier's answers, worked out for all the points at once."""
+    def query(points):
+        p = np.asarray(points, float).reshape(-1, 3)
+        q = closest_on_triangles(p, skin.points[skin.tris])
+        d = np.linalg.norm(p[:, None] - q, axis=2)
+        ti = np.argmin(d, axis=1)
+        return skin.classify(p, q[np.arange(len(p)), ti], ti, MM, normals=True)
+    return query
+
+
+fin = box((-0.001, -0.010, -0.010), (0.001, 0.010, 0.010))
+q_fin, q_fin_slow = fast_querier(fin), querier(fin)
+probe = np.random.default_rng(3).uniform(-0.012, 0.012, (200, 3)) * (0.25, 1, 1)
+check("the fin's skin query, all points at once: the same as one point at a time",
+      all(np.allclose(x, y, atol=1e-9) for x, y in zip(q_fin(probe), q_fin_slow(probe))))
+big = np.array([(-0.03, -0.03, 0.0), (0.03, -0.03, 0.0), (0.03, 0.03, 0.0), (-0.03, 0.03, 0.0)])
+d, left, deep = U.face_pushes(halves, big, np.ones(4, bool), q_fin, 1.0, MM)
+check("a 60 mm square through the fin edgewise, its corners outside: nothing is asked, both faces left as edgewise, "
+      "1 mm deep", (q_fin(big)[0] > 0).all() and not d.any() and (left == U.LEFT_EDGEWISE).all()
+      and np.allclose(deep, 1.0, atol=0.05), f"{left}, {deep}")
+d, left, deep = U.face_pushes(halves, big, np.array([False, True, True, True]), q_fin, 1.0, MM)
+check("... edgewise whatever its corners: a fixed one doesn't make it held", (left == U.LEFT_EDGEWISE).all())
+rim = big * (0.2, 0.2, 0) + (0.0, 0.0, 0.0096)              # a 12 mm square 0.4 mm under the fin's top
+d, left, deep = U.face_pushes(halves, rim, np.ones(4, bool), q_fin, 1.0, MM)
+check("a square just under the fin's top, flat: the samples under the top push it up, along its normal, out of the "
+      "fin", not left.any() and d.any() and not d[:, :2].any() and (d[:, 2] >= 0).all()
+      and min(q_fin(U.face_samples(40) @ (rim + d)[h])[0].min() for h in halves) > 0, str((d * MM).round(3)))
+
+
+def run_rounds(tri, query, gap=1.0):
+    """Push Out's face rounds on one triangle, all its corners free and nothing around it: ask, move, measure again;
+    a round that leaves it neither less crossing nor less deep (`lower`) is given back. (Where it ends, what it is left
+    as, its depth at the start and at the end, the largest part of a round's move in the plane the triangle had then,
+    in mm.)"""
+    one = np.array([(0, 1, 2)])
+    at = np.array(tri, float)
+    d, left, deep = U.face_pushes(one, at, np.ones(3, bool), query, gap, MM)
+    start = score = (int(deep[0] > 0), float(deep[0]))
+    sheared = 0.0
+    for _ in range(U.FACE_ROUNDS):
+        if not d.any():
+            break
+        n = np.cross(at[1] - at[0], at[2] - at[0])
+        n /= np.linalg.norm(n)
+        sheared = max(sheared, float(np.linalg.norm(d - np.outer(d @ n, n), axis=1).max()) * MM)
+        d2, left2, deep2 = U.face_pushes(one, at + d, np.ones(3, bool), query, gap, MM)
+        now = (int(deep2[0] > 0), float(deep2[0]))
+        if not U.lower(now, score):
+            break
+        at, d, left, score = at + d, d2, left2, now
+    return at, int(left[0]), start[1], score[1], sheared
+
+
+rng = np.random.default_rng(111)
+tris_, seen_ = [], 0
+while len(tris_) < 300:                                     # crossing the fin, the corners outside it
+    seen_ += 1
+    c0 = rng.uniform((-0.004, -0.013, -0.013), (0.004, 0.013, 0.013))
+    axes = np.linalg.qr(rng.normal(size=(3, 3)))[0]
+    size = rng.uniform(0.003, 0.008)
+    ang = rng.uniform(0, 2 * np.pi) + np.array([0.0, 2.1, 4.2]) + rng.uniform(-0.3, 0.3, 3)
+    t_ = c0 + size / 2 * (np.cos(ang)[:, None] * axes[0] + np.sin(ang)[:, None] * axes[1])
+    if (q_fin(t_)[0] > 0).all() and q_fin(U.face_samples(12) @ t_)[0].min() < -P.UNDER_MM:
+        tris_.append(t_)
+ends = [run_rounds(t_, q_fin) for t_ in tris_]
+flips = worse_ = cleared_ = edgewise_ = at_first_ = untouched_ = 0
+far_ = sheared_ = drift_ = 0.0
+for t_, (at, why, d0, d1, sh) in zip(tris_, ends):
+    n0, n1 = np.cross(t_[1] - t_[0], t_[2] - t_[0]), np.cross(at[1] - at[0], at[2] - at[0])
+    flips += n0 @ n1 <= 0
+    n0 /= np.linalg.norm(n0)
+    mv = at - t_
+    worse_ += d1 > d0 + 1e-9
+    cleared_ += d1 == 0.0
+    edgewise_ += why == U.LEFT_EDGEWISE
+    first_ = U.face_pushes(np.array([(0, 1, 2)]), t_, np.ones(3, bool), q_fin, 1.0, MM)[1][0] == U.LEFT_EDGEWISE
+    at_first_ += first_
+    untouched_ += first_ and not mv.any()
+    far_, sheared_ = max(far_, float(np.linalg.norm(mv, axis=1).max()) * MM), max(sheared_, sh)
+    drift_ = max(drift_, float(np.linalg.norm(mv - np.outer(mv @ n0, n0), axis=1).max()) * MM)
+check(f"300 random triangles of 3 to 8 mm crossing the fin: none turned over, none sheared (each round moves the "
+      f"corners along the triangle's normal), none deeper at the end; {cleared_} cleared, {edgewise_} left as "
+      f"crossing it edgewise ({at_first_} from the start, never moved)", not flips and sheared_ < 1e-9 and not worse_
+      and cleared_ > 0 and at_first_ > 0 and untouched_ == at_first_, f"{flips} turned over, a round's move in the "
+      f"plane up to {sheared_:.2g} mm, {worse_} deeper; corners moved up to {far_:.2f} mm, the turn of the "
+      f"triangles taking them up to {drift_:.2f} mm across their first plane")
+tilted = np.array([(-0.012, -0.012, -0.012), (0.012, -0.012, 0.012), (0.012, 0.012, 0.012), (-0.012, 0.012, -0.012)])
+at_t, why_t, d0_t, d1_t, _ = run_rounds(tilted[[0, 1, 2]], q_fin)
+d_t, left_t, _ = U.face_pushes(np.array([(0, 1, 2)]), tilted[[0, 1, 2]], np.ones(3, bool), q_fin, 1.0, MM)
+check("a face at 45 degrees through the fin: asked to move along its normal, and as that leaves it no less deep, the "
+      "round is given back", d_t.any() and not left_t.any() and np.allclose(np.cross(d_t, (-1, 0, 1)), 0.0, atol=1e-15)
+      and np.array_equal(at_t, tilted[[0, 1, 2]]) and d1_t == d0_t, f"{d0_t:.3f} -> {d1_t:.3f} mm")
+# two triangles sharing corners over the fin, one flat, one nearly upright: each asks along its own normal
+pair = np.array([(-0.006, -0.006, 0.0096), (0.006, -0.006, 0.0096), (0.006, 0.006, 0.0096), (-0.0001, 0.0001, 0.0115)])
+pair_edges = np.array([(0, 1), (1, 2), (2, 0), (2, 3), (3, 0)])
+_, m_free, _, _ = face_rounds(pair, pair_edges, halves, [q_fin], 3.0, 0.0, True)
+_, m_kept, refused_p, _ = face_rounds(pair, pair_edges, halves, [q_fin], 3.0, 0.0, True, turn=True)
+
+
+def normal_of(points, t=(0, 2, 3)):
+    p = points[list(t)]
+    n = np.cross(p[1] - p[0], p[2] - p[0])
+    return n / np.linalg.norm(n)
+
+
+check("two triangles sharing corners over the fin, one flat, one nearly upright: the moves their shared corners take, "
+      "the longest asked, turn the upright one over", normal_of(pair) @ normal_of(pair + m_free) < 0,
+      f"{normal_of(pair) @ normal_of(pair + m_free):.3f}")
+check("... with faces turned over since the vertex pass undoing the pushes, as Push Out does, none is turned over",
+      not U.turned(pair, pair + m_kept, halves).any() and refused_p.any()
+      and normal_of(pair) @ normal_of(pair + m_kept) > 0, f"{normal_of(pair) @ normal_of(pair + m_kept):.3f}, "
+      f"refused {refused_p.tolist()}")
+check("turned: the corners of a triangle whose normal turned 90 degrees or more, or lost its area; not one turned less",
+      U.turned(pair, pair[[2, 1, 0, 3]], halves).all() and not U.turned(pair, pair, halves).any()
+      and U.turned(pair, np.where(np.arange(4)[:, None] == 3, pair[[0]], pair), np.array([(0, 2, 3)])).tolist()
+      == [True, False, True, True] and not U.turned(pair, pair + (0, 0, 0.001) * np.arange(4)[:, None], halves).any())
+check("crossing_score: a polygon counts once over the frames and its triangles, at its deepest",
+      U.crossing_score([(np.array([7, 7]), np.array([0.4, 1.0])), (np.array([7]), np.array([0.8])),
+                        (np.array([7]), np.array([0.2]))]) == (1, 1.0)
+      and U.crossing_score([(np.array([1]), np.array([1.0])), (np.array([2]), np.array([1.0]))]) == (2, 2.0)
+      and U.crossing_score([]) == (0, 0.0))
+check("... so a round over a range that makes two faces cross where one crossed at three frames isn't lower",
+      not U.lower(U.crossing_score([(np.array([1]), np.array([1.0])), (np.array([2]), np.array([1.0]))]),
+                  U.crossing_score([(np.array([7]), np.array([1.0]))] * 3)))
+check("lower: fewer crossing faces, or as many and less deep by more than 0.05 mm, and neither more nor deeper",
+      U.lower((1, 2.0), (2, 2.0)) and U.lower((2, 1.9), (2, 2.0)) and not U.lower((2, 1.97), (2, 2.0))
+      and not U.lower((2, 2.0), (2, 2.0)) and not U.lower((1, 2.1), (2, 2.0)) and not U.lower((3, 1.0), (2, 2.0)))
 
 # --- what stays under after the push
 split = U.after(np.array([1, 1, 0, 1, 0], bool), np.array([1, 0, 1, 1, 0], bool), np.array([1, 1, 0, 0, 0], bool),

@@ -42,10 +42,12 @@ Pick a character from a gallery of your MetaHumans and click **Assemble**. In mo
 complete character: head and body, skin and eye textures, every level of detail, and a rig that's
 ready to animate. Then dress it in your own clothes and hair: **Bind to Body** skins them to the rig
 with the body's weights, the **Penetration Report** finds where the skin shows through them, in a
-pose or over a range of frames, **Push Out** moves them back above the skin, and **Find Covered Skin**
-marks the skin they hide, so that Unreal removes it.
+pose or over a range of frames, **Push Out** moves them back above the skin (with **Crossing Faces**
+on, the faces that cut through it too), and **Find Covered Skin** marks the skin they hide, so that
+Unreal removes it.
 
-**Bind to Garment** keeps buttons, pockets and belts on the cloth they sit on.
+**Bind to Garment** keeps buttons, pockets and belts on the cloth they sit on, and **Refit to
+Character** fits clothes made for one MetaHuman onto another's body, at the same distance from its skin.
 
 ![The Character Assembler: a gallery of MetaHumans by picture, and the assembled character standing in the viewport](docs/images/howto/assembler.jpg)
 
@@ -70,7 +72,8 @@ The Expression Editor gives you full creative control over the face:
 - **[Neutral Pose](docs/neutral-pose.md):** reshape the face at rest, and the rig and every level of
   detail follow along. Or give it
   [the shape of any head](docs/neutral-pose.md#from-a-head-of-any-topology), a sculpt, a scan or a
-  generated model: click a few landmarks on it, and the MetaHuman head wraps onto it.
+  generated model: click a few landmarks on it, or set them from a script, and the MetaHuman head
+  wraps onto it.
   The Fit Report measures, in mm, how close the face is to a reference mesh.
   Transfer Texture bakes the paint of a conformed head onto the face's own texture.
 - **[Expression Poses](docs/expression-poses.md):** sculpt any expression with Blender's brushes.
@@ -122,8 +125,10 @@ Save your settings as presets to reuse on every character.
 When you're done, export everything Unreal needs: the character's DNA, a character FBX and your
 face animation. A ready-made script loads the animation into Unreal for you, and the face moves
 there exactly as it did in Blender. Or export only the clothes you made, on the body skeleton, for a
-MetaHuman you built in Unreal. Click **Check** first: it lists what would go wrong in Unreal, with a
-button to select each problem, or fix it where that is safe.
+MetaHuman you built in Unreal. Batch Export does it for a whole cast in one go: one .blend file per
+character, each into its own folder, with a list that says which ones worked and why the others didn't.
+Click **Check** first: it lists what would go wrong in Unreal, with a button to select each problem, or
+fix it where that is safe.
 
 ![The Export to Unreal panel and its one button, beside the full-body MetaHuman](docs/images/howto/export.jpg)
 

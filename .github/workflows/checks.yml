@@ -89,6 +89,9 @@ jobs:
       - name: Wrap maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/wrap_core_test.py
+      - name: Garment Refit maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/refit_core_test.py
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
@@ -167,3 +170,10 @@ jobs:
       - name: Hidden Skin
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_hidden_skin_test.py
+      - name: Refit to Character
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_refit_test.py
+      # starts Blenders of its own: one per file of a batch, and one with the extension built and installed
+      - name: Batch Export
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_batch_export_test.py -- "$env:OUT\batch_export"

@@ -35,6 +35,20 @@ they sit on, so they follow the cloth. Select the pieces, then the garment last.
 Part** (on) is for hard pieces: each separate part takes the weights of one point. Turn it off for soft
 pieces. **Update** copies the weights again after the garment's are painted, for the selected pieces and
 every piece of the selected garments, with each one's options.
+**Refit to Character** (under Bind to Body): copies the selected garments, made on one character
+(**From**), onto another character's body (**To**), each vertex at the same distance from the skin, and
+binds the copies to its rig; the garments don't change. Both LOD 0 bodies need the same faces in the same
+vertex order. They are read at rest, by their Basis, each in its own rig's space and units, with the LOD 0
+heads when both have matching ones. Shape keys move with the garments; modifiers and drivers that read the
+first character's rig, body or head read the other's on the copies, and the modifiers' distances follow the
+other's units (metres or centimetres); a collection that holds the first character's objects (a Boolean's, a
+Cloth's collisions or forces) is refused. **Keep
+Weights** keeps the garments' own weights (the new rig must deform with every joint they use); otherwise the
+copies take the new body's, as Bind to Body gives them. A piece refit with its garment follows the garment's
+copy. **Rigid Parts**: a vertex group whose separate parts keep their shape. **Loose At** (20 mm) and
+**Smooth Over** (50 mm, however fine the mesh) smooth the moves of loose cloth, so that a skirt doesn't tear
+between the legs. The status bar gives how much the edges stretch, and names a garment more than 100 mm
+from the first skin (is From right?); then run the Penetration Report.
 **Penetration Report** (under Bind to Body): counts the selected meshes' vertices under the skin
 (the LOD 0 body and head meshes, hidden or not), at the current frame or over a frame range, and names the
 deepest one, its depth in mm and its frame. Vertices nearest an open edge of the skin are counted
@@ -45,11 +59,14 @@ name; running the report with Colours off removes it. The frame and the pose are
 **Push Out** (under Bind to Body): moves the selected meshes' vertices that go under the skin back
 above it, by at least **Gap (mm)** (1 mm), and the cloth around with them over **Falloff (mm)** (20 mm), as
 one smooth bulge: split seams stay closed and separate pieces follow. Never those of the **Protect**
-vertex group. At the current frame, or each vertex at its deepest frame of a **Frame Range**. One undo
-step; the report on the armature and its colour attribute are refreshed. For meshes bound with Bind to
-Body (one Armature modifier, plain linear skinning) or not bound at all (current frame only); any other
-is left out, by name, and the rest are pushed (the reasons are in the Info log). With Subdivision or
-Solidify off in the viewport, the mesh itself is pushed: what they render around it can still go under.
+vertex group. With **Crossing Faces** on, faces that cut through the skin with all their vertices outside
+it are pushed out too, along their normal by their corners, in up to six rounds (a round that doesn't
+help is given back); one that crosses a thin part edgewise (an ear) asks no move. At the current frame, or
+each vertex at its deepest frame of a **Frame Range**. One undo step; the report on the armature and
+its colour attribute are refreshed. For meshes bound with Bind to Body (one Armature modifier, plain
+linear skinning) or not bound at all (current frame only); any other is left out, by name, and the rest
+are pushed (the reasons are in the Info log). With Subdivision or Solidify off in the viewport, the mesh
+itself is pushed: what they render around it can still go under.
 **Find Covered Skin** (under Bind to Body): marks the LOD 0 body's skin that the selected garments
 cover, in the vertex group `MFB Hidden Skin` (1 = hidden), for Export to Unreal to write the mask Unreal
 removes it with. Select the whole outfit but its see-through garments, in the rest pose.
@@ -97,7 +114,9 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   lower lip's turn, which sits on the jaw's hinge and stays with the jaw), and the
   status line gives the fit and whether the eyes and mouth still close. **Face
   Region Only** leaves out the skull, for a head with hair. Correct the landmarks and click again:
-  the new wrap replaces the last one. **Fit Report** measures how far
+  the new wrap replaces the last one. The empty icon next to **Place Landmarks** places them at
+  the selected empties named after their keys (see *Landmarks* below; **Replace** removes the
+  others). **Fit Report** measures how far
   the head's neutral lies from a reference mesh of any topology, over the front of the face: median,
   90th percentile and largest distance in mm, and, with **Colour the Head**, the distances on the
   head (Solid shading, Color > Attribute). **Region to Vertex Group** makes the measured region a
@@ -125,6 +144,70 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
 - Branch selection, isolate, colours, previews of downstream shapes, bookmarks (with eye and
   full-face presets), range-of-motion animation, settings files, **Save MetaHuman DNA**,
   **Export FBX** (Y-up or Z-up).
+
+### Landmarks (Neutral From Mesh, Any Topology)
+Place Landmarks needs clicks in a 3D Viewport. From a script or in background mode, set them with
+`wrap.set_landmarks(obj, {key: (x, y, z)}, space="LOCAL")` (from `bl_ext.user_default.mfb.blender`;
+`space="WORLD"` reads the points through the object's `matrix_world`). It replaces the landmarks
+placed before and returns the needed keys still missing, `[]` once they are all there (Neutral From
+Mesh still checks where they are). A wrong key or point, or in `"WORLD"` an object scaled to
+nothing, raises `ValueError`; an object that isn't a mesh, or points that aren't a mapping,
+`TypeError`; nothing changes then. `bpy.ops.mfb.expr_wrap_from_empties()` places them at the
+selected empties instead, keeping those no empty names unless `replace=True` (off again at the next
+run), and puts what is still needed, and the empties it left out, on the status line. They are
+stored on the object as `mfb_wrap_landmarks`, `{key: [x, y, z]}` in its own space (copied to another
+head, they land in the same place only if both have the same transform), and Neutral From Mesh
+moves each to the nearest point of its surface. Left and
+right are the character's. The three *open mouth* points go together: all three, or none.
+
+| Key | Where | Needed |
+|---|---|---|
+| `nose_tip` | Tip of the nose | needed |
+| `nose_bridge` | Bridge of the nose, between the eyes | needed |
+| `chin` | Front of the chin | needed |
+| `eye_in_l` | Left eye: inner corner | needed |
+| `lid_up_l0` | Left eye: edge of the upper lid, inner side | needed |
+| `lid_up_l1` | Left eye: edge of the upper lid, middle | needed |
+| `lid_up_l2` | Left eye: edge of the upper lid, outer side | needed |
+| `eye_out_l` | Left eye: outer corner | needed |
+| `lid_low_l0` | Left eye: edge of the lower lid, inner side | needed |
+| `lid_low_l1` | Left eye: edge of the lower lid, middle | needed |
+| `lid_low_l2` | Left eye: edge of the lower lid, outer side | needed |
+| `eye_in_r` | Right eye: inner corner | needed |
+| `lid_up_r0` | Right eye: edge of the upper lid, inner side | needed |
+| `lid_up_r1` | Right eye: edge of the upper lid, middle | needed |
+| `lid_up_r2` | Right eye: edge of the upper lid, outer side | needed |
+| `eye_out_r` | Right eye: outer corner | needed |
+| `lid_low_r0` | Right eye: edge of the lower lid, inner side | needed |
+| `lid_low_r1` | Right eye: edge of the lower lid, middle | needed |
+| `lid_low_r2` | Right eye: edge of the lower lid, outer side | needed |
+| `mouth_l` | Mouth: left corner | needed |
+| `mouth_r` | Mouth: right corner | needed |
+| `line_up_l` | Line between the lips: halfway to the left corner | needed |
+| `line_up_c` | Line between the lips: middle | needed |
+| `line_up_r` | Line between the lips: halfway to the right corner | needed |
+| `line_low_l` | Open mouth only, edge of the lower lip: left half | open mouth |
+| `line_low_c` | Open mouth only, edge of the lower lip: middle | open mouth |
+| `line_low_r` | Open mouth only, edge of the lower lip: right half | open mouth |
+| `lip_up_l` | Upper lip, its border with the skin: left peak | needed |
+| `lip_up_c` | Upper lip, its border with the skin: dip in the middle | needed |
+| `lip_up_r` | Upper lip, its border with the skin: right peak | needed |
+| `lip_low_l` | Lower lip, its border with the skin: left half | needed |
+| `lip_low_c` | Lower lip, its border with the skin: middle | needed |
+| `lip_low_r` | Lower lip, its border with the skin: right half | needed |
+| `nose_base` | Base of the nose, where it meets the upper lip | optional |
+| `wing_l` | Left wing of the nose: widest point | optional |
+| `wing_r` | Right wing of the nose: widest point | optional |
+| `nostril_front_l` | Left nostril: front of its rim | optional |
+| `nostril_back_l` | Left nostril: back of its rim | optional |
+| `nostril_front_r` | Right nostril: front of its rim | optional |
+| `nostril_back_r` | Right nostril: back of its rim | optional |
+| `ear_top_l` | Left ear: top | optional |
+| `ear_back_l` | Left ear: rearmost point | optional |
+| `ear_lobe_l` | Left ear: bottom of the lobe | optional |
+| `ear_top_r` | Right ear: top | optional |
+| `ear_back_r` | Right ear: rearmost point | optional |
+| `ear_lobe_r` | Right ear: bottom of the lobe | optional |
 
 ## Body Shape
 Resculpt the body's LOD 0 mesh (its Basis; same vertices), go back to Object Mode, then **Apply
@@ -197,8 +280,31 @@ DNA's joints and hierarchy, without the face joints, for clothes that follow the
 Skin, the mask `<name>_body_hidden_faces.png` is written too, when every garment it was made with is exported
 with its skinning: in Unreal, turn the texture's sRGB off and set it as the clothing item's Body Hidden Face Map
 Texture (MetaHuman clothing items only, not a garment added by hand to a Blueprint). The export works on
-copies: the scene is left unchanged. Scripts can call `export_ue.export_character_fbx(path, rig, meshes, joints=None, *, strict=False)`, with
+copies: the scene is left unchanged. Every DNA file it reads, the one that names each mesh's morph
+targets included, is read before the first file is written: one that can't be read stops the export with
+nothing written. With Face Animation Curves on, a character without a head gets the warning *No face curves
+written*. Scripts can call
+`export_ue.export_character_fbx(path, rig, meshes, joints=None, *, strict=False)`, with
 `export_ue.export_meshes(rig, scene)` and `export_ue.body_joints(rig)`.
+
+**Batch Export** (under Export to Unreal) runs the export on a list of .blend files, with the same
+settings, each file's character into a folder of its own in the Output Folder. Add files with **+**, or a
+folder's .blend files with the folder button; rename a file's folder in the list (`Ada_v12.blend` can keep
+writing to `Ada`); two files can't share one. Each file's face curves cover its own frame range, unless
+**Same Frames for All** is on. **Export All** exports the files one after the other, each in a Blender
+started in the background with factory settings, so the open file is left as it is; if it is in the list
+with unsaved changes, Blender asks to save it first. The list shows each file as waiting, exporting, done,
+done with warnings or failed, with the reason; one failure doesn't stop the others. A file's export goes
+into its folder only once it has worked, so a failed or cancelled one leaves the earlier files as they
+were, and files of the folder it didn't write are named. **Cancel** stops the file being exported and those
+waiting. A file still exporting after **Time Limit per File** (30 minutes; 0 for none) is stopped and fails.
+Each file needs one character assembled with Combine Skeletons on; two rigs, several characters,
+none, a linked rig or a rig outside the scene the file opens on fail with what to do, and so does a character
+with nothing to write. The list and the settings are kept with Blender's preferences; an Output Folder given
+relative to the open file is kept as the full path it names. The exporting Blender runs at a lower priority,
+ends with Blender if it crashes, and what a batch leaves behind then is removed by the next one, except a
+backup of a character's earlier files. In a script, `bpy.ops.mfb.batch_export()` raises a `RuntimeError` when no
+file could be exported.
 
 ## Not included
 - Machine-learning joint matching (needs Epic's model, which cannot be redistributed).

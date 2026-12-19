@@ -2344,6 +2344,7 @@ def _draw_landmarks(box, st) -> None:
         box.label(text=left, icon="ERROR")
     row = box.row(align=True)
     row.operator("mfb.expr_wrap_landmarks", icon="CURSOR")
+    row.operator("mfb.expr_wrap_from_empties", text="", icon="EMPTY_AXIS")
     row.operator("mfb.expr_wrap_clear", text="", icon="X")
     box.prop(st, "wrap_face_only")
 
