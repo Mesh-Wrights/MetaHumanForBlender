@@ -389,8 +389,8 @@ class MFB_OT_export_unreal(bpy.types.Operator):
         return {"RUNNING_MODAL"}
 
     def _rig(self, selected):
-        """The rig named, else the one the selection belongs to (Selected Meshes Only), else the first by name.
-        Returns (rig, error)."""
+        """The rig named, else the one the selection belongs to (Selected Meshes Only), else the one picked in the
+        panel's Character, else the first by name. Returns (rig, error)."""
         arm = bpy.data.objects.get(self.armature) if self.armature else None
         if arm is not None:
             return arm, ""
@@ -401,7 +401,8 @@ class MFB_OT_export_unreal(bpy.types.Operator):
                 return None, f"The selection belongs to several characters ({names}): select one character's meshes"
             if rigs:
                 return rigs.pop(), ""
-        return next((o for o in bpy.data.objects if is_character_rig(o)), None), ""
+        from .unreal_check import picked
+        return picked(bpy.context) or next((o for o in bpy.data.objects if is_character_rig(o)), None), ""
 
     def execute(self, context):
         # every check comes before the first file is written, so a refused export writes nothing
@@ -487,6 +488,10 @@ class MFB_OT_export_unreal(bpy.types.Operator):
         if lost:
             detail = ", ".join(f"{n} ({c})" for n, c in lost.items())
             self.report({"WARNING"}, f"Vertices left without weights on the body skeleton: {detail}")
+        from . import unreal_check          # the same check as the panel's, with this export's settings
+        found = unreal_check.at_export(self, context, arm, selected)
+        if found:
+            self.report({"WARNING"}, found)
         self.report({"INFO"}, f"Wrote {', '.join(written)} to {out}")
         return {"FINISHED"}
 
@@ -503,7 +508,10 @@ class MFB_PT_export(bpy.types.Panel):
         layout = self.layout
         layout.label(text="Writes DNA, character FBX (cm), face")
         layout.label(text="curves (JSON) and an Unreal import script.")
-        layout.operator("mfb.export_unreal", icon="EXPORT")
+        from . import unreal_check
+        layout.prop(context.scene.mfb_unreal_check, "armature")
+        layout.operator("mfb.export_unreal", icon="EXPORT").armature = ""     # the rig as _rig finds it
+        unreal_check.draw(layout, context)
 
 
 CLASSES = (MFB_OT_export_unreal, MFB_PT_export)

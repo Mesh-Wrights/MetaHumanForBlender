@@ -64,6 +64,7 @@ SUITES = [
     ("Bind to Body", "blender_bind_test.py", ["--", ARCH, str(OUT / "bind")]),
     ("Left-handed DNA (Blender)", "blender_handedness_test.py", ["--", ARCH, str(OUT / "handedness")] + LEFT + DEFAULT),
     ("Export to Unreal", "blender_export_test.py", ["--", ARCH, str(OUT / "ue_export")]),
+    ("Ready for Unreal Check", "blender_unreal_check_test.py", ["--", ARCH, str(OUT / "unreal_check"), TMPL]),
 ]
 LOG = VIS / "results.txt"
 LOG.write_text("", encoding="utf-8")
