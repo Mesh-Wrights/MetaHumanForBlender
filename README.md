@@ -124,7 +124,8 @@ Save your settings as presets to reuse on every character.
 When you're done, export everything Unreal needs: the character's DNA, a character FBX and your
 face animation. A ready-made script loads the animation into Unreal for you, and the face moves
 there exactly as it did in Blender. Or export only the clothes you made, on the body skeleton, for a
-MetaHuman you built in Unreal.
+MetaHuman you built in Unreal. Batch Export does it for a whole cast in one go: one .blend file per
+character, each into its own folder, with a list that says which ones worked and why the others didn't.
 
 ![The Export to Unreal panel and its one button, beside the full-body MetaHuman](docs/images/howto/export.jpg)
 

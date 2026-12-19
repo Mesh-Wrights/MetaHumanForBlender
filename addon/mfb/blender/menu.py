@@ -5,9 +5,10 @@ import sys
 from pathlib import Path
 
 import bpy
-from bpy.props import BoolProperty, StringProperty
+from bpy.props import BoolProperty, PointerProperty, StringProperty
 
 from . import updates
+from .batch_export import MFB_PG_batch, MFB_PG_batch_file
 
 ADDON_DIR = Path(__file__).resolve().parents[1]
 PACKAGE = __package__.rsplit(".", 1)[0]          # "mfb" or "bl_ext.<repo>.mfb"
@@ -67,6 +68,7 @@ class MFB_AddonPreferences(bpy.types.AddonPreferences):
         name="Check for Updates Daily", default=True,
         description="Once a day, when Blender's Allow Online Access is on, look for a newer version on GitHub "
                     "and offer to install it")
+    batch: PointerProperty(type=MFB_PG_batch)     # Batch Export's list and settings, kept between sessions
 
     def draw(self, context):
         layout = self.layout
@@ -175,7 +177,9 @@ def _draw_topbar(self, context):
     self.layout.menu("MFB_MT_main")
 
 
-CLASSES = (MFB_AddonPreferences, MFB_OT_open_tool, MFB_OT_about, MFB_OT_copy_about, MFB_OT_open_doc, MFB_MT_main)
+# Batch Export's property groups first: the preferences hold them
+CLASSES = (MFB_PG_batch_file, MFB_PG_batch, MFB_AddonPreferences, MFB_OT_open_tool, MFB_OT_about, MFB_OT_copy_about,
+           MFB_OT_open_doc, MFB_MT_main)
 
 
 def register():
