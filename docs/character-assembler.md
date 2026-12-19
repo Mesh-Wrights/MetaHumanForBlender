@@ -114,6 +114,65 @@ weights blend the rotations of the bones. A piece doesn't follow the garment's s
 modifiers (Cloth, Corrective Smooth) or a later edit of its shape: move the piece yourself, then click
 Update.
 
+### Dress another character: Refit to Character
+
+**Refit to Character** (under **Bind to Body**) makes a copy of your garments, made on one character,
+fitted to another character's body: each vertex keeps its distance to the skin, so cloth 5 mm above
+the first body is 5 mm above the other. MetaHuman bodies share one topology, so each point of one
+body has its match on another. The garments themselves don't change.
+
+1. **Assemble both characters** with LOD 0. Their LOD 0 bodies must have the same faces, in the same
+   vertex order: every MetaHuman body has them, unless its topology was edited.
+2. **Select the garments** made on the first character (bound to it with Bind to Body, or not bound
+   yet), in **Object Mode**.
+3. **Click Refit to Character** and choose the options:
+   - **From**: the character the garments were made on (by default, the rig they are bound to).
+   - **To**: the character to fit them to (by default, the active rig, or the only other one).
+   - **Keep Weights**: the copies keep the garments' own weights (painted by hand, say) instead of
+     taking the new body's. The new rig must deform with every joint they use: a garment weighted on
+     face joints can't keep its weights on a rig without the head's joints.
+   - **Copy From Head Too** and **Influences per Vertex**: without Keep Weights, as in Bind to Body.
+   - **Rigid Parts**: a vertex group whose separate parts (buttons, buckles, armour plates) are moved
+     and turned as a whole, so they keep their shape. Blank: none.
+   - **Loose At (mm)** and **Smooth Over (mm)**: where the cloth is loose, its moves are smoothed
+     along it, so that a skirt doesn't tear between the legs, where neighbouring vertices sit nearer
+     different legs. The smoothing grows from none on the skin to its full amount at **Loose At**
+     (20 mm) from it, and spreads over **Smooth Over** (50 mm; 0: no smoothing), however fine the
+     garment's mesh. A longer Smooth Over takes longer: the mouse cursor shows the progress.
+4. **Click OK.** The copies are named after the garment and the character (`Shirt_Bea`), go in the
+   garments' collections, are bound to the new rig, and are selected. The status bar says how much
+   their edges stretch: an edge's new length divided by its old one. It also names a garment that is
+   more than 100 mm from the first character's skin (as a median): check that you picked the
+   character it was made on as **From**.
+5. **Run the Penetration Report on the copies.** Where the new body leaves less room (armpits, inner
+   thighs), a copy can go under the skin or through itself. The report checks it against the skin,
+   and **Push Out** moves it back above. Check by eye that the cloth doesn't cross itself.
+
+Both bodies are read at rest, by their LOD 0 meshes' Basis, each in its own rig's space: where the
+characters stand and how they are posed doesn't matter, nor whether one was assembled in metres and
+the other in centimetres. A body reshaped in Blender counts as it is. When both characters have a
+LOD 0 head with the same faces, the heads are used too (a collar needs the neck above the seam); when
+only one has a head, the status bar says that only the bodies were used.
+
+The garments are read at rest too: their mesh, and each of their shape keys, which move with them.
+Each vertex goes from its nearest point on the first body to the same point on the other, and its
+offset from the skin turns as the skin turned there. Something far from the skin (a hat, a cape)
+moves with the skin nearest to it, and a very different body stretches the cloth. A copy keeps the
+garment's modifiers, drivers, materials and UVs. A modifier or a driver that reads the first
+character's rig, body or head (a Shrinkwrap on its body, a corrective shape key driven by its elbow)
+reads the other character's on the copy, and one that reads another garment refit with it reads that
+garment's copy. The settings a modifier holds are read too (a Cloth's collisions and forces, a Dynamic
+Paint canvas's brushes): a collection there, as on a Boolean, can't be swapped for the other
+character's, so one that holds the first character's objects is refused. When one character is in metres and the other in centimetres, the
+copy's modifiers have their distances in its units (a Shrinkwrap's offset, a Cloth's collision
+distance, a Collision's thickness); sizes inside a node tree or a texture, and a simulation's speeds
+and forces, aren't changed, and a distance past Blender's limit for it stays at that limit. The status
+bar names them all. Without Keep Weights, the copies are bound as Bind to Body binds them, with no hair
+band: bind hair again with Bind to Body and its **Hair** options. A piece bound with Bind to Garment
+and refit with its garment follows the garment's copy: with Keep Weights it keeps its own weights,
+otherwise it takes the copy's, with the options it was bound with. A piece refit without its garment
+has the new body's weights (or keeps its own), and the status bar says it no longer follows it.
+
 ### Check where the skin shows through: Penetration Report
 
 **Penetration Report** (under **Bind to Body**) finds the vertices of your meshes that go under
@@ -331,6 +390,48 @@ the mask's name.
   - *has a scale of zero*: fix the mesh's or the rig's scale.
 - **Bind to Garment is greyed out.** Select the pieces, then the garment last, in Object Mode.
   **Update** needs a piece, or a garment that has pieces, in the selection.
+- **Refit to Character refuses.** Nothing is made. Fix what the status bar names, then refit again:
+  - *don't have the same faces on the same vertices*: the two LOD 0 bodies don't share a topology,
+    or one character's was edited (the message names it then): assemble that character again;
+  - *has no LOD 0 body mesh*: assemble both characters with LOD 0;
+  - *is bound to …, not …*: pick that character as **From**, or bind the garment to it first;
+  - *uses joints that … doesn't have*: turn **Keep Weights** off, or refit to a character
+    assembled with its head and **Combine Skeletons**;
+  - *uses joints that don't deform on …* or *vertex groups … don't move it on …*: with Keep Weights,
+    the copy must move on the same joints as the garment. Turn Keep Weights off, or rename the vertex
+    groups that aren't weights;
+  - *modifier … reads …, which has no match on …*, or *reads the collection …*: the modifier reads an
+    object of the first character other than its rig, body and head (a garment, a LOD 1 body, an empty
+    under its rig, a mesh its rig deforms), or a collection that holds one (a Boolean's, or a Cloth's
+    collisions or forces).
+    Refit that garment with it, point the modifier at another object, apply it, or turn it off in the
+    viewport and in renders. One that is off is kept as it is, and the status bar names it;
+  - *… inside its node tree …*: a node in the Geometry Nodes tree reads an object of the first
+    character. The copy shares the tree, so it can't read the other's there: make the tree read it
+    through an input of the modifier, which Refit changes, or turn the modifier off;
+  - *driver of … reads …*: a driver of the garment, its mesh or its shape keys reads an object of the
+    first character that the other has no match for, or a joint or a property the other doesn't have.
+    Point it at another object, or mute it;
+  - *modifier … has its … animated or driven*: one character is in metres and the other in centimetres,
+    and keyframes or a driver set that distance, which would go back to the first character's units on
+    the copy. Remove or mute them, refit, then animate the copy's;
+  - *modifier … is bound to …*: a Surface Deform, Mesh Deform or Hook modifier is bound to the first
+    character as it was, and can't be bound again: apply it or turn it off;
+  - *is parented … by Bone*: parent the garment to the rig as an object (**Object → Parent →
+    Object**);
+  - *has a Mirror modifier*, *is moved by object constraints*, *has absolute shape keys*: as for
+    Bind to Body;
+  - *isn't in the view layer* or *isn't evaluated in the view layer*: show the garment's or the rig's
+    collection, or turn off its **Disable in Viewports**.
+- **A refit skirt tears or bunches between the legs.** Raise **Smooth Over**, or lower **Loose
+  At**, then refit again from the garment.
+- **The status bar says a garment is … mm from the skin.** Most of the garment is further than
+  100 mm from the first character's skin: it was made on another character, or it is far from the
+  body (a hat when only the bodies are used). Pick the right **From**, or check the copy by eye.
+- **A piece no longer follows its garment.** It was refit without the garment: select both and refit
+  again, or bind the piece to the copy of its garment with **Bind to Garment**. When the status bar
+  says the pieces *don't follow their garments' copies*, fix what it names on the garment's copy,
+  then bind them with Bind to Garment.
 - **Bind to Garment or Update refuses the garment.** Nothing is changed until every piece can be
   bound. Fix what the status bar names, then try again:
   - *isn't bound to a character's rig*: run Bind to Body on the garment first;
