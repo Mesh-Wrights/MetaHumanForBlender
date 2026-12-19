@@ -139,8 +139,10 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   selected expression's movement to its partner on the other side (`mouthCornerPullL` to
   `mouthCornerPullR`), in the direction picked next to it, **Strength** times; for an expression in
   the middle, such as `jawOpen`, it reads **Make Symmetrical** and copies one half of the face onto
-  the other, whole. The face must be at rest (head and neck not turned). **Mirror All Changed** mirrors every expression on that side that differs from the DNA
-  the head was assembled from. The left/right vertex pairs follow the head's faces, not its shape.
+  the other, whole. The face must be at rest (head and neck not turned). **Mirror All Changed**
+  mirrors every expression on that side that differs from the DNA the head was assembled from,
+  which must still be at its path. The left/right vertex pairs follow the head's faces, not its
+  shape. Sculpting, applying and mirroring need the head's Armature modifier on.
 - **Skin Weights**: weight-paint, then **Apply Skin Weights**.
 - **Joints Matching**: fit joints to the current neutral; copy joint motion between expressions.
 - **Game LOD**: see what each expression still moves (shapes, joints, wrinkle maps) at the level

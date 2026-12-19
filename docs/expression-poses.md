@@ -87,8 +87,9 @@ part.
 
 **Mirror All Changed** mirrors, in one go, every expression and combination shape on the side you
 copy from whose shape differs from the DNA the head was assembled from. It leaves out those whose
-partner is locked, and combination shapes driven by a pose of the neck joints. If that DNA file is
-gone, it says so and changes nothing.
+partner is locked, and combination shapes driven by a pose of the neck joints. An expression you
+sculpted and then put back as it was doesn't count as changed. If that DNA file is gone, it says
+where it was and changes nothing.
 
 What is copied is how the face moves in the expression, from both its joints and its shape. The
 partner's joints stay as they are, and its shape makes up the difference, so the face moves the
@@ -98,8 +99,10 @@ Sculpt**. In a combination shape, its expressions in the middle (`jawOpen` in
 sides. The face isn't mirrored at rest, so a lopsided face stays lopsided, and the movement is
 mirrored across the face's own left-right axis. That needs the face at rest with every expression
 at 0: with the head or neck turned, Mirror refuses and says so. Clear the pose of the head and
-neck bones (**Pose > Clear Transform**) and mirror again. Like **Apply Sculpt**, it also refuses a
-modifier on the head that changes its vertex count or order in any of the poses it measures.
+neck bones (**Pose > Clear Transform**) and mirror again. Only the joints count here: a modifier
+that moves the head's vertices (Displace, Lattice…) is fine, as it is for **Apply Sculpt**. Like
+**Apply Sculpt**, it refuses a modifier on the head that changes its vertex count or order in any
+of the poses it measures, and a head whose Armature modifier is off.
 
 Which vertex on the left matches which on the right comes from the head's faces, not from where
 the vertices are: no face is perfectly symmetrical, so the nearest vertex across the middle is
@@ -267,8 +270,32 @@ To use the new DNA in Unreal, see [Export to Unreal](export-to-unreal.md).
   unparent it (a copy you unparent can still be picked as the mesh to apply).
 - **"… has no shape key for N of its DNA's blend shapes".** The character was assembled with
   **Blend Shapes** off, so its posed face leaves those shapes out. Assemble it again with them on.
+- **"… doesn't follow the joints of …".** The head's Armature modifier is off in the viewport,
+  points at another armature, or has **Vertex Groups** off or **Preserve Volume** on. Shapes are
+  measured on the face its joints move, so turn the modifier back on (Modifier Properties), with
+  the character's rig as its **Object**, then try again.
 - **"… can't be posed from raw controls".** A pose of the neck joints drives this combination
   shape, and the Expression Editor can't set it.
+- **"The face of … isn't at rest with every expression at 0"** (Mirror). The head or neck bones
+  are posed, so the face's left and right aren't where Mirror expects them. Select the rig, go to
+  Pose Mode, select the head and neck bones and use **Pose > Clear Transform**, then mirror again.
+- **"… has no partner on the other side"** or **"… has no side"** (Mirror). The expression's name
+  has no partner in this DNA (for a combination shape: no combination of its expressions'
+  partners), or its expressions are on both sides. Sculpt the other side yourself.
+- **"Can't mirror …: the mesh's two halves aren't built alike"**. The head's faces don't give a
+  left/right vertex table: its topology isn't the MetaHuman one any more. Assemble the head again.
+- **"… is locked"** (Mirror). The expression Mirror would change is locked: unlock it with
+  **Toggle Lock**, or mirror the other way.
+- **"Can't read the DNA … was assembled from, to see what changed"** (Mirror All Changed). It
+  compares each shape with the DNA file the head was assembled from, and that file was moved,
+  deleted or replaced. The message ends with its path: put the original file back there. **Mirror**
+  on one expression works without it.
+- **"No expression on the left side was changed"** (or *right*, Mirror All Changed). No shape on
+  the side you copy from differs from the original DNA. Check **Left to Right** or **Right to
+  Left**.
+- **"Nothing to mirror"**, or **"N left out"** (Mirror All Changed). The changed expressions have
+  no partner, their partner is locked, or a pose of the neck joints drives them. Unlock the
+  partners you want changed.
 - **"Several meshes for one expression".** Two meshes in the collection are named after the same
   expression (`browDownL` and `SCULPT_browDownL.001`, say). Rename or remove one.
 - **A mesh in the collection was left out.** The status line lists the meshes whose name matches

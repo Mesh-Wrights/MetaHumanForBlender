@@ -59,6 +59,12 @@ def mirror_expression_name(name: str) -> str:
     return _SIDE_END.sub(lambda m: swap[m.group(1)] + m.group(2), out)
 
 
+def in_middle(name: str) -> bool:
+    """Whether an expression is in the middle by its name alone (jawOpen, mouthCornerPullL+mouthCornerPullR): its
+    partner, if it has one, is itself. What the panel goes by before the DNA is read."""
+    return set(mirror_expression_name(name).split("+")) == set(name.split("+"))
+
+
 def partner(graph, control: int) -> int | None:
     """The control of the expression on the other side (`graph`: core.expression.expression_graph); `control` itself
     for one in the middle; None when the other side has no such expression. A corrective is matched by its inputs, which
@@ -208,6 +214,10 @@ def symmetrical_shape(delta: np.ndarray, table: np.ndarray, axis: int, keep: np.
 
 def side_mask(positions: np.ndarray, table: np.ndarray, axis: int, sign: float) -> np.ndarray:
     """(P bools) the vertices on the side whose `axis` coordinate has `sign`, against their partner (so a face
-    that leans to one side still splits on its topology)."""
+    that leans to one side still splits on its topology). Exactly one of each pair outside the middle: of a pair
+    level on `axis`, the lower-numbered vertex."""
     pts = np.asarray(positions, np.float64)[:, axis]
-    return (pts - pts[np.asarray(table, np.int64)]) * sign > 0
+    table = np.asarray(table, np.int64)
+    gap = (pts - pts[table]) * sign
+    own = np.arange(len(table))
+    return (gap > 0) | ((gap == 0) & (own < table))

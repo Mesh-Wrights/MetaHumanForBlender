@@ -106,6 +106,18 @@ check("symmetrical_shape: the kept half as it was, the other its mirror, the mid
       and np.allclose(sym[middle, 0], 0) and np.allclose(sym[middle, 1:], delta[middle, 1:]))
 check("symmetrical_shape copies the half whole: no step at the middle line, whatever the move",
       np.allclose(sym[~keep & ~middle], M.mirrored_shape(delta, truth, 0)[~keep & ~middle]))
+level = lopsided.copy()                         # a pair level on the side axis, its two vertices moving differently
+a = int(np.flatnonzero(~middle)[0]); b = int(truth[a])
+level[[a, b], 0] = 0.25
+for sign in (1.0, -1.0):
+    keep = M.side_mask(level, truth, 0, sign)
+    sym = M.symmetrical_shape(delta, truth, 0, keep)
+    check(f"side_mask ({sign:+.0f}): one vertex of each pair kept, a pair level on the axis too, and the result is "
+          f"its own mirror", np.array_equal(keep[~middle], ~keep[truth][~middle]) and keep[[a, b]].sum() == 1
+          and np.allclose(sym, M.mirrored_shape(sym, truth, 0)) and not np.allclose(delta[a], delta[b]))
+check("in_middle by name gives what partner gives (jawOpen, smileL+smileR in the middle; smileL, smileL+jawOpen not)",
+      all(M.in_middle(e.name) == (M.partner(graph, c) == c) for c, e in graph.items())
+      and M.in_middle("mouthCornerPullL+mouthCornerPullR") and not M.in_middle("jawLeft+jawOpen"))
 
 # --------------------------------------------------------------------------- the MetaHuman head
 
@@ -140,5 +152,19 @@ if len(sys.argv) > 1:
     sideless = [g[c].name for c in psd if {M.side_of(g[c].name), M.side_of(g[M.partner(g, c)].name)} != {"L", "R"}]
     check("head: every corrective with a partner other than itself is on a side, its partner on the other",
           len(psd) > 300 and not sideless, f"{len(psd)} correctives; " + ", ".join(sideless[:4]))
+    check("head: in_middle by name gives what partner gives, for every expression with a partner",
+          all(M.in_middle(g[c].name) == (M.partner(g, c) == c) for c in g if M.partner(g, c) is not None))
+    before = X.shapes_at_lod(dna, 0)
+    bare = next(c for c, e in g.items() if not e.is_psd and M.side_of(e.name) == "L" and not X.channels_for(dna, c))
+    ch = X.ensure_channel(dna, bare, g[bare].name)
+    X.set_target_delta(dna, 0, ch, np.zeros((len(m.positions), 3), np.float32))
+    emptied = X.shapes_at_lod(dna, 0)
+    lift = np.zeros((len(m.positions), 3), np.float32); lift[7, 2] = 0.1
+    X.set_target_delta(dna, 0, ch, lift)
+    lifted = X.shapes_at_lod(dna, 0)
+    check("head: shapes_at_lod leaves out a channel added and emptied again, and counts it once it moves the face",
+          len(before) > 100 and bare not in emptied and emptied.keys() == before.keys()
+          and all(np.array_equal(emptied[c], before[c]) for c in before)
+          and np.allclose(lifted.get(bare, np.zeros(1)), lift), g[bare].name)
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

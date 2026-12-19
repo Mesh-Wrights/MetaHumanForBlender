@@ -105,6 +105,25 @@ def target_delta(dna: DNA, mesh_index: int, channel: int) -> np.ndarray:
     return out
 
 
+def shapes_at_lod(dna: DNA, mesh_index: int, lod: int = 0) -> dict[int, np.ndarray]:
+    """{control: dense (P, 3) what its blend shapes add to a mesh at `lod`}, as RigLogic reads them: the targets of
+    the channels it drives in the rows read there (the last row of a channel counts). A control with no channel, or
+    whose channels have no target on the mesh, isn't in it: a channel added and emptied again counts as none."""
+    b = dna.behavior
+    n = _rows(b.blend_shape_lods, lod)
+    driver = {int(o): int(i) for i, o in zip(b.blend_shape_inputs[:n], b.blend_shape_outputs[:n])}
+    m = dna.meshes[mesh_index]
+    out: dict[int, np.ndarray] = {}
+    for t in m.blend_shapes:
+        c = driver.get(int(t.channel))
+        if c is None or not len(t.vertex_indices):
+            continue
+        if c not in out:
+            out[c] = np.zeros((len(m.positions), 3), np.float64)
+        out[c][np.asarray(t.vertex_indices, np.int64)] += t.deltas
+    return out
+
+
 def set_target_delta(dna: DNA, mesh_index: int, channel: int, dense: np.ndarray, eps: float = 1e-5) -> None:
     """Store a dense delta as a sparse target (creating or removing the target as needed)."""
     m = dna.meshes[mesh_index]

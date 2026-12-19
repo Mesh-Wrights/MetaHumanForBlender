@@ -16,9 +16,11 @@ sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import expression_ui as XU, pose_ui, rig  # noqa: E402
+from mfb.blender import expression_ui as XU, game_lod as G, pose_ui, rig  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble  # noqa: E402
 from mfb.core import expression as X, mirror as M  # noqa: E402
+from mfb.dna.reader import read_dna  # noqa: E402
+from mfb.dna.writer import write_dna  # noqa: E402
 
 head_path, out = sys.argv[sys.argv.index("--") + 1:][:2]
 out = Path(out); out.mkdir(parents=True, exist_ok=True)
@@ -233,6 +235,15 @@ try:
     check("the panel shows Mirror for an expression on a side, Make Symmetrical for one in the middle",
           "Mirror" in sided and "Make Symmetrical" not in sided and "Make Symmetrical" in buttons()
           and "Mirror All Changed" in sided)
+    pose_ui.forget_dna(arm, "head")             # as in a reopened file: the list is there, the working DNA not read
+    cold = buttons()
+    pick("mouthCornerPullL")
+    cold_sided = buttons()
+    check("with the working DNA not read yet (a reopened file), the panel still shows Make Symmetrical for jawOpen "
+          "and Mirror for mouthCornerPullL, and reads no DNA",
+          "Make Symmetrical" in cold and "Mirror" not in cold and "Mirror" in cold_sided
+          and "Make Symmetrical" not in cold_sided and not pose_ui.has_working_dna(arm, "head"))
+    pick("jawOpen")
     st.mirror_direction = "L_TO_R"
     bpy.ops.mfb.expr_sculpt()
     sculpt = next(o for o in ctx.scene.objects if "mfb_sculpt_for" in o)
@@ -330,6 +341,37 @@ try:
     turned.rotation_euler = (0.0, 0.0, 0.0)
     ctx.view_layer.update()
 
+    # a modifier that only moves the head's vertices (here 2 mm up) is no turned head: Mirror works, as Apply Sculpt does
+    lift = head.modifiers.new("Lift", "DISPLACE")
+    lift.direction, lift.strength, lift.mid_level = "Z", 0.002, 0.0
+    pick("mouthCornerPullL")
+    st.mirror_direction, st.mirror_strength = "L_TO_R", 1.0
+    err = run(bpy.ops.mfb.expr_mirror)
+    want = M.mirrored_shape(move("mouthCornerPullL"), table, axis)
+    got = move("mouthCornerPullR")
+    XU._set_raw(arm, {})
+    lifted = off_mm(XU._evaluated_coords(ctx, head), XU._basis_coords(head))
+    still_on = lift.show_viewport
+    head.modifiers.remove(lift)
+    check("Mirror with a Displace modifier on the head isn't refused as a turned head, the partner is the mirror, and "
+          "the modifier is still on", err is None and off_mm(got, want) < 0.05 and lifted > 1.5 and still_on,
+          err or f"largest error {off_mm(got, want):.4f} mm, the head lifted {lifted:.2f} mm")
+
+    # the head's Armature modifier off: its joints don't move it, so nothing is measured; refused, nothing changes
+    skin = next(m for m in head.modifiers if m.type == "ARMATURE")
+    XU._set_raw(arm, {jaw_attr: 0.3})
+    pose, data, commits = shown(), blend_shapes(), pose_ui.commits
+    skin.show_viewport = False
+    try:
+        err = run(bpy.ops.mfb.expr_mirror)
+        err_all = run(bpy.ops.mfb.expr_mirror, every=True)
+    finally:
+        skin.show_viewport = True
+    check("Mirror and Mirror All Changed with the head's Armature modifier off are refused, the DNA and the pose kept",
+          err is not None and "doesn't follow the joints" in err and err_all is not None
+          and "doesn't follow the joints" in err_all and blend_shapes() == data and pose_ui.commits == commits
+          and shown() == pose, f"{err} / {err_all}")
+
     # the vertex table follows each mesh's own numbering, not its name and counts
     def grid_mesh(order):
         """A 9 x 5 grid of quads, its vertices numbered in `order`; (DNA-like, the mirror of each vertex)."""
@@ -359,17 +401,43 @@ try:
     data = blend_shapes()
     err = run(bpy.ops.mfb.expr_mirror, every=True)
     arm[original] = recorded
-    check("Mirror All Changed with the original DNA gone is refused, nothing written",
-          recorded is not None and err is not None and "Can't read the DNA" in err and blend_shapes() == data,
-          err or "ran")
+    check("Mirror All Changed with the original DNA gone is refused, says where it goes, nothing written",
+          recorded is not None and err is not None and "Can't read the DNA" in err and "gone.dna" in err
+          and blend_shapes() == data, err or "ran")
+
+    # the original without its behaviour layer: refused the same way, no working copy written
+    partial = read_dna(recorded)                # the file without its bhvr layer
+    partial.behavior = None
+    partial.layer_order = [(lid, ver) for lid, ver in partial.layer_order if lid != "bhvr"]
+    write_dna(partial, out / "no_behaviour.dna")
+    arm[original] = str(out / "no_behaviour.dna")
+    data, commits, working = blend_shapes(), pose_ui.commits, arm[pose_ui.KIND_PROP["head"]]
+    err = run(bpy.ops.mfb.expr_mirror, every=True)
+    arm[original] = recorded
+    check("Mirror All Changed with an original DNA lacking its behaviour is refused, no working copy written",
+          read_dna(out / "no_behaviour.dna").behavior is None and err is not None and "Can't read the DNA" in err
+          and blend_shapes() == data and pose_ui.commits == commits
+          and arm[pose_ui.KIND_PROP["head"]] == working, err or "ran")
+
+    # an expression sculpted and given back as it was: a channel added, with no shape; not a change to mirror
+    graph = X.expression_graph(dna())
+    bare = next(c for c, e in graph.items() if not e.is_psd and M.side_of(e.name) == "L" and XU._poseable(arm, graph, c)
+                and not X.channels_for(dna(), c) and M.partner(graph, c) not in (None, c)
+                and not X.channels_for(dna(), M.partner(graph, c)))
+    bare, twin = graph[bare].name, graph[M.partner(graph, bare)].name
+    pick(bare)
+    bpy.ops.mfb.expr_sculpt()
+    bpy.ops.mfb.expr_apply_sculpt()             # the sculpt mesh as it was made: it moves nothing
+    check(f"{bare} sculpted and given back has a channel, and no shape on the head",
+          X.channels_for(dna(), control(bare)) and not np.abs(shape(bare)).max() > 1e-5)
 
     # Mirror All Changed: every changed expression on the left goes to the right, correctives included
     graph = X.expression_graph(dna())
     changed = XU._changed_expressions(arm, dna(), mi, graph)
     lefts = [c for c in changed if M.side_of(graph[c].name) == "L" and XU._poseable(arm, graph, c)]
-    check("the changed expressions: the left mouth corner, its correctives and jawOpen",
-          control("mouthCornerPullL") in changed and control("jawOpen") in changed and len(lefts) > 1,
-          f"{len(changed)} changed, {len(lefts)} on the left")
+    check("the changed expressions: the left mouth corner, its correctives and jawOpen; not the one given back",
+          control("mouthCornerPullL") in changed and control("jawOpen") in changed and len(lefts) > 1
+          and control(bare) not in changed, f"{len(changed)} changed, {len(lefts)} on the left")
     st.mirror_direction, st.mirror_strength = "L_TO_R", 1.0
     done = bpy.ops.mfb.expr_mirror(every=True)
     graph = X.expression_graph(dna())
@@ -377,6 +445,8 @@ try:
     check("Mirror All Changed: each changed left expression's partner moves as its mirror",
           done == {"FINISHED"} and worst < 0.05 and st.status.startswith(f"Mirrored {len(lefts)} expressions"),
           f"{len(lefts)} expressions, largest error {worst:.4f} mm; {st.status}")
+    check(f"Mirror All Changed leaves {twin}, the partner of the one given back, as it was (no channel)",
+          not X.channels_for(dna(), control(twin)))
 
     # Strength 0.9, a partner locked: the locked one stays, the jaw stays fully open in the correctives
     lock("mouthCornerPullR", True)
@@ -405,12 +475,18 @@ try:
     for e in st.expressions:
         e.locked = True
     commits = pose_ui.commits
+    st.game_lod = 1
+    bpy.ops.mfb.expr_game_lod_preview()
+    previewing = G.previewing(arm)
     try:
         done = bpy.ops.mfb.expr_mirror(every=True)
     except RuntimeError:
         done = {"CANCELLED"}
-    check("Mirror All Changed with every partner locked is refused, nothing written",
-          done == {"CANCELLED"} and pose_ui.commits == commits)
+    check("Mirror All Changed with every partner locked is refused, nothing written, the game LOD preview still on",
+          done == {"CANCELLED"} and pose_ui.commits == commits and previewing and G.previewing(arm))
+    if G.previewing(arm):
+        bpy.ops.mfb.expr_game_lod_preview()     # ends it
+    st.game_lod = 0
     for e in st.expressions:
         e.locked = False
 

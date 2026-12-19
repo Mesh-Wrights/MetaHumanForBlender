@@ -736,11 +736,12 @@ def _not_measurable(context, arm) -> str:
     return ""
 
 
-def _target_head(arm, shapes: bool = True, bare: set | None = None):
+def _target_head(arm, shapes: bool = True, bare: set | None = None, joints: bool = True):
     """(head LOD 0 mesh, its mesh index, "") or (None, -1, why) when shapes can't be written to it: no assembled
     head, several (a duplicated head), one whose vertex count or order isn't the DNA's any more, or, for expression
     `shapes`, one lacking shape keys for the DNA's blend shapes (assembled without Blend Shapes: its posed face would
-    leave them out). `bare`: see _reordered."""
+    leave them out) or, unless `joints` is off, one its joints don't move (_skinned: the face measured would leave
+    their movement out, while the correction takes it off). `bare`: see _reordered."""
     heads = _head_meshes(arm)
     if not heads:
         return None, -1, f"{arm.name} has no assembled LOD 0 head mesh"
@@ -767,7 +768,17 @@ def _target_head(arm, shapes: bool = True, bare: set | None = None):
     if missing:
         return None, -1, (f"{head.name} has no shape key for {len(missing)} of its DNA's blend shapes: assemble the "
                           f"head again with Blend Shapes on")
+    if joints and not _skinned(head, arm):
+        return None, -1, (f"{head.name} doesn't follow the joints of {arm.name}: turn on its Armature modifier in the "
+                          f"viewport, with {arm.name} as its Object, Vertex Groups on and Preserve Volume off")
     return head, mi, ""
+
+
+def _skinned(head, arm) -> bool:
+    """Whether an Armature modifier deforms the head with the rig's joints in the viewport, linearly by its vertex
+    groups, as the DNA skins it: shapes are measured on the head that modifier poses, and the corrections assume it."""
+    return any(m.type == "ARMATURE" and m.show_viewport and m.object == arm and m.use_vertex_groups
+               and not m.use_deform_preserve_volume for m in head.modifiers)
 
 
 def _unposeable(name: str) -> str:
@@ -1129,7 +1140,7 @@ def _mirror_targets(context, arm, pairs: list[tuple[int, int]], bare: set | None
             raise _Refused(f"A modifier on {head.name} changes its {changed} in {what}: turn it off")
         return _evaluated_coords(context, head)
     neutral = measure({}, "the neutral")
-    off = _off_rest_mm(arm, dna, head, neutral)
+    off = _off_rest_mm(arm, dna, head, _joints_only(context, head))
     if off > AT_REST_MM:
         raise _Refused(f"The face of {arm.name} isn't at rest with every expression at 0 ({off:.2f} mm off): a turned "
                        f"head or neck, perhaps. Clear the pose of its head and neck bones (Pose > Clear Transform) "
@@ -1158,32 +1169,49 @@ def _mirror_targets(context, arm, pairs: list[tuple[int, int]], bare: set | None
     return out
 
 
+def _joints_only(context, head) -> np.ndarray:
+    """The head's points as it is posed now with only its Armature modifiers on: what its joints do to it, without a
+    modifier of the user's that moves its vertices (Displace, Lattice...). Its other modifiers are turned off in the
+    viewport for the measure, and back on after it."""
+    off = [m for m in head.modifiers if m.type != "ARMATURE" and m.show_viewport]
+    try:
+        for m in off:
+            m.show_viewport = False
+        return _evaluated_coords(context, head)
+    finally:
+        for m in off:
+            m.show_viewport = True
+
+
 def _off_rest_mm(arm, dna, head, neutral: np.ndarray) -> float:
     """How far (mm) the head's points with every expression at 0 are from its rest shape (its basis)."""
     m_per_unit = 1.0 / max(_space(arm, dna).s, 1e-12) * UNIT_TO_METRES.get(dna.descriptor.translation_unit, 0.01)
     return float(np.abs(neutral - _basis_coords(head)).max()) * m_per_unit * 1000
 
 
+def _original_path(arm) -> str:
+    """The DNA file the head was assembled from: recorded once its working copy exists (never the working copy)."""
+    return bpy.path.abspath(arm.get(pose_ui.ORIGINAL_PROP.format(kind="head")) or _source_path(arm, "head"))
+
+
 def _changed_expressions(arm, dna, mi: int, graph) -> list[int] | None:
     """The expressions whose shape on the head's LOD 0 mesh isn't the one in the DNA the head was assembled from, or
-    None when that file can't be read. Once the working copy exists, its original is recorded: that file is read, never
-    the working copy in its place."""
-    path = arm.get(pose_ui.ORIGINAL_PROP.format(kind="head")) or _source_path(arm, "head")
+    None when that file can't be read (or lacks its definition, its behaviour or that mesh). Once the working copy
+    exists, its original is recorded: that file is read, never the working copy in its place. What counts is what
+    the shape adds at LOD 0 (X.shapes_at_lod): a channel added and emptied again is no change."""
     try:
-        first = read_dna(bpy.path.abspath(path), meshes={mi})
+        first = read_dna(_original_path(arm), meshes={mi})
     except (OSError, ValueError):
         return None
-    if first.definition is None or first.definition.raw_control_names != dna.definition.raw_control_names \
+    if first.definition is None or first.behavior is None \
+            or first.definition.raw_control_names != dna.definition.raw_control_names \
             or len(first.meshes or ()) <= mi or first.meshes[mi] is None \
             or len(first.meshes[mi].positions) != len(dna.meshes[mi].positions):
         return None
-    out = []
-    for c in graph:
-        now = [X.target_delta(dna, mi, ch) for ch in X.channels_for(dna, c)]
-        was = [X.target_delta(first, mi, ch) for ch in X.channels_for(first, c)]
-        if len(now) != len(was) or any(np.abs(a - b).max() > 1e-5 for a, b in zip(now, was)):
-            out.append(c)
-    return out
+    now, was = X.shapes_at_lod(dna, mi), X.shapes_at_lod(first, mi)
+    none = np.zeros((len(dna.meshes[mi].positions), 3))
+    return [c for c in graph if (c in now or c in was)
+            and np.abs(now.get(c, none) - was.get(c, none)).max(initial=0.0) > 1e-5]
 
 
 class MFB_OT_expr_mirror(_ExprOp):
@@ -1217,7 +1245,8 @@ class MFB_OT_expr_mirror(_ExprOp):
         if self.every:
             found = _changed_expressions(arm, dna, mi, graph)
             if found is None:
-                self.report({"ERROR"}, f"Can't read the DNA {arm.name} was assembled from, to see what changed")
+                self.report({"ERROR"}, f"Can't read the DNA {arm.name} was assembled from, to see what changed: "
+                                       f"put the original file back at {_original_path(arm)}")
                 return {"CANCELLED"}
             found = [c for c in found if M.side_of(graph[c].name) == side]
             if not found:
@@ -1233,7 +1262,6 @@ class MFB_OT_expr_mirror(_ExprOp):
         if not self.every and pairs and pairs[0][1] in locked:
             self.report({"ERROR"}, f"{graph[pairs[0][1]].name} is locked")
             return {"CANCELLED"}
-        _end_game_preview(self, arm)
 
         def message(done, changed):
             if len(done) == 1 and pairs[0][0] == pairs[0][1]:
@@ -1249,6 +1277,7 @@ class MFB_OT_expr_mirror(_ExprOp):
             self.report({"ERROR"}, f"Nothing to mirror: the {len(found)} changed expressions have no partner, a locked "
                                    f"one, or raw controls can't pose them")
             return {"CANCELLED"}
+        _end_game_preview(self, arm)                # only now: a refusal above leaves the preview on
         pose, bare = _pose_state(arm), set()
         try:
             targets = _mirror_targets(context, arm, pairs, bare)
@@ -2716,9 +2745,7 @@ class MFB_PT_expression(bpy.types.Panel):
             row.prop(st, "mirror_direction", text="")
             row.prop(st, "mirror_strength", text="Strength", slider=True)
             row = box.row(align=True)
-            known = _panel_graph(arm)
-            middle = e is not None and known is not None and e.control in known \
-                and M.partner(known, e.control) == e.control
+            middle = e is not None and M.in_middle(e.name)     # by its name: the DNA may not be read yet
             row.operator("mfb.expr_mirror", text="Make Symmetrical" if middle else "Mirror", icon="MOD_MIRROR")
             row.operator("mfb.expr_mirror", text="Mirror All Changed").every = True
             box.prop(st, "propagation")
