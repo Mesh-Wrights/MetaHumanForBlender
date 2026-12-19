@@ -142,7 +142,8 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   the other, whole. The face must be at rest (head and neck not turned). **Mirror All Changed**
   mirrors every expression on that side that differs from the DNA the head was assembled from,
   which must still be at its path. The left/right vertex pairs follow the head's faces, not its
-  shape. Sculpting, applying and mirroring need the head's Armature modifier on.
+  shape. Sculpting, applying and mirroring need the head's Armature modifier on, alone and as
+  the DNA skins it. Mirror turns the head's other modifiers off while it measures.
 - **Skin Weights**: weight-paint, then **Apply Skin Weights**.
 - **Joints Matching**: fit joints to the current neutral; copy joint motion between expressions.
 - **Game LOD**: see what each expression still moves (shapes, joints, wrinkle maps) at the level

@@ -341,7 +341,7 @@ try:
     turned.rotation_euler = (0.0, 0.0, 0.0)
     ctx.view_layer.update()
 
-    # a modifier that only moves the head's vertices (here 2 mm up) is no turned head: Mirror works, as Apply Sculpt does
+    # a modifier that only moves the head's vertices (here 2 mm up) is no turned head: Mirror turns it off while it works
     lift = head.modifiers.new("Lift", "DISPLACE")
     lift.direction, lift.strength, lift.mid_level = "Z", 0.002, 0.0
     pick("mouthCornerPullL")
@@ -371,6 +371,93 @@ try:
           err is not None and "doesn't follow the joints" in err and err_all is not None
           and "doesn't follow the joints" in err_all and blend_shapes() == data and pose_ui.commits == commits
           and shown() == pose, f"{err} / {err_all}")
+
+    # the Armature modifier on, but not skinning as the DNA does, or not alone: refused, nothing changes
+    group = head.vertex_groups[0].name
+    for label, attr, value in (("Bone Envelopes", "use_bone_envelopes", True),
+                               ("Multi Modifier", "use_multi_modifier", True),
+                               (f"the vertex group {group} as a mask", "vertex_group", group)):
+        XU._set_raw(arm, {jaw_attr: 0.3})
+        pose, data, commits = shown(), blend_shapes(), pose_ui.commits
+        was_value = getattr(skin, attr)
+        setattr(skin, attr, value)
+        try:
+            err = run(bpy.ops.mfb.expr_mirror)
+        finally:
+            setattr(skin, attr, was_value)
+        check(f"Mirror with the Armature modifier using {label} is refused, the DNA and the pose kept",
+              err is not None and "doesn't follow the joints" in err and label in err and blend_shapes() == data
+              and pose_ui.commits == commits and shown() == pose, err or "ran")
+    second = head.modifiers.new("Second", "ARMATURE")
+    second.object = arm
+    XU._set_raw(arm, {jaw_attr: 0.3})
+    pose, data, commits = shown(), blend_shapes(), pose_ui.commits
+    try:
+        err = run(bpy.ops.mfb.expr_mirror)
+    finally:
+        head.modifiers.remove(second)
+    check("Mirror with a second Armature modifier on is refused, the DNA and the pose kept",
+          err is not None and "2 Armature modifiers" in err and blend_shapes() == data
+          and pose_ui.commits == commits and shown() == pose, err or "ran")
+
+    # a driver that turns the Armature modifier off in the partner's pose only: refused there, everything given back
+    dest_attr = next(iter(XU._expression_values(arm, X.expression_graph(dna()), control("mouthCornerPullR"))))
+    XU._set_raw(arm, {jaw_attr: 0.3})
+    pose, data, commits = shown(), blend_shapes(), pose_ui.commits
+    only_when(skin, dest_attr, "<")
+    try:
+        err = run(bpy.ops.mfb.expr_mirror)
+    finally:
+        head.driver_remove(f'modifiers["{skin.name}"].show_viewport')
+        skin.show_viewport = True
+        ctx.view_layer.update()
+    check("Mirror with the Armature modifier off in mouthCornerPullR's pose only is refused there, the DNA and the "
+          "pose kept", err is not None and "doesn't follow the joints" in err and "in mouthCornerPullR" in err
+          and blend_shapes() == data and pose_ui.commits == commits and shown() == pose, err or "ran")
+
+    # a head the view layer doesn't evaluate: every pose would be its original mesh; refused, nothing changes
+    def layer_of(coll, at=None):
+        at = at or ctx.view_layer.layer_collection
+        if at.collection == coll:
+            return at
+        return next((found for c in at.children if (found := layer_of(coll, c)) is not None), None)
+    holder = layer_of(head.users_collection[0])
+    for label, attr, owner in (("disabled in viewports", "hide_viewport", head), ("in an excluded collection",
+                                                                                "exclude", holder)):
+        XU._set_raw(arm, {jaw_attr: 0.3})
+        pose, data, commits = shown(), blend_shapes(), pose_ui.commits
+        setattr(owner, attr, True)
+        try:
+            err = run(bpy.ops.mfb.expr_mirror)
+        finally:
+            setattr(owner, attr, False)
+            ctx.view_layer.update()
+        check(f"Mirror with the head {label} is refused, says what to turn back on, the DNA and the pose kept",
+              err is not None and "view layer" in err and blend_shapes() == data and pose_ui.commits == commits
+              and shown() == pose, err or "ran")
+
+    # a modifier whose movement depends on the shape (here one that doubles every height, as a Lattice can): Mirror
+    # turns it off while it works, so the partner gets the DNA's mirror, not the modifier applied twice
+    stretch, g, start, end = nodes_modifier(head, "Stretch")
+    put, where, split, offset = (g.nodes.new(t) for t in (
+        "GeometryNodeSetPosition", "GeometryNodeInputPosition", "ShaderNodeSeparateXYZ", "ShaderNodeCombineXYZ"))
+    g.links.new(where.outputs[0], split.inputs[0])
+    g.links.new(split.outputs["Z"], offset.inputs["Z"])
+    g.links.new(offset.outputs[0], put.inputs["Offset"])
+    g.links.new(start, put.inputs["Geometry"])
+    g.links.new(put.outputs["Geometry"], end)
+    pick("mouthCornerPullL")
+    st.mirror_direction, st.mirror_strength = "L_TO_R", 0.5
+    err = run(bpy.ops.mfb.expr_mirror)
+    st.mirror_strength = 1.0
+    still_on = stretch.show_viewport
+    head.modifiers.remove(stretch)
+    bpy.data.node_groups.remove(g)
+    want = 0.5 * M.mirrored_shape(move("mouthCornerPullL"), table, axis)
+    got = move("mouthCornerPullR")
+    check("Mirror at Strength 0.5 with a modifier that doubles every height on: the partner is half the DNA's mirror, "
+          "and the modifier is still on", err is None and off_mm(got, want) < 0.05 and still_on,
+          err or f"largest error {off_mm(got, want):.4f} mm of a {np.abs(want).max() * 1000:.1f} mm move")
 
     # the vertex table follows each mesh's own numbering, not its name and counts
     def grid_mesh(order):
@@ -418,6 +505,22 @@ try:
           read_dna(out / "no_behaviour.dna").behavior is None and err is not None and "Can't read the DNA" in err
           and blend_shapes() == data and pose_ui.commits == commits
           and arm[pose_ui.KIND_PROP["head"]] == working, err or "ran")
+
+    # the original damaged: a blend shape of the head that moves a vertex past its last; refused the same way
+    damaged = read_dna(recorded)
+    b = damaged.behavior
+    read = {int(o) for o in b.blend_shape_outputs[:int(b.blend_shape_lods[0])]}
+    target = next(t for t in damaged.meshes[mi].blend_shapes if int(t.channel) in read and len(t.vertex_indices))
+    target.vertex_indices = np.array(target.vertex_indices, np.uint32)
+    target.vertex_indices[0] = len(damaged.meshes[mi].positions) + 10
+    write_dna(damaged, out / "damaged.dna")
+    arm[original] = str(out / "damaged.dna")
+    data, commits = blend_shapes(), pose_ui.commits
+    err = run(bpy.ops.mfb.expr_mirror, every=True)
+    arm[original] = recorded
+    check("Mirror All Changed with a damaged original (a blend shape past the mesh's last vertex) is refused as "
+          "unreadable, nothing written", err is not None and "Can't read the DNA" in err and blend_shapes() == data
+          and pose_ui.commits == commits, err or "ran")
 
     # an expression sculpted and given back as it was: a channel added, with no shape; not a change to mirror
     graph = X.expression_graph(dna())
