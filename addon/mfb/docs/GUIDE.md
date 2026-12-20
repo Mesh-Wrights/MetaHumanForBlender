@@ -76,6 +76,13 @@ Weight Paint, and check cuffs, neckline, waist and see-through parts in other po
 you reshape a garment: the earlier mark's group stays beside the new one (`MFB Hidden Skin.001`) unless
 **Replace** is ticked.
 
+**Keep My Edits** (under the Character Assembler): puts your Blender edits on a newer export of the same
+character from MetaHuman Creator. Pick the **Character** and the **New Export** folder, click **Find Edits**
+(the neutral, each expression, the skin weights, each ticked), untick any you don't want, and click
+**Reapply**: it writes `<name>_kept.dna` next to the .blend file with your edits added as differences (the new
+export's changes stay), and fills the Character Assembler with it. Click **Assemble**. Shapes, joints or
+poses you added, and Pose Editor settings, aren't carried.
+
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on
   `FACIAL_C_FacialRoot` (the curves Unreal reads).

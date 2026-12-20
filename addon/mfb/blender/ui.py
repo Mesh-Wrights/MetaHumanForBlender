@@ -234,6 +234,8 @@ class MFB_OT_assemble(bpy.types.Operator):
             mesh_filter={m.name for m in s.meshes if m.use} if s.filter_meshes and len(s.meshes) else None,
             combine_skeletons=s.combine_skeletons, blend_shapes=s.blend_shapes, face_board=s.face_board,
             new_scene=s.new_scene, metres=s.units == "M", materials=s.materials, lights=s.lights)
+        from .keep_edits_ui import originals_for     # a kept file records the new export it was made from
+        opts.originals = originals_for(context.scene, opts.head_dna, opts.body_dna)
         t = time.perf_counter()
         try:
             result = asm.assemble(opts)

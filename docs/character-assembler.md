@@ -350,6 +350,38 @@ group removes the mark. The export finds the mark by that name, so don't give it
 own: it would be used as the mark. When the group isn't as the tool left it, the export says so beside
 the mask's name.
 
+## Keep your edits on a new export: Keep My Edits
+
+Changed the character in MetaHuman Creator after you edited it in Blender (a new nose, say)? A new
+export is a new DNA file without your Blender work. **Keep My Edits** puts that work back on it: your
+sculpted expressions, neutral changes, joints, skin weights and the Pose Editor's driven joints.
+
+**Open it:** under **Character Assembler**, expand **Keep My Edits**.
+
+1. **Character**: the character you edited.
+2. **New Export**: the folder MetaHuman Creator exported the changed character to.
+3. **Click Find Edits.** The list shows each of your edits, ticked:
+   - **Neutral shape and joints**: the vertices and joints you moved at rest (Apply Neutral,
+     Update Lower LODs, the neck seam);
+   - **one line per expression** you sculpted or whose joints you changed, a corrective or a body pose
+     included;
+   - **Skin weights**: the vertices you weighted again.
+
+   Where the new export changed the same vertices or joints, the line says how many: both changes are
+   added there.
+4. **Untick** what you don't want, and **click Reapply.** Each edit goes on the new export as a
+   difference, so what MetaHuman Creator changed stays. The result is written next to your .blend file
+   as `<name>_kept.dna` (the export folder is left as it was), and the Character Assembler is filled with
+   it, the new export's other DNA and its textures.
+5. **Click Assemble** to build the new version.
+
+The new character remembers the new export as the DNA it started from. Run Keep My Edits on it after the
+next change in MetaHuman Creator, and these edits come along again, with any you made since.
+
+Your edits are what the character's working copy changed against the DNA it was assembled from, so that
+file must still be there. **Not carried**, and listed under the edits: shapes, joints, controls or poses
+you added, and the Pose Editor's solver and pose settings (set them again on the new character).
+
 ## If something doesn't work
 
 - **Assemble is greyed out.** Switch to Object Mode, and make sure **Head** or **Body** is ticked
@@ -372,6 +404,13 @@ the mask's name.
   have other local axes in one file than in the other, for example a head exported with Unreal's
   Default axes beside a MetaHuman body. Export both with the same axes. A left-handed head in
   MetaHuman axes (`left, down, front`) on a right-handed body is fine.
+- **"… has no edits: it is as it was assembled".** Keep My Edits finds the edits in the working copy the
+  Expression Editor or Pose Editor wrote. A character you haven't edited has none: assemble the new export.
+- **"The new export's head isn't the same character's: …".** The new export has other joints, meshes,
+  LODs or vertex counts than the one you started from. Keep My Edits carries edits between exports of the
+  same character only.
+- **"Can't read the head DNA … was assembled from".** The file the character was assembled from has moved
+  or was deleted: put it back where it was, so the edits can be told apart from the rest.
 - **The character's picture is missing.** The gallery uses `<name>.png`, `<folder>.png`,
   `thumbnail.png` or `preview.png` from the character folder; the character still builds without one.
 - **Bind to Body is greyed out.** Switch to Object Mode, select your meshes, and assemble the

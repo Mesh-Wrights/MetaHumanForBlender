@@ -44,6 +44,8 @@ SUITES = [
     ("Pose Editor", "blender_pose_test.py", ["--", ARCH, str(OUT / "pose")]),
     ("Expression Editor", "blender_expression_test.py", ["--", TMPL, str(OUT / "expr")]),
     ("Sculpt owner", "blender_sculpt_owner_test.py", ["--", TMPL, str(OUT / "sculpt_owner")]),
+    ("Keep My Edits maths", "keep_edits_core_test.py", [TMPL, str(OUT / "keep_edits_core")]),
+    ("Keep My Edits", "blender_keep_edits_test.py", ["--", TMPL, str(OUT / "keep_edits")]),
     ("Apply from mesh", "blender_apply_mesh_test.py", ["--", TMPL, str(OUT / "apply_mesh"),
                                                           f"{ARCH}\\SKM_Body.dna"]),
     ("Neck seam", "blender_neck_seam_test.py", ["--", f"{ARCH}\\SKM_Face.dna", f"{ARCH}\\SKM_Body.dna",
