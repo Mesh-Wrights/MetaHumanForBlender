@@ -1118,6 +1118,13 @@ def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarr
                lambda: rig.forget(arm, "head"),
                lambda: _put_pose_state(arm, pose)])
         raise
+    from . import edit_layers                       # the edit, as a layer to switch off, fade or remove later
+    try:
+        edit_layers.record(arm, backup, dna, done, sorted(changed - set(done)))
+    except Exception as exc:                        # noqa: BLE001 - the edit is saved; only its layer is missing
+        print(f"[mfb] no edit layer recorded: {exc!r}")
+        st = _st(context)
+        st.status += f" (no edit layer was recorded for it: {exc})"
 
 
 class MFB_OT_expr_apply_mesh(_ExprOp):
@@ -2899,6 +2906,8 @@ class MFB_PT_expression(bpy.types.Panel):
             row.operator("mfb.expr_previews", text="Preview Downstream").selected_only = True
             op = row.operator("mfb.expr_previews", text="Unlocked Only"); op.unlocked_only = True
             row.operator("mfb.expr_delete_previews", text="", icon="TRASH")
+            from . import edit_layers
+            edit_layers.draw(layout, context)
 
 
 class MFB_PT_expression_helpers(bpy.types.Panel):

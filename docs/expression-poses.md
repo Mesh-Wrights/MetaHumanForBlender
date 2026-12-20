@@ -117,6 +117,35 @@ taking each face on one side to the matching face on the other, until every vert
 partner. This needs a head with the MetaHuman topology, whose two halves are built alike. The
 table is built once per topology.
 
+## Switch off, fade or remove a sculpt later: Edit Layers
+
+Each **Apply Sculpt**, **Apply From Mesh**, **Mirror** and **Apply Collection** adds a layer to the
+**Edit Layers** list under the expression tools, named after the expression (*jawOpen*, or
+*jawOpen and 2 more* for several) and dated. A layer holds what that edit changed: the
+expression's shape and the combination shapes Keep Combinations changed with it.
+
+- **The tick box** switches a layer on or off; **Strength** makes it weaker (0.5 is half) or
+  stronger (up to 2).
+- **Click Apply Layers** to change the face. Until then the panel says how many changes wait,
+  and the face, the working copy and Export to Unreal (which warns about it) have the layers as
+  last applied. **Revert** puts the list back as the face has it. Ticking and sliding several
+  layers, then applying once, is one undo step.
+- **Double-click a name** to rename it.
+- **Merge Down** joins the selected layer with the one below it, at the strengths they have
+  now, into one layer at strength 1. The face doesn't change.
+- **Remove Layer** (the **X**) takes what the layer adds out of the face, and the layer out of
+  the list.
+
+The face is what it was before the layers, plus each layer that is on: expression shapes are
+stored as differences from the neutral face, so switching a layer off gives back exactly the
+shape it had without it. Edits made before this version, and the neutral, skin weight and joint
+editors, aren't layers. A sculpt made on top of a layer keeps only what it changed: remove the
+layer under it and that change stays, on the shape without the layer. If the head no longer
+has a layer's shape (another DNA was loaded), that part is left out and the status bar says so.
+
+The layers are saved in the .blend file, with the character's armature, so
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> gives them back with the working copy they belong to.
+
 ## Apply shapes from other meshes
 
 A shape doesn't have to come from **Sculpt Expression**: a scan wrapped to the head's topology,
@@ -254,6 +283,12 @@ To use the new DNA in Unreal, see [Export to Unreal](export-to-unreal.md).
   viewport, then try again.
 - **"… has N vertices, the head of … M".** The picked mesh doesn't have the head's LOD 0
   topology. A scan has to be wrapped to the head first, keeping its vertex order.
+- **"… has changes not applied"** when you export. A layer was ticked or its Strength changed
+  after the last **Apply Layers**: click it in the Expression Editor's Edit Layers, then export
+  again.
+- **"… part no longer fit the head"** after Apply Layers or Remove Layer. The head no longer has
+  a shape the layer changed, or has fewer vertices: another DNA was loaded. The rest of the layer
+  was applied.
 - **"The faces of … suggest another vertex order than the head of …".** The mesh has the right
   number of vertices, but its edges join other ones than the head's do, so its points would land on
   the wrong vertices. Vertices change order with **Mesh > Sort Elements**, after a Separate and
