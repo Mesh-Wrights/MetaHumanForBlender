@@ -324,7 +324,12 @@ try:
     clear()
     stand_in("Bea_rig")
     bpy.context.scene.frame_start, bpy.context.scene.frame_end = 5, 20
+    stored = bpy.context.scene.mfb_unreal_check     # a Ready for Unreal Check run in the window, saved with the file
+    stored.armature = stored.checked = bpy.data.objects["Bea_rig"]
+    line = stored.lines.add()
+    line.check, line.level, line.text = "DNA", "ERROR", "Missing: the head DNA"
     bea = save(files / "Bea.blend")
+    stored.lines.clear()
     clear()
     body = stand_in("Sp_body_rig", role="body")
     head = stand_in("Sp_head_rig", role="head", mfb_head_dna=str(files / "head.dna"))
@@ -407,6 +412,8 @@ try:
         s, m = status(st, name)
         check(f"{name} is exported with a warning: face curves asked for a character without a head",
               s == "WARNINGS" and "has no head" in m and f"{rig_name}_rig: wrote {rig_name}.fbx" in m, f"{s}: {m}")
+        check(f"{name}: the batch exports without the Ready for Unreal Check, and a check saved with the file "
+              f"changes nothing", "Ready for Unreal Check" not in m, m)
     folders = sorted(p.name for p in exp.iterdir())
     check("only the characters exported have a folder, and nothing else is left behind", folders == ["Ada", "Bea"],
           folders)

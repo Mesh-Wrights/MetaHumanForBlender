@@ -181,6 +181,11 @@ try:
           r == {"FINISHED"} and files == ["UE.fbx", "UE_body.dna"], ", ".join(files))
     check("the export names the selected mesh it left out", "Left out" in msg and "Prop" in msg, msg.strip())
     check("the export reports the vertices left without weights", "Garment (1)" in msg, msg.strip())
+    clothes = next((ln for ln in sc.mfb_unreal_check.lines if ln.check == "CLOTHES"), None)
+    check("... and so does its Ready for Unreal Check, with this export's skeleton and selection",
+          clothes is not None and clothes.level == "WARNING" and "Garment (1)" in clothes.text
+          and "body skeleton" in clothes.text and "Prop" in clothes.text and sc.mfb_unreal_check.skeleton == "BODY",
+          clothes.text if clothes else "no Clothes line")
     after = snapshot()
     check("the scene is unchanged: the garment's groups, weights, parent and modifier, the rig, no leftovers",
           after == before, "" if after == before else
