@@ -602,10 +602,11 @@ class MFB_OT_expr_sculpt(_ExprOp):
         _end_game_preview(self, arm)
         pose = _pose_state(arm)
         _set_raw(arm, _expression_values(arm, _graph(arm), e.control))
-        changed = _modifier_changes(context, head, _dna(arm).meshes[mi], bare)
-        if changed:
+        why = _unskinned(head, arm, f" in {e.name}", context)      # a driver can turn the skinning off there
+        changed = "" if why else _modifier_changes(context, head, _dna(arm).meshes[mi], bare)
+        if why or changed:
             _put_pose_state(arm, pose)
-            self.report({"ERROR"}, f"A modifier on {head.name} changes its {changed}: turn it off")
+            self.report({"ERROR"}, why or f"A modifier on {head.name} changes its {changed}: turn it off")
             return {"CANCELLED"}
         co = _evaluated_coords(context, head)
         me = head.data.copy()
@@ -761,10 +762,7 @@ def _target_head(arm, shapes: bool = True, bare: set | None = None, joints: bool
                           f"again")
     if not shapes:
         return head, mi, ""
-    recorded = dict(head.get("mfb_shape_channels", {}))         # the head's keys, matched as rig.key_map does
-    lookup = {n: i for i, n in enumerate(dna.definition.blend_shape_channel_names)}
-    keyed = {recorded.get(k.name, lookup.get(k.name, -1))
-             for k in (head.data.shape_keys.key_blocks if head.data.shape_keys else [])}
+    keyed = set(_key_channels(head, dna))
     missing = {t.channel for t in dna.meshes[mi].blend_shapes if t.channel not in keyed}
     if missing:
         return None, -1, (f"{head.name} has no shape key for {len(missing)} of its DNA's blend shapes: assemble the "
@@ -800,6 +798,84 @@ def _unskinned(head, arm, where: str = "", context=None) -> str:
     return ""
 
 
+def _key_channels(head, dna) -> list[int]:
+    """The DNA channel of each of the head's shape keys (-1: none), matched as rig.key_map does."""
+    recorded = dict(head.get("mfb_shape_channels", {}))
+    lookup = {n: i for i, n in enumerate(dna.definition.blend_shape_channel_names)}
+    return [recorded.get(k.name, lookup.get(k.name, -1))
+            for k in (head.data.shape_keys.key_blocks if head.data.shape_keys else [])]
+
+
+AS_DNA_MM = 0.01            # the head evaluated this far from what its DNA moves (mm) moves by something else too
+
+
+def _dna_points(context, arm, dna, head, mi: int) -> np.ndarray:
+    """The head's points (its own space) as its DNA moves them in the pose now: its basis plus the DNA's blend shapes
+    at the values the rig gave their shape keys, skinned linearly by the DNA's weights on the posed joints, as one
+    Armature modifier does. What the keys hold, muted keys, a key's vertex group, Shape Key Lock and every other
+    modifier are left out."""
+    dg = context.evaluated_depsgraph_get()
+    co = MIO.basis_positions(head.data, np.float64)
+    keys = head.data.shape_keys
+    if keys is not None:
+        space = _space(arm, dna)
+        for kb, ch in zip(keys.key_blocks, _key_channels(head, dna)):
+            if ch >= 0 and kb != keys.reference_key and kb.value != 0.0:
+                co += kb.value * _to_blender(space, X.target_delta(dna, mi, ch))
+    names = dna.definition.joint_names
+    rig_ev = arm.evaluated_get(dg)
+    move = np.tile(np.eye(4), (len(names), 1, 1))           # each joint's pose from its rest, in the armature's space
+    for j, name in enumerate(names):
+        pb = rig_ev.pose.bones.get(name)
+        if pb is not None:
+            move[j] = np.array(pb.matrix @ pb.bone.matrix_local.inverted())
+    to_rig = np.array(rig_ev.matrix_world.inverted() @ head.evaluated_get(dg).matrix_world)
+    move = np.linalg.inv(to_rig) @ move @ to_rig           # in the head's own space
+    m = dna.meshes[mi]
+    counts = np.fromiter((len(w) for w in m.skin_weights), np.intp, len(m.skin_weights))
+    k = int(counts.max(initial=0))
+    weights, joints = np.zeros((len(counts), k)), np.zeros((len(counts), k), np.intp)
+    if k:
+        rows = np.repeat(np.arange(len(counts)), counts)
+        cols = np.arange(int(counts.sum())) - np.repeat(np.cumsum(counts) - counts, counts)
+        weights[rows, cols] = np.concatenate([np.asarray(w, np.float64) for w in m.skin_weights])
+        joints[rows, cols] = np.concatenate([np.asarray(j, np.intp) for j in m.skin_joints])
+    total = weights.sum(1)
+    blend = np.einsum("pk,pkij->pij", weights, move[joints][:, :, :3, :])
+    skinned = total > 1e-9                                   # the Armature modifier divides by the total weight
+    blend[skinned] /= total[skinned, None, None]
+    blend[~skinned] = np.eye(4)[:3]
+    return np.einsum("pij,pj->pi", blend[:, :, :3], co) + blend[:, :, 3]
+
+
+def _not_as_dna(context, arm, dna, head, mi: int, posed: np.ndarray, what: str) -> str:
+    """Why the head, evaluated as `posed` (its own space) in pose `what`, doesn't move as its DNA does (_dna_points),
+    or "": Mirror copies that movement and undoes only the skinning, so anything else moving the head would be copied
+    into the shapes. Names what it can: a modifier on in the pose (a driver turns it back on), Shape Key Lock, a
+    muted DNA shape key or one with a vertex group."""
+    gap = float(np.abs(np.asarray(posed, np.float64) - _dna_points(context, arm, dna, head, mi)).max())
+    gap *= _mm_per_unit(arm, dna)
+    if gap <= AS_DNA_MM:
+        return ""
+    ev = head.evaluated_get(context.evaluated_depsgraph_get())
+    on = [m.name for m in ev.modifiers if m.type != "ARMATURE" and m.show_viewport]
+    keys = head.data.shape_keys.key_blocks if head.data.shape_keys else []
+    used = [kb for kb, ch in zip(keys, _key_channels(head, dna)) if ch >= 0 and kb.value != 0.0]
+    if on:
+        why = (f"its modifier {', '.join(on)} is on there: a driver turns it on, so Mirror can't turn it off. "
+               f"Remove the driver or the modifier")
+    elif ev.show_only_shape_key:
+        why = "its Shape Key Lock is on: turn it off in its Shape Keys"
+    elif muted := [kb.name for kb in used if kb.mute]:
+        why = f"its shape key {muted[0]} is muted: unmute it"
+    elif grouped := [kb.name for kb in used if kb.vertex_group]:
+        why = f"its shape key {grouped[0]} has a vertex group: clear it"
+    else:
+        why = ("its vertex weights or shape keys, or a driver on them, aren't the DNA's: undo that change, or "
+               "assemble the head again")
+    return f"{head.name} doesn't move as its DNA does in {what} ({gap:.2f} mm off): {why}"
+
+
 def _unposeable(name: str) -> str:
     return f"{name} can't be posed from raw controls: a pose of the joints or another corrective drives it"
 
@@ -810,14 +886,15 @@ def _poseable(arm, graph, control: int) -> bool:
 
 
 def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozenset(),
-                 journal: _KeyJournal | None = None, bare: set | None = None) -> list[int]:
+                 journal: _KeyJournal | None = None, bare: set | None = None, as_dna: bool = False) -> list[int]:
     """Make `target` (world-space points of the head's LOD 0 mesh, in its vertex order) the shape of expression
     `control`: the corrective delta against the head posed in it goes into its channel, propagation (the editor's
     mode, strength and locks, plus `locked`) into the correctives downstream, and both into the head's shape keys
     (recorded in `journal`). Returns the correctives propagation changed. The game LOD preview must be off. Raises
     _Refused, before changing anything, when raw attributes can't pose the expression, its joints don't skin the head
     in that pose (_unskinned: a driver can turn the Armature modifier off there) or the head posed in it doesn't have
-    the target's vertex count, or its order."""
+    the target's vertex count, or its order. With `as_dna` (Mirror, whose target is a measured movement), also when
+    the head posed in it doesn't move as its DNA does (_not_as_dna)."""
     st = _st(context)
     dna = _dna(arm)
     graph = X.expression_graph(dna)
@@ -837,6 +914,9 @@ def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozense
                        f"a modifier on the head changes its vertex count")
     if _modifier_changes(context, head, dna.meshes[mi], bare):
         raise _Refused(f"A modifier on {head.name} changes its vertex order in {graph[control].name}: turn it off")
+    why = _not_as_dna(context, arm, dna, head, mi, posed, graph[control].name) if as_dna else ""
+    if why:
+        raise _Refused(why)
     rest_b = X.corrective_delta(_local(head, target) - posed, _skin_linear(arm, dna, mi, space))
     rest_dna = _to_dna(space, rest_b)
     ch = X.ensure_channel(dna, control, graph[control].name)
@@ -1007,11 +1087,11 @@ def _undo(steps) -> None:
 
 
 def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarray], message, pose=None,
-                      bare: set | None = None) -> None:
+                      bare: set | None = None, as_dna: bool = False) -> None:
     """Apply each target shape (world-space points) to its expression in `todo`'s order, then write the working
     copy with message(done, changed). All or nothing: if anything fails, writing included, the head's shape keys,
     the working DNA, the live rig and the face's pose and drive mode (`pose`, from _pose_state, else as they are
-    now) are given back, and the error raised. `bare`: see _reordered."""
+    now) are given back, and the error raised. `bare`: see _reordered; `as_dna`: see _apply_shape."""
     dna = _dna(arm)
     head = _head_mesh(arm)
     pose = pose or _pose_state(arm)
@@ -1024,7 +1104,8 @@ def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarr
             n = len(_keep_overlaps(arm, c, _st(context), locked=set(done)))
             if n:
                 missed[graph[c].name] = n
-            changed.update(_apply_shape(context, arm, c, targets[c], locked=set(done), journal=journal, bare=bare))
+            changed.update(_apply_shape(context, arm, c, targets[c], locked=set(done), journal=journal, bare=bare,
+                                        as_dna=as_dna))
             done.append(c)
             rig.run_from(arm, "head", dna)          # the next shape is taken against this one's head
         rig.forget(arm, "head")
@@ -1145,8 +1226,9 @@ def _mirror_targets(context, arm, pairs: list[tuple[int, int]], bare: set | None
     at rest with every expression at 0: a turned head or neck is refused. Run inside _skinning_only, so that what is
     measured is what the DNA moves. A head the view layer doesn't evaluate is refused (its points would be its
     original mesh in every pose). Every pose measured is checked as Apply Sculpt checks its own: the joints must skin
-    the head there (_unskinned), and a modifier that changes its vertex count or order is refused. Leaves the face
-    posed: the caller puts it back. `bare`: see _reordered."""
+    the head there (_unskinned), and a modifier that changes its vertex count or order is refused. The head must also
+    move there exactly as its DNA does (_not_as_dna): a modifier a driver turns back on, a muted shape key... would be
+    mirrored too. Leaves the face posed: the caller puts it back. `bare`: see _reordered."""
     from . import fit_report as FR
     st = _st(context)
     dna = _dna(arm)
@@ -1170,7 +1252,11 @@ def _mirror_targets(context, arm, pairs: list[tuple[int, int]], bare: set | None
         changed = _modifier_changes(context, head, dna.meshes[mi], bare)
         if changed:
             raise _Refused(f"A modifier on {head.name} changes its {changed} in {what}: turn it off")
-        return _evaluated_coords(context, head)
+        posed = _evaluated_coords(context, head)
+        why = _not_as_dna(context, arm, dna, head, mi, posed, what)
+        if why:
+            raise _Refused(why)
+        return posed
     neutral = measure({}, "the neutral")
     off = _off_rest_mm(arm, dna, head, neutral)
     if off > AT_REST_MM:
@@ -1203,24 +1289,32 @@ def _mirror_targets(context, arm, pairs: list[tuple[int, int]], bare: set | None
 
 @contextmanager
 def _skinning_only(head):
-    """The head with only its Armature modifiers on in the viewport, while in it: Mirror measures and applies what the
-    DNA moves, its joints and shapes. The correction undoes the skinning only, so a modifier of the user's (Lattice,
-    Displace, Subdivision...) left on would act on it again. The others are turned back on after it, whatever
-    happened."""
+    """The head with only its Armature modifiers on in the viewport and its Shape Key Lock off, while in it: Mirror
+    measures and applies what the DNA moves, its joints and shapes. The correction undoes the skinning only, so a
+    modifier of the user's (Lattice, Displace, Subdivision...) left on would act on it again, and with the lock on
+    the head would show no shape. Both are put back after it, whatever happened. A driver can turn a modifier back on
+    in a pose: _not_as_dna refuses that head."""
     off = [m for m in head.modifiers if m.type != "ARMATURE" and m.show_viewport]
+    pinned = head.show_only_shape_key
     try:
         for m in off:
             m.show_viewport = False
+        head.show_only_shape_key = False
         yield
     finally:
         for m in off:
             m.show_viewport = True
+        head.show_only_shape_key = pinned
+
+
+def _mm_per_unit(arm, dna) -> float:
+    """Millimetres in one unit of the head's own space."""
+    return UNIT_TO_METRES.get(dna.descriptor.translation_unit, 0.01) / max(_space(arm, dna).s, 1e-12) * 1000
 
 
 def _off_rest_mm(arm, dna, head, neutral: np.ndarray) -> float:
     """How far (mm) the head's points with every expression at 0 are from its rest shape (its basis)."""
-    m_per_unit = 1.0 / max(_space(arm, dna).s, 1e-12) * UNIT_TO_METRES.get(dna.descriptor.translation_unit, 0.01)
-    return float(np.abs(neutral - _basis_coords(head)).max()) * m_per_unit * 1000
+    return float(np.abs(neutral - _basis_coords(head)).max()) * _mm_per_unit(arm, dna)
 
 
 def _original_path(arm) -> str:
@@ -1329,7 +1423,7 @@ class MFB_OT_expr_mirror(_ExprOp):
                 return {"CANCELLED"}
             todo = X.apply_order(graph, list(targets), len(dna.definition.raw_control_names))
             try:
-                _apply_and_commit(context, arm, todo, targets, message, pose=pose, bare=bare)
+                _apply_and_commit(context, arm, todo, targets, message, pose=pose, bare=bare, as_dna=True)
             except _Refused as exc:                 # _apply_and_commit gave everything back
                 self.report({"ERROR"}, str(exc))
                 return {"CANCELLED"}

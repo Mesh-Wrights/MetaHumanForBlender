@@ -103,11 +103,12 @@ neck bones (**Pose > Clear Transform**) and mirror again.
 
 Mirror copies what the DNA moves, the joints and the shapes, and nothing else: while it works, it
 turns off the head's modifiers other than its Armature modifier (a Displace, a Lattice, a
-Subdivision…), and turns them back on after. What they do to the face isn't mirrored, and they
-still act on the result. It refuses a head whose Armature modifier doesn't move it as the DNA
-skins it (see below), a head hidden from the view layer, and, like **Apply Sculpt**, a modifier
-that a driver turns on in one of the poses it measures and that changes the head's vertex count
-or order there.
+Subdivision…) and its **Shape Key Lock**, and turns them back on after. What the modifiers do to
+the face isn't mirrored, and they still act on the result. In every pose Mirror measures or
+changes, the head must then move exactly as its DNA moves it, or Mirror refuses and says why (see
+below). It also refuses a head whose Armature modifier doesn't move it as the DNA skins it, a head
+hidden from the view layer, and, like **Apply Sculpt**, a modifier that a driver turns on in one of
+those poses and that changes the head's vertex count or order there.
 
 Which vertex on the left matches which on the right comes from the head's faces, not from where
 the vertices are: no face is perfectly symmetrical, so the nearest vertex across the middle is
@@ -290,6 +291,12 @@ To use the new DNA in Unreal, see [Export to Unreal](export-to-unreal.md).
   in a collection excluded from the view layer, or **Disable in Viewports** is on for it, so Blender
   doesn't pose it. Tick its collection in the Outliner, or turn off its monitor icon, then mirror
   again.
+- **"… doesn't move as its DNA does in …"** (Mirror). In that pose, something besides the joints and
+  the DNA's shapes moves the head, and Mirror would copy it into the shapes. The message says what:
+  a modifier a driver turns on, which Mirror can't turn off (remove the driver, from the right-click
+  menu of the modifier's monitor icon, or the modifier), **Shape Key Lock**, or a shape key muted or
+  given a vertex group (in the head's Shape Keys). Otherwise the head's vertex weights or shape
+  keys, or a driver on them, aren't the DNA's: undo that change, or assemble the head again.
 - **"… has no partner on the other side"** or **"… has no side"** (Mirror). The expression's name
   has no partner in this DNA (for a combination shape: no combination of its expressions'
   partners), or its expressions are on both sides. Sculpt the other side yourself.

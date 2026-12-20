@@ -148,6 +148,13 @@ def only_when(mod, attr, sign):
     return mod
 
 
+def always_on(mod):
+    """Show a modifier through a driver, so that turning it off doesn't last."""
+    curve = mod.id_data.driver_add(f'modifiers["{mod.name}"].show_viewport')
+    curve.driver.expression = "1"
+    return mod
+
+
 def off_mm(a, b):
     return float(np.abs(a - b).max() * 1000)
 
@@ -459,6 +466,84 @@ try:
           "and the modifier is still on", err is None and off_mm(got, want) < 0.05 and still_on,
           err or f"largest error {off_mm(got, want):.4f} mm of a {np.abs(want).max() * 1000:.1f} mm move")
 
+    # the Basis pinned (Shape Key Lock): the head would show no shape in any pose. Mirror turns the lock off while it
+    # works, so the partner is the DNA's mirror, the same however often Mirror runs, and the lock is on again after
+    head.active_shape_key_index = 0
+    head.show_only_shape_key = True
+    pick("mouthCornerPullL")
+    st.mirror_direction, st.mirror_strength = "L_TO_R", 0.5
+    err = run(bpy.ops.mfb.expr_mirror) or run(bpy.ops.mfb.expr_mirror)
+    st.mirror_strength = 1.0
+    pinned = head.show_only_shape_key
+    head.show_only_shape_key = False
+    want = 0.5 * M.mirrored_shape(move("mouthCornerPullL"), table, axis)
+    got = move("mouthCornerPullR")
+    check("Mirror run twice at Strength 0.5 with the Basis pinned (Shape Key Lock): the partner is half the DNA's "
+          "mirror, and the lock is on again", err is None and off_mm(got, want) < 0.05 and pinned,
+          err or f"largest error {off_mm(got, want):.4f} mm of a {np.abs(want).max() * 1000:.1f} mm move")
+
+    # what Mirror can't turn off: a modifier a driver keeps on (a Corrective Smooth, which changes nothing at rest) or
+    # turns on in the source's pose (a Displace), a muted shape key, one edited outside the Expression Editor. The head
+    # doesn't move as its DNA does there: refused, saying why, the DNA and the pose kept
+    XU._set_raw(arm, XU._expression_values(arm, X.expression_graph(dna()), control("mouthCornerPullL")))
+    used = next(kb for kb in head.data.shape_keys.key_blocks[1:] if kb.value > 0.1)
+    used_co = np.zeros(len(used.data) * 3, np.float32)
+    used.data.foreach_get("co", used_co)
+
+    def edit_used():
+        co = used_co.reshape(-1, 3).copy()
+        co[:, 2] += 0.001
+        used.data.foreach_set("co", co.ravel())
+        head.data.update()
+
+    def lift_there(o):
+        lift = o.modifiers.new("Lift", "DISPLACE")
+        lift.direction, lift.strength, lift.mid_level = "Z", 0.002, 0.0
+        return only_when(lift, source_attr, ">")
+    for label, spoil, said in (
+            ("a Corrective Smooth a driver keeps on", lambda: always_on(head.modifiers.new("Smooth",
+                                                                                         "CORRECTIVE_SMOOTH")),
+             "its modifier Smooth is on there"),
+            ("a Displace a driver turns on in the source's pose", lambda: lift_there(head),
+             "its modifier Lift is on there"),
+            (f"the shape key {used.name} muted", lambda: setattr(used, "mute", True),
+             f"its shape key {used.name} is muted"),
+            (f"the shape key {used.name} edited outside the Expression Editor", edit_used, "shape keys, or a driver on "
+                                                                                           "them, aren't the DNA's")):
+        XU._set_raw(arm, {jaw_attr: 0.3})
+        pose, data, commits = shown(), blend_shapes(), pose_ui.commits
+        mod = spoil()
+        try:
+            err = run(bpy.ops.mfb.expr_mirror)
+        finally:
+            used.mute = False
+            used.data.foreach_set("co", used_co)
+            head.data.update()
+            if mod is not None:
+                head.driver_remove(f'modifiers["{mod.name}"].show_viewport')
+                head.modifiers.remove(mod)
+            ctx.view_layer.update()
+        check(f"Mirror with {label} is refused in mouthCornerPullL, says why, the DNA and the pose kept",
+              err is not None and "doesn't move as its DNA does in mouthCornerPullL" in err and said in err
+              and blend_shapes() == data and pose_ui.commits == commits and shown() == pose, err or "ran")
+
+    # Sculpt Expression with the Armature modifier off in that expression's pose only: refused, no sculpt mesh
+    XU._set_raw(arm, {jaw_attr: 0.3})
+    pose = shown()
+    sculpts = {o.name for o in ctx.scene.objects if "mfb_sculpt_for" in o}
+    only_when(skin, source_attr, "<")
+    pick("mouthCornerPullL")
+    try:
+        err = run(bpy.ops.mfb.expr_sculpt)
+    finally:
+        head.driver_remove(f'modifiers["{skin.name}"].show_viewport')
+        skin.show_viewport = True
+        ctx.view_layer.update()
+    check("Sculpt Expression with the Armature modifier off in mouthCornerPullL's pose only is refused there, no "
+          "sculpt mesh made, the pose kept", err is not None and "doesn't follow the joints" in err
+          and "in mouthCornerPullL" in err and {o.name for o in ctx.scene.objects if "mfb_sculpt_for" in o} == sculpts
+          and shown() == pose and not head.hide_get(), err or "ran")
+
     # the vertex table follows each mesh's own numbering, not its name and counts
     def grid_mesh(order):
         """A 9 x 5 grid of quads, its vertices numbered in `order`; (DNA-like, the mirror of each vertex)."""
@@ -506,21 +591,30 @@ try:
           and blend_shapes() == data and pose_ui.commits == commits
           and arm[pose_ui.KIND_PROP["head"]] == working, err or "ran")
 
-    # the original damaged: a blend shape of the head that moves a vertex past its last; refused the same way
-    damaged = read_dna(recorded)
-    b = damaged.behavior
-    read = {int(o) for o in b.blend_shape_outputs[:int(b.blend_shape_lods[0])]}
-    target = next(t for t in damaged.meshes[mi].blend_shapes if int(t.channel) in read and len(t.vertex_indices))
-    target.vertex_indices = np.array(target.vertex_indices, np.uint32)
-    target.vertex_indices[0] = len(damaged.meshes[mi].positions) + 10
-    write_dna(damaged, out / "damaged.dna")
-    arm[original] = str(out / "damaged.dna")
-    data, commits = blend_shapes(), pose_ui.commits
-    err = run(bpy.ops.mfb.expr_mirror, every=True)
-    arm[original] = recorded
-    check("Mirror All Changed with a damaged original (a blend shape past the mesh's last vertex) is refused as "
-          "unreadable, nothing written", err is not None and "Can't read the DNA" in err and blend_shapes() == data
-          and pose_ui.commits == commits, err or "ran")
+    # the original damaged in a blend shape of the head: refused the same way, as unreadable
+    def past_last(t):
+        t.vertex_indices = np.array(t.vertex_indices, np.uint32)
+        t.vertex_indices[0] = len(damaged.meshes[mi].positions) + 10
+
+    def one_delta(t):
+        t.deltas = np.array(t.deltas[:1])
+
+    def no_vertex(t):
+        t.vertex_indices = np.zeros(0, np.uint32)
+    for label, spoil in (("a vertex past the mesh's last", past_last), ("one delta for several vertices", one_delta),
+                         ("deltas and no vertex", no_vertex)):
+        damaged = read_dna(recorded)
+        b = damaged.behavior
+        read = {int(o) for o in b.blend_shape_outputs[:int(b.blend_shape_lods[0])]}
+        spoil(next(t for t in damaged.meshes[mi].blend_shapes if int(t.channel) in read and len(t.vertex_indices) > 1))
+        write_dna(damaged, out / "damaged.dna")
+        arm[original] = str(out / "damaged.dna")
+        data, commits = blend_shapes(), pose_ui.commits
+        err = run(bpy.ops.mfb.expr_mirror, every=True)
+        arm[original] = recorded
+        check(f"Mirror All Changed with a damaged original (a blend shape with {label}) is refused as unreadable, "
+              f"nothing written", err is not None and "Can't read the DNA" in err and blend_shapes() == data
+              and pose_ui.commits == commits, err or "ran")
 
     # an expression sculpted and given back as it was: a channel added, with no shape; not a change to mirror
     graph = X.expression_graph(dna())

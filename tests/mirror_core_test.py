@@ -166,5 +166,22 @@ if len(sys.argv) > 1:
           len(before) > 100 and bare not in emptied and emptied.keys() == before.keys()
           and all(np.array_equal(emptied[c], before[c]) for c in before)
           and np.allclose(lifted.get(bare, np.zeros(1)), lift), g[bare].name)
+    spoiled = []
+    for cut in ("one delta for several vertices", "deltas and no vertex"):
+        t = next(t for t in m.blend_shapes if len(t.vertex_indices) > 1)
+        kept = t.vertex_indices, t.deltas
+        if cut.startswith("one"):
+            t.deltas = t.deltas[:1]
+        else:
+            t.vertex_indices = np.zeros(0, np.uint32)
+        try:
+            X.shapes_at_lod(dna, 0)
+            spoiled.append(f"{cut}: read")
+        except ValueError:
+            pass
+        finally:
+            t.vertex_indices, t.deltas = kept
+    check("head: shapes_at_lod refuses a blend shape whose deltas and vertices aren't paired (a damaged file)",
+          not spoiled and X.shapes_at_lod(dna, 0).keys() == lifted.keys(), "; ".join(spoiled))
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)
