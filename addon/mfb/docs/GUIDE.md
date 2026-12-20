@@ -280,6 +280,16 @@ that is longer than Blender allows for shape key names. Unreal leaves out morph 
 vertex by more than a fraction of a millimetre. RigLogic follows the mesh's display LOD: the template head has blend shapes only at LOD 0 and
 wrinkle maps at LOD 0-1.
 
+**Character** picks the character to export, one of this scene's (empty: the scene's first assembled rig by
+name; with Selected Meshes Only the selection's rig comes first). **Check** (Ready for
+Unreal Check) lists, per check, an error, a warning or fine: several characters, separate skeletons, clothes not
+skinned or vertices without weights, meshes whose vertices no longer match the DNA, DNA files missing, invalid for
+RigLogic or with other joints or meshes than the original, the face keys outside the frame range or a baked
+character, and shapes you changed that the Game LOD doesn't show. **Select** shows the meshes or vertices; **Fix**,
+where safe, picks the active object's character, turns on Combine Skeletons, or sets the frame range. Errors: a
+character Unreal can't use as written, or a part left out; warnings: written, but maybe not what you meant. The
+export runs the check with its own settings and reports it, but never stops for it.
+
 The character FBX holds every mesh the rig deforms: its children and the meshes with an Armature
 modifier on it, hidden ones included. **Selected Meshes Only** writes just the selected ones; without a
 head mesh among them, the head DNA and face curves are left out. **Skeleton: Body Only** writes the body

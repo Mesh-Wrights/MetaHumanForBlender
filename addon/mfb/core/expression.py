@@ -642,6 +642,29 @@ def _per_control(controls: np.ndarray, targets: np.ndarray, size: int) -> np.nda
     return np.bincount(pairs // span, minlength=size)
 
 
+def _shape_rows(dna: DNA, lod: int) -> tuple[np.ndarray, np.ndarray]:
+    """(control, channel) of the blend shape rows RigLogic uses at `lod`: of its first rows, the last one per channel,
+    and only channels a mesh of the LOD has a target for (when every such mesh was read with its blend shapes; else
+    the rows are all we know)."""
+    d, b = dna.definition, dna.behavior
+    n = _rows(b.blend_shape_lods, lod)
+    s_in, s_out = b.blend_shape_inputs[:n].astype(np.int64), b.blend_shape_outputs[:n].astype(np.int64)
+    _, last = np.unique(s_out[::-1], return_index=True)          # the last row per channel is the one that counts
+    keep = np.sort(len(s_out) - 1 - last)
+    s_in, s_out = s_in[keep], s_out[keep]
+    mesh_ids = _for_lod(d.lod_meshes, lod)
+    meshes = [dna.meshes[m] if m < len(dna.meshes) else None for m in (mesh_ids if mesh_ids is not None else [])]
+    if mesh_ids is not None and all(m is not None and m.complete for m in meshes):   # else rows are all we know
+        keep = np.isin(s_out, np.array(sorted({t.channel for m in meshes for t in m.blend_shapes}), np.int64))
+        s_in, s_out = s_in[keep], s_out[keep]
+    return s_in, s_out
+
+
+def lod_channels(dna: DNA, lod: int) -> np.ndarray:
+    """The blend shape channels that can still show at `lod`, sorted: those lod_reach counts in shapes_total."""
+    return np.unique(_shape_rows(dna, lod)[1])
+
+
 def lod_reach(dna: DNA, lod: int) -> LODReach:
     """What each control still moves at `lod`, as RigLogic evaluates it there.
 
@@ -662,16 +685,7 @@ def lod_reach(dna: DNA, lod: int) -> LODReach:
     inputs = [b.blend_shape_inputs, b.animated_maps.input_indices, *(g.input_indices for g in b.joint_groups)]
     size = max(len(d.raw_control_names) + b.psd_count, max((int(a.max()) + 1 for a in inputs if len(a)), default=0))
 
-    n = _rows(b.blend_shape_lods, lod)
-    s_in, s_out = b.blend_shape_inputs[:n].astype(np.int64), b.blend_shape_outputs[:n].astype(np.int64)
-    _, last = np.unique(s_out[::-1], return_index=True)          # the last row per channel is the one that counts
-    keep = np.sort(len(s_out) - 1 - last)
-    s_in, s_out = s_in[keep], s_out[keep]
-    mesh_ids = _for_lod(d.lod_meshes, lod)
-    meshes = [dna.meshes[m] if m < len(dna.meshes) else None for m in (mesh_ids if mesh_ids is not None else [])]
-    if mesh_ids is not None and all(m is not None and m.complete for m in meshes):   # else rows are all we know
-        keep = np.isin(s_out, np.array(sorted({t.channel for m in meshes for t in m.blend_shapes}), np.int64))
-        s_in, s_out = s_in[keep], s_out[keep]
+    s_in, s_out = _shape_rows(dna, lod)
 
     listed = _for_lod(d.lod_joints, lod)
     in_lod = np.ones(len(d.joint_names), bool) if listed is None else np.isin(np.arange(len(d.joint_names)), listed)
