@@ -9,8 +9,11 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
 
 **Before you export:**
 
-- Have **one character** in the file. The export takes the first assembled rig, by name. With
-  **Selected Meshes Only**, it takes the rig that deforms the selected meshes.
+- Click **Check** to find what would go wrong in Unreal
+  ([Ready for Unreal Check](#ready-for-unreal-check)).
+- With more than one character in the file, pick the one to export in **Character**. Left empty, the
+  export takes the first assembled rig, by name. With **Selected Meshes Only**, it takes the rig that
+  deforms the selected meshes, whatever **Character** says.
 - Build it with **Combine Skeletons** on in the [Character Assembler](character-assembler.md).
   With two armatures (`_body_rig` and `_head_rig`), the export finds the body rig first and writes
   no head DNA and no face animation.
@@ -47,7 +50,43 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
      The curves come from the face rig run on each frame: a baked character must be un-baked first
      ([Bake](face-rig.md#bake-the-animation-for-playback-and-rendering)).
 3. **Pick the output folder and click Export to Unreal** at the bottom right. The status bar says
-   *Wrote … to …*.
+   *Wrote … to …*. The export runs the [Ready for Unreal Check](#ready-for-unreal-check) too, with the
+   settings you chose: if it finds a problem, it says so, and writes the files all the same.
+
+## Ready for Unreal Check
+
+**Check**, under **Export to Unreal** in the panel, finds what would go wrong in Unreal before you
+export. It looks at the character the export would take (**Character**, or the scene's first by name), with
+the export's default settings: every mesh the rig deforms, the **Full** skeleton and the scene's frames.
+**Character** offers the rigs of the scene you are in: the export writes that scene's meshes and frames.
+When you export, the check runs again with the settings you chose, and reads only the DNA files that export
+reads.
+
+Each line is an error, a warning or fine:
+
+| Line | What it looks for |
+|---|---|
+| **Characters** | Several characters in the scene, and none picked in **Character**: the export takes the first by name. |
+| **Skeletons** | A character assembled with **Combine Skeletons** off: the body's skeleton writes no head DNA and no face animation, the head's leaves out the body. |
+| **Clothes** | Meshes the FBX writes without skinning, vertices without weights on the rig's bones (with **Body Only**, on the body's joints and the bones above them, the only weights the FBX keeps), meshes bound with Bind to Body or Bind to Garment that no rig deforms now, so no export writes them, and, with **Selected Meshes Only**, selected meshes the rig doesn't deform. |
+| **Meshes** | A character mesh with vertices added or removed, so it no longer matches its DNA. |
+| **DNA** | A DNA file the export reads that is missing or can't be read (the head and body DNA, and the one that names the morph targets), what **Validate** in the [Pose Editor](pose-editor.md) finds for RigLogic, and joints, meshes or LODs that differ from the DNA the character was assembled from, or that DNA gone, so they weren't compared. The check reads the files on disk, as the export does. |
+| **Animation** | The End frame before the Start frame, a baked character, or face keys all outside the frame range. Only keys on what drives the face count: the board's knobs, the eye aim while the eyes may look at it, or the raw controls. A face with no keys at all is fine: the curves hold the face as it is, as for a character exported for its look. |
+| **Level of detail** | Shapes you changed in the Expression Editor that the **Game LOD** doesn't show ([See the face as the game shows it](expression-poses.md#see-the-face-as-the-game-shows-it)). Not looked at for an export that writes no head. |
+
+**Select** shows what a line is about: the meshes, or, in Edit Mode, the vertices of the exported meshes
+that won't follow the rig. **Fix** is there only where the fix is safe: it picks the active object's character, turns on
+**Combine Skeletons** in the Character Assembler for the next assembly, or sets the scene's frame range
+to the face keys. The result stays in the panel until the next check, or the next export.
+
+**Errors and warnings.** An error means Unreal gets a character that can't work as written, or the
+export leaves out a part it would write: a missing DNA, a DNA RigLogic can't run, a mesh that no longer
+fits its DNA, separate skeletons, a baked character, or an End frame before the Start frame. A warning
+means the export writes it, but it may not be what you meant: another character, clothes that won't
+follow the body, a DNA that differs from the original, keys outside the frames, shapes the game LOD
+hides. The check never stops an export: Export to Unreal stops only where it always did (no character,
+End before Start, a baked character with Face Animation Curves on, the selection, Body Only without a
+body DNA, a DNA file it can't read, a rig name a file name can't hold).
 
 Before writing anything, the export reads every DNA file it needs: the head and body DNA, and the DNA
 that names each mesh's morph targets. If one of them can't be read, the export stops with nothing
@@ -78,7 +117,9 @@ file's character into a folder of its own. Importing the files into Unreal stays
 
 **Open it:** under **Export to Unreal**, expand **Batch Export**.
 
-Each file needs one character, assembled with **Combine Skeletons** on, as for Export to Unreal.
+Each file needs one character, assembled with **Combine Skeletons** on, as for Export to Unreal. Batch
+Export doesn't run the [Ready for Unreal Check](#ready-for-unreal-check): open a file and click
+**Check** to see what it would find.
 
 1. **Add the files.** Click **+** to choose .blend files, or the folder button to add every .blend
    file of a folder (not those of its sub-folders). **−** takes the selected file out of the list, and the
@@ -161,7 +202,9 @@ bpy.ops.mfb.export_unreal(directory="//unreal", armature="Ada_rig", selected_onl
 ```
 
 `character`, `dna` and `animation` turn the three outputs on or off. `frame_start` and `frame_end`
-set the frames, -1 for the scene's.
+set the frames, -1 for the scene's. The export's [check](#ready-for-unreal-check) is kept in
+`bpy.context.scene.mfb_unreal_check.lines`, one item per line, with its `check`, `level` (`ERROR`,
+`WARNING` or `OK`) and `text`.
 
 To choose the meshes yourself, call the function the operator uses. These stay stable:
 
@@ -273,6 +316,51 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
   off".** The character is baked, and its face rig doesn't run while it plays the bake. Click
   **Un-bake** in the Face Rig panel, export, then bake again; or export without the curves. Nothing
   was written.
+- **"Ready for Unreal Check: … The Export to Unreal panel lists them".** The export found problems and
+  wrote the files all the same. Open **Export to Unreal** in the sidebar: the lines below **Check** say
+  what they are. The entries below say what to do about each.
+- **"Ready for Unreal Check couldn't run (…)".** The files were written, but not checked. Click **Check**
+  in the panel to see the error, and report it as a bug.
+- **"… characters in this scene: the export takes …, the first by name".** Pick the character in
+  **Character**, or click **Fix** to pick the active object's.
+- **"… is the body's skeleton only" or "… is the head's skeleton only".** The character was assembled
+  with **Combine Skeletons** off. Turn it on (**Fix** does) and assemble the character again.
+- **"Not skinned to …, so they won't move with it".** Bind those meshes with
+  [Bind to Body](character-assembler.md#dress-the-character-bind-to-body), or turn their Armature
+  modifier and its **Vertex Groups** on.
+- **"Vertices without weights, which stay behind in Unreal".** Click **Select** to see them, then weight
+  them in Weight Paint, or bind the mesh again with Bind to Body.
+- **"Selected, but … doesn't deform them, so this export leaves them out".** **Selected Meshes Only** writes
+  only the selected meshes the rig deforms. Bind those meshes to the character, or leave them unselected.
+- **"Vertices without weights on the body skeleton".** With **Body Only**, the FBX keeps only the weights
+  on the body's joints: a vertex weighted only to face joints stays behind. Click **Select**, and weight it
+  to a body joint (the head, the neck).
+- **"Bound once, but no rig deforms them now, so they are left out".** Those meshes were bound, but have
+  no Armature modifier on a rig now and aren't its children. Bind them again, or delete them if you don't
+  need them.
+- **"Vertices were added or removed, so the DNA no longer fits".** A character mesh must keep the
+  vertices of its DNA: undo the change (edit its shape instead, and keep its vertex count), or assemble the
+  character again.
+- **"Missing: …" or "Can't read: …".** The DNA file has moved or was deleted: put it back, or assemble
+  the character again. For *the DNA that names the morph targets*, the morph targets would keep Blender's
+  shape key names, which Unreal's RigLogic doesn't find.
+- **"head DNA: …" or "body DNA: …".** What **Validate** finds for RigLogic in the DNA the export
+  writes. Open the [Pose Editor](pose-editor.md), click **Validate**, and undo the edit it points at.
+- **"Not compared with the original DNA: …".** The DNA the character was assembled from has moved or was
+  deleted, so the check couldn't tell whether the joints and meshes are still its. Put it back to compare.
+- **"Differs from the original DNA: …".** The DNA's joints, hierarchy, meshes or LODs aren't those the
+  character was assembled from. Unreal can still use it, MetaHuman Creator can't take it back.
+- **"No face keys in frames …: they are at …".** Set the frame range to the animation, or **Start** and
+  **End** in the export, or click **Fix**.
+- **"Not checked: …".** That check couldn't run, often on a malformed file it reads; the other lines are
+  checked all the same. Report it as a bug, with the message.
+- **"Game LOD … doesn't show … of the … shapes you changed".** At that level of detail the face has no
+  such shapes: your edit shows only closer up. See
+  [See the face as the game shows it](expression-poses.md#see-the-face-as-the-game-shows-it).
+- **"Nothing to select: hidden or gone".** The meshes of that line are hidden, can't be selected, are
+  linked from another file, or were deleted since the check. Show them, or click **Check** again.
+- **"… is no longer an assembled rig: check again".** The character the Fix would pick was deleted or
+  changed since the check: click **Check** again.
 - **"Can't read … (…): nothing was exported".** A DNA file the export needs can't be read: the head or
   body DNA, or the one that names a mesh's morph targets (*the DNA that names …'s morph targets*). It was
   moved, deleted, or isn't a DNA file. Put it back, or assemble the character again. Nothing was

@@ -95,6 +95,9 @@ jobs:
       - name: Mirror maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/mirror_core_test.py
+      - name: Unreal Check rules
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
 
   blender:
     runs-on: windows-latest          # as release.yml

@@ -167,13 +167,16 @@ def organize_bones(arm_obj: bpy.types.Object) -> None:
         arm.collections.remove(body)
 
 
+FOLLOW = "mfb_follow_body"      # the constraints follow_bones makes: they pair a character's two skeletons
+
+
 def follow_bones(follower: bpy.types.Object, leader: bpy.types.Object) -> int:
     """Make same-named bones of `follower` copy `leader`'s pose (split skeletons)."""
     count = 0
     for pb in follower.pose.bones:
         if pb.name in leader.pose.bones:
             con = pb.constraints.new("COPY_TRANSFORMS")
-            con.name = "mfb_follow_body"
+            con.name = FOLLOW
             con.target = leader
             con.subtarget = pb.name
             count += 1
