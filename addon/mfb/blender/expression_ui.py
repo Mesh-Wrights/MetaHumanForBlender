@@ -6,9 +6,11 @@ Works on a head assembled by the Character Assembler. Edits go to the head's wor
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import weakref
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
@@ -21,6 +23,7 @@ from mathutils import kdtree
 from . import meshio as MIO
 from ..core import dna_edit as E
 from ..core import expression as X
+from ..core import mirror as M
 from ..core import normals as N
 from ..core import topology as T
 from ..core import wrap as W
@@ -431,6 +434,14 @@ class MFB_ExprState(bpy.types.PropertyGroup):
     source_collection: PointerProperty(type=bpy.types.Collection, name="Collection",
                                        description="Meshes named <expression> or SCULPT_<expression>, for "
                                                    "Apply Collection")
+    mirror_direction: EnumProperty(name="Mirror Direction", items=(
+        ("L_TO_R", "Left to Right", "Copy the face's left side (the L expressions) to its right"),
+        ("R_TO_L", "Right to Left", "Copy the face's right side (the R expressions) to its left")),
+        description="Mirror: which side of the face is copied to the other")
+    mirror_strength: FloatProperty(name="Mirror Strength", default=1.0, min=0.01, max=1.0,
+                                   description="Mirror only: how much of the mirrored movement the other side gets "
+                                               "(0.9 makes it a little weaker). Make Symmetrical always copies the "
+                                               "whole half")
     copy_target: StringProperty(name="Copy Joints To", description="Expression name that receives the joint motion")
     bookmarks: CollectionProperty(type=MFB_Bookmark)
     bookmark_index: IntProperty()
@@ -591,10 +602,11 @@ class MFB_OT_expr_sculpt(_ExprOp):
         _end_game_preview(self, arm)
         pose = _pose_state(arm)
         _set_raw(arm, _expression_values(arm, _graph(arm), e.control))
-        changed = _modifier_changes(context, head, _dna(arm).meshes[mi], bare)
-        if changed:
+        why = _unskinned(head, arm, f" in {e.name}", context)      # a driver can turn the skinning off there
+        changed = "" if why else _modifier_changes(context, head, _dna(arm).meshes[mi], bare)
+        if why or changed:
             _put_pose_state(arm, pose)
-            self.report({"ERROR"}, f"A modifier on {head.name} changes its {changed}: turn it off")
+            self.report({"ERROR"}, why or f"A modifier on {head.name} changes its {changed}: turn it off")
             return {"CANCELLED"}
         co = _evaluated_coords(context, head)
         me = head.data.copy()
@@ -726,11 +738,12 @@ def _not_measurable(context, arm) -> str:
     return ""
 
 
-def _target_head(arm, shapes: bool = True, bare: set | None = None):
+def _target_head(arm, shapes: bool = True, bare: set | None = None, joints: bool = True):
     """(head LOD 0 mesh, its mesh index, "") or (None, -1, why) when shapes can't be written to it: no assembled
     head, several (a duplicated head), one whose vertex count or order isn't the DNA's any more, or, for expression
     `shapes`, one lacking shape keys for the DNA's blend shapes (assembled without Blend Shapes: its posed face would
-    leave them out). `bare`: see _reordered."""
+    leave them out) or, unless `joints` is off, one its joints don't move as its DNA skins it (_unskinned: the face
+    measured would leave their movement out, while the correction takes it off). `bare`: see _reordered."""
     heads = _head_meshes(arm)
     if not heads:
         return None, -1, f"{arm.name} has no assembled LOD 0 head mesh"
@@ -749,15 +762,118 @@ def _target_head(arm, shapes: bool = True, bare: set | None = None):
                           f"again")
     if not shapes:
         return head, mi, ""
-    recorded = dict(head.get("mfb_shape_channels", {}))         # the head's keys, matched as rig.key_map does
-    lookup = {n: i for i, n in enumerate(dna.definition.blend_shape_channel_names)}
-    keyed = {recorded.get(k.name, lookup.get(k.name, -1))
-             for k in (head.data.shape_keys.key_blocks if head.data.shape_keys else [])}
+    keyed = set(_key_channels(head, dna))
     missing = {t.channel for t in dna.meshes[mi].blend_shapes if t.channel not in keyed}
     if missing:
         return None, -1, (f"{head.name} has no shape key for {len(missing)} of its DNA's blend shapes: assemble the "
                           f"head again with Blend Shapes on")
+    why = _unskinned(head, arm) if joints else ""
+    if why:
+        return None, -1, why
     return head, mi, ""
+
+
+def _unskinned(head, arm, where: str = "", context=None) -> str:
+    """Why the head's joints don't move it in the viewport as the DNA skins it (one Armature modifier, on `arm`,
+    linear by its vertex groups and nothing else), or "": shapes are measured on the head that modifier poses, and
+    the corrections assume it. `where`: the pose it is asked in, for the message (" in mouthCornerPullR"). With
+    `context`, the modifiers are read as the view layer evaluates them in the pose now, drivers included."""
+    obj = head.evaluated_get(context.evaluated_depsgraph_get()) if context is not None else head
+    mods = [m for m in obj.modifiers if m.type == "ARMATURE" and m.show_viewport]
+    fix = f"{head.name} doesn't follow the joints of {arm.name}{where} as its DNA skins it"
+    if not mods:
+        return f"{fix}: turn on its Armature modifier in the viewport"
+    if len(mods) > 1:
+        return f"{fix}: {len(mods)} Armature modifiers are on in the viewport, keep the one on {arm.name} only"
+    m = mods[0]
+    if m.object is None or m.object.original != arm:
+        return f"{fix}: its Armature modifier deforms it by {m.object.name if m.object else 'no object'}"
+    uses = [label for on, label in ((m.use_deform_preserve_volume, "Preserve Volume"),
+                                    (m.use_bone_envelopes, "Bone Envelopes"),
+                                    (not m.use_vertex_groups, "Vertex Groups off"),
+                                    (m.use_multi_modifier, "Multi Modifier"),
+                                    (bool(m.vertex_group), f"the vertex group {m.vertex_group} as a mask")) if on]
+    if uses:
+        return f"{fix}: its Armature modifier uses {', '.join(uses)}; turn that off"
+    return ""
+
+
+def _key_channels(head, dna) -> list[int]:
+    """The DNA channel of each of the head's shape keys (-1: none), matched as rig.key_map does."""
+    recorded = dict(head.get("mfb_shape_channels", {}))
+    lookup = {n: i for i, n in enumerate(dna.definition.blend_shape_channel_names)}
+    return [recorded.get(k.name, lookup.get(k.name, -1))
+            for k in (head.data.shape_keys.key_blocks if head.data.shape_keys else [])]
+
+
+AS_DNA_MM = 0.01            # the head evaluated this far from what its DNA moves (mm) moves by something else too
+
+
+def _dna_points(context, arm, dna, head, mi: int) -> np.ndarray:
+    """The head's points (its own space) as its DNA moves them in the pose now: its basis plus the DNA's blend shapes
+    at the values the rig gave their shape keys, skinned linearly by the DNA's weights on the posed joints, as one
+    Armature modifier does. What the keys hold, muted keys, a key's vertex group, Shape Key Lock and every other
+    modifier are left out."""
+    dg = context.evaluated_depsgraph_get()
+    co = MIO.basis_positions(head.data, np.float64)
+    keys = head.data.shape_keys
+    if keys is not None:
+        space = _space(arm, dna)
+        for kb, ch in zip(keys.key_blocks, _key_channels(head, dna)):
+            if ch >= 0 and kb != keys.reference_key and kb.value != 0.0:
+                co += kb.value * _to_blender(space, X.target_delta(dna, mi, ch))
+    names = dna.definition.joint_names
+    rig_ev = arm.evaluated_get(dg)
+    move = np.tile(np.eye(4), (len(names), 1, 1))           # each joint's pose from its rest, in the armature's space
+    for j, name in enumerate(names):
+        pb = rig_ev.pose.bones.get(name)
+        if pb is not None:
+            move[j] = np.array(pb.matrix @ pb.bone.matrix_local.inverted())
+    to_rig = np.array(rig_ev.matrix_world.inverted() @ head.evaluated_get(dg).matrix_world)
+    move = np.linalg.inv(to_rig) @ move @ to_rig           # in the head's own space
+    m = dna.meshes[mi]
+    counts = np.fromiter((len(w) for w in m.skin_weights), np.intp, len(m.skin_weights))
+    k = int(counts.max(initial=0))
+    weights, joints = np.zeros((len(counts), k)), np.zeros((len(counts), k), np.intp)
+    if k:
+        rows = np.repeat(np.arange(len(counts)), counts)
+        cols = np.arange(int(counts.sum())) - np.repeat(np.cumsum(counts) - counts, counts)
+        weights[rows, cols] = np.concatenate([np.asarray(w, np.float64) for w in m.skin_weights])
+        joints[rows, cols] = np.concatenate([np.asarray(j, np.intp) for j in m.skin_joints])
+    total = weights.sum(1)
+    blend = np.einsum("pk,pkij->pij", weights, move[joints][:, :, :3, :])
+    skinned = total > 1e-9                                   # the Armature modifier divides by the total weight
+    blend[skinned] /= total[skinned, None, None]
+    blend[~skinned] = np.eye(4)[:3]
+    return np.einsum("pij,pj->pi", blend[:, :, :3], co) + blend[:, :, 3]
+
+
+def _not_as_dna(context, arm, dna, head, mi: int, posed: np.ndarray, what: str) -> str:
+    """Why the head, evaluated as `posed` (its own space) in pose `what`, doesn't move as its DNA does (_dna_points),
+    or "": Mirror copies that movement and undoes only the skinning, so anything else moving the head would be copied
+    into the shapes. Names what it can: a modifier on in the pose (a driver turns it back on), Shape Key Lock, a
+    muted DNA shape key or one with a vertex group."""
+    gap = float(np.abs(np.asarray(posed, np.float64) - _dna_points(context, arm, dna, head, mi)).max())
+    gap *= _mm_per_unit(arm, dna)
+    if gap <= AS_DNA_MM:
+        return ""
+    ev = head.evaluated_get(context.evaluated_depsgraph_get())
+    on = [m.name for m in ev.modifiers if m.type != "ARMATURE" and m.show_viewport]
+    keys = head.data.shape_keys.key_blocks if head.data.shape_keys else []
+    used = [kb for kb, ch in zip(keys, _key_channels(head, dna)) if ch >= 0 and kb.value != 0.0]
+    if on:
+        why = (f"its modifier {', '.join(on)} is on there: a driver turns it on, so Mirror can't turn it off. "
+               f"Remove the driver or the modifier")
+    elif ev.show_only_shape_key:
+        why = "its Shape Key Lock is on: turn it off in its Shape Keys"
+    elif muted := [kb.name for kb in used if kb.mute]:
+        why = f"its shape key {muted[0]} is muted: unmute it"
+    elif grouped := [kb.name for kb in used if kb.vertex_group]:
+        why = f"its shape key {grouped[0]} has a vertex group: clear it"
+    else:
+        why = ("its vertex weights or shape keys, or a driver on them, aren't the DNA's: undo that change, or "
+               "assemble the head again")
+    return f"{head.name} doesn't move as its DNA does in {what} ({gap:.2f} mm off): {why}"
 
 
 def _unposeable(name: str) -> str:
@@ -770,13 +886,15 @@ def _poseable(arm, graph, control: int) -> bool:
 
 
 def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozenset(),
-                 journal: _KeyJournal | None = None, bare: set | None = None) -> list[int]:
+                 journal: _KeyJournal | None = None, bare: set | None = None, as_dna: bool = False) -> list[int]:
     """Make `target` (world-space points of the head's LOD 0 mesh, in its vertex order) the shape of expression
     `control`: the corrective delta against the head posed in it goes into its channel, propagation (the editor's
     mode, strength and locks, plus `locked`) into the correctives downstream, and both into the head's shape keys
     (recorded in `journal`). Returns the correctives propagation changed. The game LOD preview must be off. Raises
-    _Refused, before changing anything, when raw attributes can't pose the expression or the head posed in it
-    doesn't have the target's vertex count, or its order."""
+    _Refused, before changing anything, when raw attributes can't pose the expression, its joints don't skin the head
+    in that pose (_unskinned: a driver can turn the Armature modifier off there) or the head posed in it doesn't have
+    the target's vertex count, or its order. With `as_dna` (Mirror, whose target is a measured movement), also when
+    the head posed in it doesn't move as its DNA does (_not_as_dna)."""
     st = _st(context)
     dna = _dna(arm)
     graph = X.expression_graph(dna)
@@ -787,12 +905,18 @@ def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozense
         raise _Refused(_unposeable(graph[control].name))
     space = _space(arm, dna)
     _set_raw(arm, _expression_values(arm, graph, control))
+    why = _unskinned(head, arm, f" in {graph[control].name}", context)
+    if why:
+        raise _Refused(why)
     posed = _evaluated_coords(context, head)
     if len(posed) != len(target):
         raise _Refused(f"{head.name} has {len(posed)} vertices in {graph[control].name}, the shape {len(target)}: "
                        f"a modifier on the head changes its vertex count")
     if _modifier_changes(context, head, dna.meshes[mi], bare):
         raise _Refused(f"A modifier on {head.name} changes its vertex order in {graph[control].name}: turn it off")
+    why = _not_as_dna(context, arm, dna, head, mi, posed, graph[control].name) if as_dna else ""
+    if why:
+        raise _Refused(why)
     rest_b = X.corrective_delta(_local(head, target) - posed, _skin_linear(arm, dna, mi, space))
     rest_dna = _to_dna(space, rest_b)
     ch = X.ensure_channel(dna, control, graph[control].name)
@@ -963,11 +1087,11 @@ def _undo(steps) -> None:
 
 
 def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarray], message, pose=None,
-                      bare: set | None = None) -> None:
+                      bare: set | None = None, as_dna: bool = False) -> None:
     """Apply each target shape (world-space points) to its expression in `todo`'s order, then write the working
     copy with message(done, changed). All or nothing: if anything fails, writing included, the head's shape keys,
     the working DNA, the live rig and the face's pose and drive mode (`pose`, from _pose_state, else as they are
-    now) are given back, and the error raised. `bare`: see _reordered."""
+    now) are given back, and the error raised. `bare`: see _reordered; `as_dna`: see _apply_shape."""
     dna = _dna(arm)
     head = _head_mesh(arm)
     pose = pose or _pose_state(arm)
@@ -980,7 +1104,8 @@ def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarr
             n = len(_keep_overlaps(arm, c, _st(context), locked=set(done)))
             if n:
                 missed[graph[c].name] = n
-            changed.update(_apply_shape(context, arm, c, targets[c], locked=set(done), journal=journal, bare=bare))
+            changed.update(_apply_shape(context, arm, c, targets[c], locked=set(done), journal=journal, bare=bare,
+                                        as_dna=as_dna))
             done.append(c)
             rig.run_from(arm, "head", dna)          # the next shape is taken against this one's head
         rig.forget(arm, "head")
@@ -1023,6 +1148,289 @@ class MFB_OT_expr_apply_mesh(_ExprOp):
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
         _warn_unchecked(self, bare)
+        return {"FINISHED"}
+
+
+_mirror_tables: dict = {}       # the topology's key (_topology_key): its left/right vertex table
+_mirror_misses: dict = {}       # (the topology's key, the positions' digest): why that head gives none
+
+
+def _digest(*arrays) -> str:
+    h = hashlib.sha1()
+    for a in arrays:
+        a = np.ascontiguousarray(a)
+        h.update(str((a.dtype.str, a.shape)).encode())
+        h.update(a.tobytes())
+    return h.hexdigest()
+
+
+def _topology_key(m) -> str:
+    """The mesh's indexed topology: its faces' corners and sizes, and its layout-to-position mapping."""
+    corners = np.concatenate([np.asarray(f, np.int64) for f in m.faces]) if m.faces else np.zeros(0, np.int64)
+    sizes = np.array([len(f) for f in m.faces], np.int64)
+    return _digest(np.array([len(m.positions)], np.int64), sizes, corners, np.asarray(m.layout_positions, np.int64))
+
+
+def _mirror_table(dna, mi: int) -> np.ndarray:
+    """The left/right vertex table of the head's LOD 0 mesh (core.mirror.topology_mirror), built once per topology:
+    the faces and the layout-to-position mapping, not the mesh's name or counts. Raises _Refused when its faces give
+    none; that is kept per topology and positions (which pick where the search starts), so another head isn't refused
+    for it."""
+    m = dna.meshes[mi]
+    key = _topology_key(m)
+    if key in _mirror_tables:
+        return _mirror_tables[key]
+    miss = (key, _digest(np.asarray(m.positions, np.float32)))
+    if miss not in _mirror_misses:
+        try:
+            _mirror_tables[key] = M.topology_mirror(m.faces, m.layout_positions, m.positions)
+            return _mirror_tables[key]
+        except ValueError as exc:
+            _mirror_misses[miss] = f"Can't mirror {dna.definition.mesh_names[mi]}: {exc}"
+    raise _Refused(_mirror_misses[miss])
+
+
+AT_REST_MM = 0.01           # the face at 0 this far from its rest shape (mm) is posed: a turned head or neck
+
+
+def _mirror_pairs(graph, controls, direction: str) -> tuple[list[tuple[int, int]], list[str]]:
+    """[(expression copied from, expression it goes to)] for Mirror: each expression or its partner, whichever is on
+    the side `direction` copies from (L_TO_R: the left), to the other; an expression in the middle to itself (Make
+    Symmetrical). And notes on those left out: no partner."""
+    side = "L" if direction == "L_TO_R" else "R"
+    pairs, notes = [], []
+    for c in controls:
+        p = M.partner(graph, c)
+        if p is None:
+            notes.append(f"{graph[c].name} has no partner on the other side")
+            continue
+        s = M.side_of(graph[c].name)
+        src = c if p == c or s == side else p
+        if p != c and M.side_of(graph[src].name) != side:
+            notes.append(f"{graph[c].name} has no side")
+            continue
+        pair = (src, M.partner(graph, src))
+        if pair not in pairs:
+            pairs.append(pair)
+    return pairs, notes
+
+
+def _mirror_targets(context, arm, pairs: list[tuple[int, int]], bare: set | None = None) -> dict[int, np.ndarray]:
+    """{target expression: the world-space shape to apply to it} for Mirror: how far the head moves from its neutral
+    in the source expression (joints and shapes, as RigLogic poses it), mirrored through the left/right vertex table
+    and Mirror Strength times it, on the target's neutral; for an expression in the middle, the half on the side
+    copied from onto the other, whole (Make Symmetrical: Strength is for Mirror only). A corrective's inputs in the
+    middle (jawOpen in mouthCornerPullL+jawOpen) are left out of the mirror and of Strength: the target moves as they
+    do posed alone, plus the rest of the movement mirrored, so Strength never takes back part of the jaw, nor flips a
+    lopsided one. Mirrored in the head's own space, across its side axis, which is the face's only while the face is
+    at rest with every expression at 0: a turned head or neck is refused. Run inside _skinning_only, so that what is
+    measured is what the DNA moves. A head the view layer doesn't evaluate is refused (its points would be its
+    original mesh in every pose). Every pose measured is checked as Apply Sculpt checks its own: the joints must skin
+    the head there (_unskinned), and a modifier that changes its vertex count or order is refused. The head must also
+    move there exactly as its DNA does (_not_as_dna): a modifier a driver turns back on, a muted shape key... would be
+    mirrored too. Leaves the face posed: the caller puts it back. `bare`: see _reordered."""
+    from . import fit_report as FR
+    st = _st(context)
+    dna = _dna(arm)
+    graph = X.expression_graph(dna)
+    head, mi, why = _target_head(arm)
+    if head is None:
+        raise _Refused(why)
+    why = FR.not_shown(context, head)
+    if why:
+        raise _Refused(why)
+    for src, _ in pairs:
+        if not _poseable(arm, graph, src):
+            raise _Refused(_unposeable(graph[src].name))
+    table = _mirror_table(dna, mi)
+
+    def measure(values: dict, what: str) -> np.ndarray:
+        _set_raw(arm, values)
+        unskinned = _unskinned(head, arm, f" in {what}", context)
+        if unskinned:
+            raise _Refused(unskinned)
+        changed = _modifier_changes(context, head, dna.meshes[mi], bare)
+        if changed:
+            raise _Refused(f"A modifier on {head.name} changes its {changed} in {what}: turn it off")
+        posed = _evaluated_coords(context, head)
+        why = _not_as_dna(context, arm, dna, head, mi, posed, what)
+        if why:
+            raise _Refused(why)
+        return posed
+    neutral = measure({}, "the neutral")
+    off = _off_rest_mm(arm, dna, head, neutral)
+    if off > AT_REST_MM:
+        raise _Refused(f"The face of {arm.name} isn't at rest with every expression at 0 ({off:.2f} mm off): a turned "
+                       f"head or neck, perhaps. Clear the pose of its head and neck bones (Pose > Clear Transform) "
+                       f"and mirror again")
+    axis = M.side_axis(neutral, table)
+    bones = arm.data.bones
+    at = _local(head, np.array([arm.matrix_world @ b.head_local for b in bones]))
+    left = M.left_sign([b.name for b in bones], at, axis)
+    sign = left if st.mirror_direction == "L_TO_R" else -left
+    keep = M.side_mask(neutral, table, axis, sign)
+    names = dna.definition.raw_control_names
+    out = {}
+    for src, dst in pairs:
+        move = measure(_expression_values(arm, graph, src), graph[src].name) - neutral
+        if src == dst:
+            move = M.symmetrical_shape(move, table, axis, keep)
+        else:
+            inputs = X.raw_inputs(graph, src, len(names)) or () if graph[src].is_psd else ()
+            middle = [c for c in inputs if c in graph and M.partner(graph, c) == c]
+            still = np.zeros_like(move)
+            if middle:
+                still = measure({rig.raw_attr_name(names[c]): 1.0 for c in middle},
+                                f"{'+'.join(graph[c].name for c in middle)}, alone") - neutral
+            move = still + st.mirror_strength * M.mirrored_shape(move - still, table, axis)
+        out[dst] = _world(head, neutral + move)
+    return out
+
+
+@contextmanager
+def _skinning_only(head):
+    """The head with only its Armature modifiers on in the viewport and its Shape Key Lock off, while in it: Mirror
+    measures and applies what the DNA moves, its joints and shapes. The correction undoes the skinning only, so a
+    modifier of the user's (Lattice, Displace, Subdivision...) left on would act on it again, and with the lock on
+    the head would show no shape. Both are put back after it, whatever happened. A driver can turn a modifier back on
+    in a pose: _not_as_dna refuses that head."""
+    off = [m for m in head.modifiers if m.type != "ARMATURE" and m.show_viewport]
+    pinned = head.show_only_shape_key
+    try:
+        for m in off:
+            m.show_viewport = False
+        head.show_only_shape_key = False
+        yield
+    finally:
+        for m in off:
+            m.show_viewport = True
+        head.show_only_shape_key = pinned
+
+
+def _mm_per_unit(arm, dna) -> float:
+    """Millimetres in one unit of the head's own space."""
+    return UNIT_TO_METRES.get(dna.descriptor.translation_unit, 0.01) / max(_space(arm, dna).s, 1e-12) * 1000
+
+
+def _off_rest_mm(arm, dna, head, neutral: np.ndarray) -> float:
+    """How far (mm) the head's points with every expression at 0 are from its rest shape (its basis)."""
+    return float(np.abs(neutral - _basis_coords(head)).max()) * _mm_per_unit(arm, dna)
+
+
+def _original_path(arm) -> str:
+    """The DNA file the head was assembled from: recorded once its working copy exists (never the working copy)."""
+    return bpy.path.abspath(arm.get(pose_ui.ORIGINAL_PROP.format(kind="head")) or _source_path(arm, "head"))
+
+
+def _changed_expressions(arm, dna, mi: int, graph) -> list[int] | None:
+    """The expressions whose shape on the head's LOD 0 mesh isn't the one in the DNA the head was assembled from, or
+    None when that file can't be read (or lacks its definition, its behaviour or that mesh). Once the working copy
+    exists, its original is recorded: that file is read, never the working copy in its place. What counts is what
+    the shape adds at LOD 0 (X.shapes_at_lod): a channel added and emptied again is no change. A file whose blend
+    shapes don't fit its mesh (a vertex past its last, deltas and vertices not paired) counts as unreadable too."""
+    try:
+        first = read_dna(_original_path(arm), meshes={mi})
+    except (OSError, ValueError):
+        return None
+    if first.definition is None or first.behavior is None \
+            or first.definition.raw_control_names != dna.definition.raw_control_names \
+            or len(first.meshes or ()) <= mi or first.meshes[mi] is None \
+            or len(first.meshes[mi].positions) != len(dna.meshes[mi].positions):
+        return None
+    try:
+        was = X.shapes_at_lod(first, mi)
+    except (IndexError, ValueError):
+        return None
+    now = X.shapes_at_lod(dna, mi)
+    none = np.zeros((len(dna.meshes[mi].positions), 3))
+    return [c for c in graph if (c in now or c in was)
+            and np.abs(now.get(c, none) - was.get(c, none)).max(initial=0.0) > 1e-5]
+
+
+class MFB_OT_expr_mirror(_ExprOp):
+    """Copy the selected expression's shape to its partner on the other side of the face (mouthCornerPullL to
+    mouthCornerPullR), or, for one in the middle such as jawOpen, one half of the face onto the other (Make
+    Symmetrical). The face's movement is copied, as the joints and shapes pose it; the partner's joints stay as they
+    are and its shape makes up the difference. Mirror Direction says which side is copied, Strength how much of the
+    movement the other side gets (Mirror only: Make Symmetrical copies the whole half)"""
+    bl_idname = "mfb.expr_mirror"
+    bl_label = "Mirror"
+
+    every: BoolProperty(name="All Changed", description="Mirror every expression whose shape differs from the DNA "
+                                                        "the head was assembled from, on the side copied from",
+                        options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        st = _st(context)
+        arm = _arm(context)
+        why = _not_measurable(context, arm)
+        head, mi, why2 = _target_head(arm)
+        why = why or why2
+        e = _current(context)
+        if not why and not self.every and e is None:
+            why = "Select an expression in the list"
+        if why:
+            self.report({"ERROR"}, why)
+            return {"CANCELLED"}
+        dna = _dna(arm)
+        graph = X.expression_graph(dna)
+        side = "L" if st.mirror_direction == "L_TO_R" else "R"
+        if self.every:
+            found = _changed_expressions(arm, dna, mi, graph)
+            if found is None:
+                self.report({"ERROR"}, f"Can't read the DNA {arm.name} was assembled from, to see what changed: "
+                                       f"put the original file back at {_original_path(arm)}")
+                return {"CANCELLED"}
+            found = [c for c in found if M.side_of(graph[c].name) == side]
+            if not found:
+                self.report({"ERROR"}, f"No expression on the {'left' if side == 'L' else 'right'} side was changed")
+                return {"CANCELLED"}
+        else:
+            found = [e.control]
+        pairs, notes = _mirror_pairs(graph, found, st.mirror_direction)
+        if not self.every and notes:
+            self.report({"ERROR"}, notes[0])
+            return {"CANCELLED"}
+        locked = {x.control for x in st.expressions if x.locked}
+        if not self.every and pairs and pairs[0][1] in locked:
+            self.report({"ERROR"}, f"{graph[pairs[0][1]].name} is locked")
+            return {"CANCELLED"}
+
+        def message(done, changed):
+            if len(done) == 1 and pairs[0][0] == pairs[0][1]:
+                what = f"Made {graph[done[0]].name} symmetrical"
+            elif len(done) == 1:
+                what = f"Mirrored {graph[pairs[0][0]].name} to {graph[done[0]].name}"
+            else:
+                what = f"Mirrored {len(done)} expressions"
+            return f"{what}; propagated to {len(changed)} correctives"
+        pairs = [(s_, d) for s_, d in pairs if d not in locked and (not self.every or _poseable(arm, graph, s_))]
+        skipped = len(found) - len(pairs)
+        if not pairs:
+            self.report({"ERROR"}, f"Nothing to mirror: the {len(found)} changed expressions have no partner, a locked "
+                                   f"one, or raw controls can't pose them")
+            return {"CANCELLED"}
+        _end_game_preview(self, arm)                # only now: a refusal above leaves the preview on
+        pose, bare = _pose_state(arm), set()
+        with _skinning_only(head):                  # measured and applied as the DNA moves the head
+            try:
+                targets = _mirror_targets(context, arm, pairs, bare)
+            except BaseException as exc:            # the face goes back to its pose, whatever failed
+                _put_pose_state(arm, pose)
+                if not isinstance(exc, _Refused):
+                    raise
+                self.report({"ERROR"}, str(exc))
+                return {"CANCELLED"}
+            todo = X.apply_order(graph, list(targets), len(dna.definition.raw_control_names))
+            try:
+                _apply_and_commit(context, arm, todo, targets, message, pose=pose, bare=bare, as_dna=True)
+            except _Refused as exc:                 # _apply_and_commit gave everything back
+                self.report({"ERROR"}, str(exc))
+                return {"CANCELLED"}
+        _warn_unchecked(self, bare)
+        if self.every and skipped > 0:
+            self.report({"WARNING"}, f"{skipped} left out: no partner, a locked partner, or raw controls can't pose "
+                                     f"them")
         return {"FINISHED"}
 
 
@@ -2467,6 +2875,13 @@ class MFB_PT_expression(bpy.types.Panel):
             row = box.row(align=True)
             row.prop(st, "source_collection", text="")
             row.operator("mfb.expr_apply_collection", icon="OUTLINER_COLLECTION")
+            row = box.row(align=True)
+            row.prop(st, "mirror_direction", text="")
+            row.prop(st, "mirror_strength", text="Strength", slider=True)
+            row = box.row(align=True)
+            middle = e is not None and M.in_middle(e.name)     # by its name: the DNA may not be read yet
+            row.operator("mfb.expr_mirror", text="Make Symmetrical" if middle else "Mirror", icon="MOD_MIRROR")
+            row.operator("mfb.expr_mirror", text="Mirror All Changed").every = True
             box.prop(st, "propagation")
             box.prop(st, "strength", slider=True)
             graph = _panel_graph(arm) if st.propagation == "KEEP" and st.strength > 0 else None
@@ -2524,7 +2939,7 @@ class MFB_PT_expression_helpers(bpy.types.Panel):
 
 CLASSES = (MFB_ExprItem, MFB_Bookmark, MFB_ExprState, MFB_OT_expr_load, MFB_OT_expr_refresh, MFB_OT_expr_preview,
            MFB_OT_expr_neutral, MFB_OT_expr_game_lod_preview, MFB_OT_expr_sculpt, MFB_OT_expr_apply_sculpt,
-           MFB_OT_expr_apply_mesh, MFB_OT_expr_apply_collection, MFB_OT_expr_neutral_from_mesh,
+           MFB_OT_expr_apply_mesh, MFB_OT_expr_mirror, MFB_OT_expr_apply_collection, MFB_OT_expr_neutral_from_mesh,
            MFB_OT_expr_previews, MFB_OT_expr_delete_previews, MFB_OT_expr_branch, MFB_OT_expr_lock,
            MFB_OT_expr_keep_overlaps,
            MFB_OT_expr_apply_neutral, MFB_OT_expr_match_joints, MFB_OT_expr_copy_joints, MFB_OT_expr_apply_skin,

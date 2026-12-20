@@ -286,7 +286,7 @@ def _wrap_and_apply(op, context):
         fit = f"No Fit Report: {exc}"
     dna = XU._dna(s.arm)
     note, warning = closing_note(W.closing(dna, mi, s.parts), XU._cm_per_unit(dna) * 10.0,
-                                 XU._target_head(s.arm)[0] is not None)
+                                 XU._target_head(s.arm, joints=False)[0] is not None)
     if warning:
         op.report({"WARNING"}, warning)
     st.status = ". ".join(filter(None, (fit, folds, note)))

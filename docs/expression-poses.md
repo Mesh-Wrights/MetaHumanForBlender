@@ -68,6 +68,55 @@ The Expression Editor has four tabs; the others have their own pages:
 When you're done, click **Face Board** in the [Face Rig](face-rig.md) panel: these buttons switch
 the face to Raw Attributes, so the board doesn't drive the face until you do.
 
+## Mirror an expression
+
+Most expressions come in a left and a right version. Sculpt one side, then copy it to the other:
+
+1. Apply the sculpt to one side, such as `mouthCornerPullL`.
+2. Pick **Left to Right** or **Right to Left** next to **Mirror**, and a **Strength**: 1 gives
+   the other side the whole movement, 0.9 a little less, which can look more natural. Strength is
+   for **Mirror** and **Mirror All Changed** only.
+3. Select the expression, or its partner, and click **Mirror.** The expression on the side you
+   copy to (`mouthCornerPullR`) gets the mirrored movement. A combination shape goes to the
+   combination of the partners (`mouthCornerPullL+jawOpen` to `mouthCornerPullR+jawOpen`).
+
+For an expression in the middle of the face, such as `jawOpen`, the button reads **Make
+Symmetrical**: it copies the half of the face on the side you copy from onto the other half,
+whole, whatever the Strength, and the vertices on the middle line move straight, with no sideways
+part.
+
+**Mirror All Changed** mirrors, in one go, every expression and combination shape on the side you
+copy from whose shape differs from the DNA the head was assembled from. It leaves out those whose
+partner is locked, and combination shapes driven by a pose of the neck joints. An expression you
+sculpted and then put back as it was doesn't count as changed. If that DNA file is gone, it says
+where it was and changes nothing.
+
+What is copied is how the face moves in the expression, from both its joints and its shape. The
+partner's joints stay as they are, and its shape makes up the difference, so the face moves the
+same way even where the joints of the two sides differ. Propagation works as it does for **Apply
+Sculpt**. In a combination shape, its expressions in the middle (`jawOpen` in
+`mouthCornerPullL+jawOpen`) are neither mirrored nor weakened by Strength: the jaw opens as far on both
+sides. The face isn't mirrored at rest, so a lopsided face stays lopsided, and the movement is
+mirrored across the face's own left-right axis. That needs the face at rest with every expression
+at 0: with the head or neck turned, Mirror refuses and says so. Clear the pose of the head and
+neck bones (**Pose > Clear Transform**) and mirror again.
+
+Mirror copies what the DNA moves, the joints and the shapes, and nothing else: while it works, it
+turns off the head's modifiers other than its Armature modifier (a Displace, a Lattice, a
+Subdivision…) and its **Shape Key Lock**, and turns them back on after. What the modifiers do to
+the face isn't mirrored, and they still act on the result. In every pose Mirror measures or
+changes, the head must then move exactly as its DNA moves it, or Mirror refuses and says why (see
+below). It also refuses a head whose Armature modifier doesn't move it as the DNA skins it, a head
+hidden from the view layer, and, like **Apply Sculpt**, a modifier that a driver turns on in one of
+those poses and that changes the head's vertex count or order there.
+
+Which vertex on the left matches which on the right comes from the head's faces, not from where
+the vertices are: no face is perfectly symmetrical, so the nearest vertex across the middle is
+often the wrong one. The editor starts at an edge on the middle line and walks over the faces,
+taking each face on one side to the matching face on the other, until every vertex has its
+partner. This needs a head with the MetaHuman topology, whose two halves are built alike. The
+table is built once per topology.
+
 ## Apply shapes from other meshes
 
 A shape doesn't have to come from **Sculpt Expression**: a scan wrapped to the head's topology,
@@ -227,8 +276,44 @@ To use the new DNA in Unreal, see [Export to Unreal](export-to-unreal.md).
   unparent it (a copy you unparent can still be picked as the mesh to apply).
 - **"… has no shape key for N of its DNA's blend shapes".** The character was assembled with
   **Blend Shapes** off, so its posed face leaves those shapes out. Assemble it again with them on.
+- **"… doesn't follow the joints of … as its DNA skins it".** The head must have one Armature
+  modifier on in the viewport, with the character's rig as its **Object**, **Vertex Groups** on and
+  **Preserve Volume**, **Bone Envelopes**, **Multi Modifier** and a vertex group mask off. The
+  message says which of these is wrong; with *in* and an expression's name, a driver turns the
+  modifier off in that expression's pose. Shapes are measured on the face its joints move, so put
+  the modifier right (Modifier Properties) or remove the extra one, then try again.
 - **"… can't be posed from raw controls".** A pose of the neck joints drives this combination
   shape, and the Expression Editor can't set it.
+- **"The face of … isn't at rest with every expression at 0"** (Mirror). The head or neck bones
+  are posed, so the face's left and right aren't where Mirror expects them. Select the rig, go to
+  Pose Mode, select the head and neck bones and use **Pose > Clear Transform**, then mirror again.
+- **"… isn't in the view layer"** or **"… isn't evaluated in the view layer"** (Mirror). The head is
+  in a collection excluded from the view layer, or **Disable in Viewports** is on for it, so Blender
+  doesn't pose it. Tick its collection in the Outliner, or turn off its monitor icon, then mirror
+  again.
+- **"… doesn't move as its DNA does in …"** (Mirror). In that pose, something besides the joints and
+  the DNA's shapes moves the head, and Mirror would copy it into the shapes. The message says what:
+  a modifier a driver turns on, which Mirror can't turn off (remove the driver, from the right-click
+  menu of the modifier's monitor icon, or the modifier), **Shape Key Lock**, or a shape key muted or
+  given a vertex group (in the head's Shape Keys). Otherwise the head's vertex weights or shape
+  keys, or a driver on them, aren't the DNA's: undo that change, or assemble the head again.
+- **"… has no partner on the other side"** or **"… has no side"** (Mirror). The expression's name
+  has no partner in this DNA (for a combination shape: no combination of its expressions'
+  partners), or its expressions are on both sides. Sculpt the other side yourself.
+- **"Can't mirror …: the mesh's two halves aren't built alike"**. The head's faces don't give a
+  left/right vertex table: its topology isn't the MetaHuman one any more. Assemble the head again.
+- **"… is locked"** (Mirror). The expression Mirror would change is locked: unlock it with
+  **Toggle Lock**, or mirror the other way.
+- **"Can't read the DNA … was assembled from, to see what changed"** (Mirror All Changed). It
+  compares each shape with the DNA file the head was assembled from, and that file was moved,
+  deleted, replaced or damaged. The message ends with its path: put the original file back there.
+  **Mirror** on one expression works without it.
+- **"No expression on the left side was changed"** (or *right*, Mirror All Changed). No shape on
+  the side you copy from differs from the original DNA. Check **Left to Right** or **Right to
+  Left**.
+- **"Nothing to mirror"**, or **"N left out"** (Mirror All Changed). The changed expressions have
+  no partner, their partner is locked, or a pose of the neck joints drives them. Unlock the
+  partners you want changed.
 - **"Several meshes for one expression".** Two meshes in the collection are named after the same
   expression (`browDownL` and `SCULPT_browDownL.001`, say). Rename or remove one.
 - **A mesh in the collection was left out.** The status line lists the meshes whose name matches
