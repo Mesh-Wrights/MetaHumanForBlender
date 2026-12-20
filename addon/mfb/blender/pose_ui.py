@@ -140,10 +140,11 @@ def fingerprint(path) -> str:
         return ""
 
 
-def record_original(arm, kind, path) -> None:
-    """Record `path` as the DNA the `kind` of `arm` started from, with its fingerprint."""
+def record_original(arm, kind, path, stamp: str | None = None) -> None:
+    """Record `path` as the DNA the `kind` of `arm` started from, with its fingerprint: `stamp`, else the file's
+    now ("" if it can't be read)."""
     arm[ORIGINAL_PROP.format(kind=kind)] = str(path)
-    arm[ORIGINAL_PRINT_PROP.format(kind=kind)] = fingerprint(path)
+    arm[ORIGINAL_PRINT_PROP.format(kind=kind)] = fingerprint(path) if stamp is None else stamp
 
 
 def _new_working_copy(arm, kind) -> Path:

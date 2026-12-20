@@ -385,10 +385,21 @@ file must still be there, as it was. **Export the new version to another folder*
 assembled from: a new export written over it can't be told apart from your edits, and is refused. Save
 the .blend file outside the export folder too.
 
+Keep My Edits knows the file was written over by a fingerprint it records with the character's first
+edit, and when Reapply reads the new export. **A character first edited with an earlier version of the
+add-on has no fingerprint**, so Keep My Edits can't check its original: it asks you to tick **Original
+Unchanged** first. Tick it only if no export was written over that file. If one was, put the earlier
+export back first (from a backup, or export it again from MetaHuman Creator's history). Otherwise the
+changes made in MetaHuman Creator since are taken for edits of yours, and undone.
+
+If the new export changes after **Find Edits**, Reapply asks for Find Edits again. If it changes between
+Reapply and Assemble, Assemble warns that the next Keep My Edits of that character will refuse it.
+
 Keep My Edits checks that the new export has the same joints, meshes, levels of detail, vertex counts,
 axes and units. Another character with the same rig passes that check: make sure the new export is the
 same character. **Not carried**, and listed under the edits: shapes, joints, controls or poses
-you added, and the Pose Editor's solver and pose settings (set them again on the new character).
+you added or removed, twist/swing setups you added, removed or changed, and the Pose Editor's solver and
+pose settings (set them again on the new character).
 
 ## If something doesn't work
 
@@ -422,8 +433,18 @@ you added, and the Pose Editor's solver and pose settings (set them again on the
   earlier export back where it was, export the new one to another folder, and pick that one.
 - **"This .blend file is saved in the new export's folder".** Save the .blend file elsewhere, so the
   kept DNA doesn't land in the export.
-- **"Can't read the head DNA … was assembled from".** The file the character was assembled from has moved
-  or was deleted: put it back where it was, so the edits can be told apart from the rest.
+- **"Can't find … the head DNA … was assembled from"** or **"Can't read the head DNA … was assembled
+  from".** The file the character was assembled from has moved or was deleted: put it back where it was,
+  so the edits can be told apart from the rest.
+- **"… was first edited before Keep My Edits recorded what … was"** or **"Keep My Edits couldn't read …
+  when … was first edited".** Keep My Edits has no fingerprint to check the original against. Make sure
+  no export was written over it (put the earlier export back if one was), tick **Original Unchanged**,
+  and click **Find Edits** again.
+- **"The new export changed since Find Edits".** Click **Find Edits** again, so the list and its
+  warnings are for the files that are there now.
+- **"… changed since Keep My Edits made the kept DNA from it"** (when you click Assemble). The new export
+  was written over after Reapply. The character still builds, but the next Keep My Edits refuses that
+  export: put it back, or click **Reapply** again before Assemble.
 - **The character's picture is missing.** The gallery uses `<name>.png`, `<folder>.png`,
   `thumbnail.png` or `preview.png` from the character folder; the character still builds without one.
 - **Bind to Body is greyed out.** Switch to Object Mode, select your meshes, and assemble the

@@ -269,6 +269,71 @@ try:
     why = refused(bpy.ops.mfb.keep_edits_find)
     check("the DNA it was assembled from changed since: refused, saying why", "changed since" in why
           and not st.items, why)
+
+    # a character edited before fingerprints were recorded: Find Edits asks you to vouch for the original
+    print_key = pose_ui.ORIGINAL_PRINT_PROP.format(kind="head")
+    stamp = arm[print_key]
+    del arm[print_key]
+    why = refused(bpy.ops.mfb.keep_edits_find)
+    calls = draw()
+    check("no fingerprint (edited before they were recorded): refused until you tick Original Unchanged",
+          "before Keep My Edits recorded" in why and "Original Unchanged" in why and not st.items
+          and ("prop", "trusted", None) in calls, why)
+    st.trusted = True
+    r = bpy.ops.mfb.keep_edits_find()
+    check("... ticked: Find Edits goes ahead", r == {"FINISHED"} and len(st.items) > 0)
+    st.armature = arm2
+    check("... and another character picked unticks it", not st.trusted)
+    arm[print_key] = ""
+    st.armature = arm
+    why = refused(bpy.ops.mfb.keep_edits_find)
+    check("a fingerprint that couldn't be taken: asked for too, saying so", "couldn't read head.dna when" in why, why)
+    arm[print_key] = stamp
+
+    # the original moved or deleted: said so, not "changed since"
+    v2_dna = v2 / "head.dna"
+    hidden = out / "hidden.dna"
+    st.armature, st.folder = arm2, str(v3b)
+    v2_dna.rename(hidden)
+    why = refused(bpy.ops.mfb.keep_edits_find)
+    hidden.rename(v2_dna)
+    check("the DNA it was assembled from moved or deleted: Can't find, put it back", "Can't find" in why
+          and "put it back" in why, why)
+
+    # the new export written over after Find Edits: Reapply asks for Find Edits again
+    r = bpy.ops.mfb.keep_edits_find()
+    skin = read_dna(v3b / "head.dna")                     # MetaHuman Creator reweighted a vertex, and moved some
+    skin.meshes[mi].skin_joints[5] = np.array([0], np.uint16)
+    skin.meshes[mi].skin_weights[5] = np.array([1.0], np.float32)
+    skin.meshes[mi].positions = skin.meshes[mi].positions.copy()
+    skin.meshes[mi].positions[200:210, 0] += 0.2
+    write_dna(skin, v3b / "head.dna")
+    why = refused(bpy.ops.mfb.keep_edits_reapply)
+    check("the new export changed since Find Edits: Reapply refused, nothing written",
+          r == {"FINISHED"} and "changed since Find Edits" in why and not st.found, why)
+
+    # the new export written over between Reapply and Assemble: the character keeps the fingerprint Reapply read
+    bpy.ops.mfb.keep_edits_find()
+    r = bpy.ops.mfb.keep_edits_reapply()
+    read_print = pose_ui.fingerprint(v3b / "head.dna")
+    shutil.copy(v2_dna, v3b / "head.dna")                  # another export over it, before Assemble
+    s.name = "K3"
+    r2 = bpy.ops.mfb.assemble()
+    arm3 = next((o for o in bpy.data.objects if o.type == "ARMATURE" and o not in (arm, arm2)
+                 and o.get("mfb_head_dna") and "_kept" in Path(o["mfb_head_dna"]).name
+                 and o.get(pose_ui.ORIGINAL_PROP.format(kind="head"))
+                 and Path(o[pose_ui.ORIGINAL_PROP.format(kind="head")]) == v3b / "head.dna"), None)
+    check("Assemble after the new export was written over: records what Reapply read, not what is there now",
+          r == {"FINISHED"} and r2 == {"FINISHED"} and arm3 is not None and arm3.get(print_key) == read_print
+          and read_print != pose_ui.fingerprint(v3b / "head.dna"), str(arm3.get(print_key) if arm3 else None))
+    if arm3 is not None:
+        dna = pose_ui.working_dna(arm3, "head")
+        dna.meshes[mi].positions = dna.meshes[mi].positions.copy()
+        dna.meshes[mi].positions[:5, 1] += 0.3
+        pose_ui._write_working_copies([(arm3, "head")])
+        st.armature, st.folder = arm3, str(v4)
+        why = refused(bpy.ops.mfb.keep_edits_find)
+        check("... so the next Keep My Edits refuses that export: changed since", "changed since" in why, why)
 except Exception:
     traceback.print_exc()
     check("no exception", False)

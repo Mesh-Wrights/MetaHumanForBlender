@@ -37,9 +37,10 @@ class AssembleOptions:
     materials: bool = True
     lights: bool = False
     body_rig: bool = True
-    # {kind: DNA file}: what each part started from, when its DNA holds edits already (Keep My Edits' kept file):
-    # the rig records it as the editors do with the first edit (pose_ui.ORIGINAL_PROP)
-    originals: dict[str, str] = field(default_factory=dict)
+    # {kind: (DNA file, its fingerprint)}: what each part started from, when its DNA holds edits already (Keep My
+    # Edits' kept file): the rig records it as the editors do with the first edit (pose_ui.ORIGINAL_PROP), with the
+    # fingerprint the file had when the kept file was made from it
+    originals: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -232,9 +233,9 @@ def assemble(opts: AssembleOptions) -> dict:
         a[rig.PROP_UNITS] = rig.UNITS_VERSION       # at the scale Space gives them today
     if opts.originals:
         from .pose_ui import record_original
-        for kind, path in opts.originals.items():
+        for kind, (path, stamp) in opts.originals.items():
             if kind in armatures and path:
-                record_original(armatures[kind], kind, path)
+                record_original(armatures[kind], kind, path, stamp)
     result["armatures"] = armatures
 
     # meshes, one collection per LOD

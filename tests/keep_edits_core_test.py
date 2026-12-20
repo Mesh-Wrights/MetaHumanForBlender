@@ -204,6 +204,80 @@ if len(args) > 2:
           np.allclose(E.joint_column(res, int(pcol))[j0], E.joint_column(body, int(pcol))[j0] + 0.25),
           str([e.label for e in edits]))
 
+    # poses moved in the list by a removal: matched by name, never taken for renamed ones
+    def solver_of(dna, pi):
+        return next(si for si, s in enumerate(dna.rbf.solvers) if pi in [int(p) for p in s.pose_indices])
+
+    def columns(dna):
+        """{pose name: its joint column}"""
+        return {p.name: E.joint_column(dna, E.pose_control(dna, i, create=False)) for i, p in enumerate(dna.rbf.poses)}
+
+    def same_columns(a, b, skip=()):
+        return all(n in b and a[n].keys() == b[n].keys() and all(np.allclose(a[n][j], b[n][j]) for j in a[n])
+                   for n in a if n not in skip)
+
+    last = len(body.rbf.poses) - 1
+    mpi = next(i for i, p in enumerate(body.rbf_ext.poses) if i < last - 1
+               and any(E.joint_column(body, int(c)) for c in p.output_control_indices))
+    name = body.rbf.poses[mpi].name
+    si = solver_of(body, mpi)
+    pos = [int(p) for p in body.rbf.solvers[si].pose_indices].index(mpi)
+    target = E.solver_targets(body, si)[pos].copy()
+    col = E.joint_column(body, E.pose_control(body, mpi, create=False))
+    j0 = next(iter(col))
+    mirrored = E.clone(body)                   # Mirror over an existing pose: removed, and made again at the end
+    E.remove_pose(mirrored, mpi)
+    E.add_pose(mirrored, si, name, target,
+               {j: v + (0.25 if j == j0 else 0.0) for j, v in col.items()})
+    check("Mirror over a pose that isn't the last: no pose taken for a renamed one",
+          K._renamed_poses(body, mirrored) == {}, str(K._renamed_poses(body, mirrored)))
+    edits, notes = K.find_edits(body, mirrored, bnew)
+    check("... only the mirrored pose is an edit, the poses after it in the list aren't",
+          [e.label for e in edits if e.kind == K.EXPRESSION] == [f"Pose: {name}"], str([e.label for e in edits]))
+    res, _ = K.reapply(body, mirrored, bnew, [e.id for e in edits])
+    got, want = columns(res), columns(body)
+    check("... and Reapply changes that pose's joints only, under its own name",
+          np.allclose(got[name][j0], want[name][j0] + 0.25) and same_columns(got, want, skip=(name,)))
+
+    gone = E.clone(body)                       # a pose removed, and another made on the same solver
+    E.remove_pose(gone, mpi)
+    other_target = target.copy()
+    other_target[0] += 0.1
+    E.add_pose(gone, si, "my_new_pose", other_target, {j0: np.full(E.ATTRS, 0.5)})
+    edits, notes = K.find_edits(body, gone, bnew)
+    check("a pose removed and another made: no rename, both named as not carried",
+          K._renamed_poses(body, gone) == {} and not any(e.kind == K.EXPRESSION for e in edits)
+          and any("removed" in n and name in n for n in notes) and any("my_new_pose" in n for n in notes),
+          str([e.label for e in edits]) + str(notes))
+    res, _ = K.reapply(body, gone, bnew, [e.id for e in edits])
+    check("... and Reapply leaves every pose's joints as the new export has them",
+          same_columns(columns(res), columns(bnew)))
+
+# a twist/swing setup made in the Pose Editor: named as not carried, not dropped without a word
+twisted = E.clone(original)
+jn_ = original.definition.joint_names
+E.add_twist_setup(twisted, jn_[1], [jn_[2]])
+edits, notes = K.find_edits(original, twisted, new)
+check("a twist/swing setup you added, the only edit: no edit, and named as not carried",
+      edits == [] and any("twist/swing" in n and jn_[2] in n for n in notes), str(notes))
+
+# the tolerance is in the DNA's units: a 0.05 mm edit counts in centimetres and in metres
+for unit, step in ((0, 0.005), (1, 0.00005)):
+    o_u = E.clone(original)
+    o_u.descriptor = dataclasses.replace(o_u.descriptor, translation_unit_id=unit)
+    e_u = E.clone(o_u)
+    e_u.meshes[mi].positions = e_u.meshes[mi].positions.astype(np.float64)
+    e_u.meshes[mi].positions[0, 1] += step
+    found = [e for e in K.find_edits(o_u, e_u)[0] if e.kind == K.NEUTRAL]
+    check(f"a 0.05 mm edit in a DNA in {'metres' if unit else 'centimetres'}: found",
+          found and "(1 vertices)" in found[0].detail, str([e.detail for e in found]))
+o_m = E.clone(original)
+o_m.descriptor = dataclasses.replace(o_m.descriptor, translation_unit_id=1)
+e_m = E.clone(o_m)
+e_m.meshes[mi].positions = e_m.meshes[mi].positions.astype(np.float64)
+e_m.meshes[mi].positions[0, 1] += 5e-9
+check("... and a rounding in metres isn't an edit", K.find_edits(o_m, e_m)[0] == [])
+
 check("labels: the control's short name, a corrective's parts, a pose", K.label("CTRL_expressions.jawOpen") ==
       "jawOpen" and K.label("CTRL_expressions.a+CTRL_expressions.b") == "a+b" and K.label("pose arm_up") ==
       "Pose: arm_up")

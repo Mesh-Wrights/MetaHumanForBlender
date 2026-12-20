@@ -8,9 +8,11 @@ Character Assembler with it, the new export's other DNA and its textures: click 
 
 The DNA you started from is the one the character was assembled from, which the editors record with the first edit
 (pose_ui.ORIGINAL_PROP, with its fingerprint: a new export written over it is refused); your edits are what its
-working copy changed. With head and body on skeletons of their own, either armature stands for the character. A character assembled from a kept file
-records the new export as the DNA it started from (AssembleOptions.originals), so the next Keep My Edits carries
-these edits again, with any made since.
+working copy changed. A character first edited before fingerprints were recorded (or whose original couldn't be
+read then) has none: Find Edits asks you to tick Original Unchanged first. With head and body on skeletons of their
+own, either armature stands for the character. A character assembled from a kept file records the new export as the
+DNA it started from (AssembleOptions.originals), with the fingerprint it had when Reapply read it, so the next Keep
+My Edits carries these edits again, with any made since, and refuses that export if it was written over since.
 """
 from __future__ import annotations
 
@@ -27,7 +29,8 @@ from ..dna.writer import write_dna
 from . import assemble as asm
 from . import export_ue, pose_ui
 
-PROP_KEPT = "mfb_kept_from"           # scene: JSON {kept DNA file: the new export it was made from}
+PROP_KEPT = "mfb_kept_from"           # scene: JSON {kept DNA file: [the new export it was made from, its print]}
+PRINT_KEY = pose_ui.ORIGINAL_PRINT_PROP
 KINDS = ("head", "body")
 
 
@@ -85,10 +88,17 @@ def _read(path, what: str):
         raise _Read(f"Can't read {what} {Path(str(path)).name} ({type(exc).__name__}: {exc})") from exc
 
 
-def _three(arm, folder):
-    """{kind: (original, edited, new, new path)} for each edited part, read whole, and the new export's other
-    DNA files {kind: path}. Raises _Read when a file can't be read, the new export lacks an edited part, or isn't
-    the same character."""
+def unverified(arm) -> list[str]:
+    """The edited parts whose original has no fingerprint to check it against: edited before Keep My Edits recorded
+    one, or it couldn't be read then."""
+    owners = rigs(arm)
+    return [k for k in edited_kinds(arm) if not owners[k].get(PRINT_KEY.format(kind=k))]
+
+
+def _three(arm, folder, trusted: bool = False):
+    """{kind: (original, edited, new, new path, new print)} for each edited part, read whole, and the new export's
+    other DNA files {kind: path}. Raises _Read when a file can't be read or was written over, the new export lacks
+    an edited part, or isn't the same character. `trusted`: you vouched for an original with no fingerprint."""
     files = _new_files(folder)
     out = {}
     owners = rigs(arm)
@@ -99,17 +109,32 @@ def _three(arm, folder):
             raise _Read(f"{Path(files[kind]).name} in the new export is the {kind} DNA {owners[kind].name} was "
                         f"assembled from: pick the folder MetaHuman Creator exported the changed character to. If "
                         f"it was exported over the earlier one, put the earlier export back first")
-        stamp = owners[kind].get(pose_ui.ORIGINAL_PRINT_PROP.format(kind=kind))
+        if not os.path.isfile(first):
+            raise _Read(f"Can't find {first}, the {kind} DNA {owners[kind].name} was assembled from: put it back "
+                        f"where it was")
+        stamp = owners[kind].get(PRINT_KEY.format(kind=kind))
         if stamp and pose_ui.fingerprint(first) != stamp:
             raise _Read(f"{first} changed since {owners[kind].name} was assembled from it, so your edits can't be "
                         f"told apart from what changed: put the earlier export back there, and export the new one "
                         f"to another folder")
+        if not stamp and not trusted:
+            name = Path(first).name
+            why = f"{owners[kind].name} was first edited before Keep My Edits recorded what {name} was" \
+                if PRINT_KEY.format(kind=kind) not in owners[kind] else \
+                f"Keep My Edits couldn't read {name} when {owners[kind].name} was first edited"
+            raise _Read(f"{why}, so it can't tell whether it was written over since. If MetaHuman Creator exported "
+                        f"over it, put the earlier export back; then tick Original Unchanged and click Find Edits "
+                        f"again")
         o = _read(first, f"the {kind} DNA {owners[kind].name} was assembled from,")
+        stamp_new = pose_ui.fingerprint(files[kind])
         n = _read(files[kind], f"the new export's {kind} DNA")
+        if pose_ui.fingerprint(files[kind]) != stamp_new:
+            raise _Read(f"{Path(files[kind]).name} changed while it was read: wait until the export is done, then "
+                        f"try again")
         problems = K.problems(o, n)
         if problems:
             raise _Read(f"The new export's {kind} can't take the edits: {'; '.join(problems)}")
-        out[kind] = (o, _read(now, f"the {kind}'s working copy"), n, files[kind])
+        out[kind] = (o, _read(now, f"the {kind}'s working copy"), n, files[kind], stamp_new)
     return out, files
 
 
@@ -133,14 +158,23 @@ class MFB_KeepNote(bpy.types.PropertyGroup):
     text: StringProperty()
 
 
+def _untrust(self, context) -> None:
+    self.trusted = False
+
+
 class MFB_KeepEdits(bpy.types.PropertyGroup):
-    armature: PointerProperty(type=bpy.types.Object, name="Character", poll=_rig_poll,
+    armature: PointerProperty(type=bpy.types.Object, name="Character", poll=_rig_poll, update=_untrust,
                               description="The character you edited in Blender")
+    trusted: BoolProperty(name="Original Unchanged", default=False,
+                          description="The DNA this character was assembled from is still as it was: no export was "
+                                      "written over it. Asked for a character edited before Keep My Edits recorded "
+                                      "a fingerprint of it")
     folder: StringProperty(name="New Export", subtype="DIR_PATH",
                            description="The folder MetaHuman Creator exported the changed character to")
     items: CollectionProperty(type=MFB_KeepItem)
     notes: CollectionProperty(type=MFB_KeepNote)
     found: StringProperty()                 # the character and folder the list is for
+    found_new: StringProperty()             # JSON {kind: [new export DNA, its print]} the list was made from
 
 
 def _state(context) -> MFB_KeepEdits:
@@ -152,7 +186,11 @@ def _signature(st) -> str:
     changes the working copy's)."""
     parts = sorted(edited_kinds(st.armature).items()) if st.armature else []
     return json.dumps([st.armature.name if st.armature else "", _key(st.folder) if st.folder else "",
-                       [(k, _key(a), _key(b)) for k, (a, b) in parts]])
+                       [(k, _key(a), _key(b)) for k, (a, b) in parts], st.trusted])
+
+
+def _new_prints(parts) -> str:
+    return json.dumps({kind: [_key(p[3]), p[4]] for kind, p in sorted(parts.items())})
 
 
 # --------------------------------------------------------------------------- operators
@@ -173,18 +211,18 @@ class MFB_OT_keep_edits_find(bpy.types.Operator):
         st = _state(context)
         st.items.clear()
         st.notes.clear()
-        st.found = ""
+        st.found = st.found_new = ""
         arm = st.armature
         if not edited_kinds(arm):
             self.report({"WARNING"}, f"{arm.name} has no edits: it is as it was assembled")
             return {"CANCELLED"}
         try:
-            parts, _ = _three(arm, st.folder)
+            parts, _ = _three(arm, st.folder, st.trusted)
         except _Read as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
         both = len(parts) > 1
-        for kind, (o, e, n, _) in parts.items():
+        for kind, (o, e, n, *_) in parts.items():
             edits, notes = K.find_edits(o, e, n)
             for ed in edits:
                 item = st.items.add()
@@ -193,6 +231,7 @@ class MFB_OT_keep_edits_find(bpy.types.Operator):
             for text in notes:
                 st.notes.add().text = f"{kind.title()}: {text}" if both else text
         st.found = _signature(st)
+        st.found_new = _new_prints(parts)
         if not st.items:
             self.report({"WARNING"}, "No edits to carry" + (f": {st.notes[0].text}" if st.notes else ""))
             return {"FINISHED"}
@@ -220,14 +259,18 @@ class MFB_OT_keep_edits_reapply(bpy.types.Operator):
                                    "go: save it in another folder")
             return {"CANCELLED"}
         try:
-            parts, files = _three(arm, st.folder)
+            parts, files = _three(arm, st.folder, st.trusted)
         except _Read as exc:
             self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        if _new_prints(parts) != st.found_new:          # the list and its overlap warnings are for other files
+            st.found = st.found_new = ""
+            self.report({"ERROR"}, "The new export changed since Find Edits: click Find Edits again")
             return {"CANCELLED"}
         # all or nothing: each kept file is written beside its reserved name, and put in place once all are written
         made, reserved, staged, notes = {}, [], [], []
         try:
-            for kind, (o, e, n, new_path) in parts.items():
+            for kind, (o, e, n, new_path, stamp) in parts.items():
                 chosen = [i.edit for i in st.items if i.kind == kind and i.use]
                 if not chosen:
                     continue                 # this part as the new export has it
@@ -236,7 +279,7 @@ class MFB_OT_keep_edits_reapply(bpy.types.Operator):
                 reserved.append(path)
                 staged.append(pose_ui._temporary(path, ".part"))
                 write_dna(result, staged[-1])
-                made[kind] = (path, new_path)
+                made[kind] = (path, new_path, stamp)
                 notes += [f"{kind.title()}: {t}" for t in more]
             for path, part in zip(reserved, staged):
                 os.replace(part, path)
@@ -249,15 +292,15 @@ class MFB_OT_keep_edits_reapply(bpy.types.Operator):
             pose_ui._discard([*reserved, *staged])
             raise
         kept = _kept(context.scene)
-        kept.update({_key(path): new_path for path, new_path in made.values()})
+        kept.update({_key(path): [new_path, stamp] for path, new_path, stamp in made.values()})
         context.scene[PROP_KEPT] = json.dumps(kept)           # paths are longer than a property name may be
-        paths = dict(files) | {kind: str(path) for kind, (path, _) in made.items()}
+        paths = dict(files) | {kind: str(path) for kind, (path, *_) in made.items()}
         paths = {k: p for k, p in paths.items() if k in rigs(arm)}     # the parts the character has
         s = context.scene.mfb_assembler
         s.head_dna, s.body_dna = paths.get("head", ""), paths.get("body", "")
         s.use_head, s.use_body = bool(s.head_dna), bool(s.body_dna)
         s.textures = asm.scan_folder(bpy.path.abspath(st.folder)).textures or ""
-        written = [path.name for path, _ in made.values()]
+        written = [path.name for path, *_ in made.values()]
         for text in notes:
             self.report({"WARNING"}, text)
         self.report({"INFO"}, f"Wrote {', '.join(written)}: the Character Assembler has the new version, "
@@ -272,11 +315,20 @@ def _kept(scene) -> dict:
         return {}
 
 
-def originals_for(scene, head_dna: str, body_dna: str) -> dict[str, str]:
-    """{kind: the new export} for the DNA files a Reapply wrote, so the character assembled from them records it as
-    the DNA it started from."""
-    kept = _kept(scene)
-    return {kind: str(kept[_key(p)]) for kind, p in (("head", head_dna), ("body", body_dna)) if p and _key(p) in kept}
+def originals_for(scene, head_dna: str, body_dna: str) -> tuple[dict[str, tuple[str, str]], list[str]]:
+    """{kind: (the new export, its fingerprint when Reapply read it)} for the DNA files a Reapply wrote, so the
+    character assembled from them records it as the DNA it started from, and the new exports that changed since
+    (written over: the next Keep My Edits refuses them)."""
+    kept, out, changed = _kept(scene), {}, []
+    for kind, p in (("head", head_dna), ("body", body_dna)):
+        entry = kept.get(_key(p)) if p else None
+        if entry is None:
+            continue
+        source, stamp = (entry, "") if isinstance(entry, str) else (str(entry[0]), str(entry[1]))
+        out[kind] = (source, stamp)
+        if stamp and pose_ui.fingerprint(source) != stamp:
+            changed.append(source)
+    return out, changed
 
 
 # --------------------------------------------------------------------------- panel
@@ -300,6 +352,10 @@ class MFB_PT_keep_edits(bpy.types.Panel):
         layout.prop(st, "folder")
         if st.armature is not None and not edited_kinds(st.armature):
             layout.label(text="No edits: as it was assembled", icon="INFO")
+        elif st.armature is not None and unverified(st.armature):
+            layout.label(text="Can't check the DNA it was assembled from:", icon="ERROR")
+            layout.label(text="make sure no export was written over it")
+            layout.prop(st, "trusted")
         layout.operator("mfb.keep_edits_find", icon="VIEWZOOM")
         if not st.found:
             return

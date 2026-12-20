@@ -235,13 +235,17 @@ class MFB_OT_assemble(bpy.types.Operator):
             combine_skeletons=s.combine_skeletons, blend_shapes=s.blend_shapes, face_board=s.face_board,
             new_scene=s.new_scene, metres=s.units == "M", materials=s.materials, lights=s.lights)
         from .keep_edits_ui import originals_for     # a kept file records the new export it was made from
-        opts.originals = originals_for(context.scene, opts.head_dna, opts.body_dna)
+        opts.originals, changed = originals_for(context.scene, opts.head_dna, opts.body_dna)
         t = time.perf_counter()
         try:
             result = asm.assemble(opts)
         except (OSError, DNAError, ValueError, rig.RigUpdateError) as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        for path in changed:
+            self.report({"WARNING"}, f"{path} changed since Keep My Edits made the kept DNA from it: the next Keep "
+                                     f"My Edits of this character will refuse it. Put that export back, or Reapply "
+                                     f"from it again")
         self.report({"INFO"}, f"Assembled {result['collection'].name}: {len(result['meshes'])} meshes "
                               f"in {time.perf_counter() - t:.1f}s")
         return {"FINISHED"}

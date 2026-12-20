@@ -23,10 +23,14 @@ Everything is matched by name, never by index: meshes, joints, blend shape chann
 name, correctives by the controls they multiply, ML controls by name, RBF poses by the pose's name; a pose renamed in
 Blender by its old name, _renamed_poses). A mesh must have the same vertex count in all three files.
 
+The tolerance is a micrometre and a ten-thousandth of a degree, in the DNA's own units (centimetres or metres,
+degrees or radians), so a small edit counts the same in either.
+
 Not carried, and named in the notes instead: what the original doesn't have (a channel, a joint, a control or a pose
-you added, or removed), and the Pose Editor's solver and pose settings. problems() says when the new export can't
-take the edits: other joints, hierarchy, meshes, LODs or vertex counts (the MetaHuman Creator checks of Validate), or
-other axes or units. That is a check of the structure only: another character with the same rig passes it.
+you added, or removed), twist/swing setups you added, removed or changed, and the Pose Editor's solver and pose
+settings. problems() says when the new export can't take the edits: other joints, hierarchy, meshes, LODs or vertex
+counts (the MetaHuman Creator checks of Validate), or other axes or units. That is a check of the structure only:
+another character with the same rig passes it.
 """
 from __future__ import annotations
 
@@ -39,7 +43,7 @@ from . import dna_edit as E
 from . import expression as X
 from . import normals as Nrm
 
-TOLERANCE = 1e-4                    # DNA units: 1e-4 cm, a micrometre; degrees for rotations
+TOLERANCE = 1e-4                    # 1e-4 cm (a micrometre) for translations, 1e-4 degrees for rotations
 NEUTRAL, EXPRESSION, SKIN = "NEUTRAL", "EXPRESSION", "SKIN"
 PREFIX = "CTRL_expressions."
 
@@ -82,19 +86,67 @@ def control_keys(dna: DNA, renamed: dict[str, str] | None = None) -> dict[int, s
     return keys
 
 
-def _renamed_poses(original: DNA, edited: DNA) -> dict[str, str]:
-    """{edited name: original name} of the RBF poses renamed in Blender: the same pose (same place in the list, same
-    controls) under another name. The Pose Editor renames a pose in place (dna_edit.rename_pose)."""
-    o, e = original, edited
-    if not (o.rbf and e.rbf and o.rbf_ext and e.rbf_ext) or len(o.rbf.poses) != len(e.rbf.poses):
+def _pose_ids(dna: DNA) -> dict[str, tuple]:
+    """{pose name: (its solver's name, its driver target)} of the RBF poses whose name is used once. A rename keeps
+    both (dna_edit.rename_pose); a pose made anew, by Mirror or by hand, has a target of its own."""
+    if not dna.rbf:
         return {}
+    out, seen = {}, {}
+    for si, s in enumerate(dna.rbf.solvers):
+        targets = E.solver_targets(dna, si)
+        for row, pi in enumerate(int(p) for p in s.pose_indices):
+            if pi < len(dna.rbf.poses) and row < len(targets):
+                name = dna.rbf.poses[pi].name
+                seen[name] = seen.get(name, 0) + 1
+                out[name] = (s.name, tuple(np.round(np.asarray(targets[row], np.float64), 4).tolist()))
+    return {n: i for n, i in out.items() if seen[n] == 1}
+
+
+def _renamed_poses(original: DNA, edited: DNA) -> dict[str, str]:
+    """{edited name: original name} of the RBF poses renamed in Blender. Poses are matched by name first: a pose
+    whose name both have is that pose, wherever a removal or a Mirror moved it in the list. Of the rest, a pose is
+    taken for a renamed one only when one pose of each has its solver and driver target, so a pose removed and
+    another made never pass for one (_pose_ids)."""
+    o, e = _pose_ids(original), _pose_ids(edited)
+    gone = {n: i for n, i in o.items() if n not in e}
+    made = {n: i for n, i in e.items() if n not in o}
     out = {}
-    for i, (po, pe) in enumerate(zip(o.rbf.poses, e.rbf.poses)):
-        if po.name != pe.name and i < len(o.rbf_ext.poses) and i < len(e.rbf_ext.poses) and np.array_equal(
-                np.asarray(o.rbf_ext.poses[i].output_control_indices),
-                np.asarray(e.rbf_ext.poses[i].output_control_indices)):
-            out[pe.name] = po.name
+    for en, ident in made.items():
+        match = [on for on, oi in gone.items() if oi == ident]
+        if len(match) == 1 and sum(ei == ident for ei in made.values()) == 1:
+            out[en] = match[0]
     return out
+
+
+def _twists(dna: DNA) -> dict[tuple, str]:
+    """{a twist/swing setup, by names: what the notes call it}: its kind, driver, joints, axis and weights."""
+    ts = dna.twist_swing
+    if ts is None:
+        return {}
+    names, raw = dna.definition.joint_names, dna.definition.raw_control_names
+    out = {}
+    for kind, setups in (("twist", ts.twists), ("swing", ts.swings)):
+        for t in setups:
+            drivers = sorted({raw[int(c)].rsplit(".", 1)[0] for c in t.input_control_indices if int(c) < len(raw)})
+            joints = tuple(names[int(j)] if int(j) < len(names) else f"#{int(j)}" for j in t.output_joint_indices)
+            key = (kind, tuple(drivers), joints, int(t.twist_axis),
+                   tuple(np.round(np.asarray(t.blend_weights, np.float64), 4).tolist()))
+            out[key] = f"{kind} of {'+'.join(drivers) or '?'} on {', '.join(joints)}"
+    return out
+
+
+def tolerances(dna: DNA, tolerance: float = TOLERANCE) -> tuple[float, float]:
+    """(translation, rotation) tolerances in the DNA's units, for `tolerance` in centimetres and degrees."""
+    d = dna.descriptor
+    t = tolerance * (0.01 if d.translation_unit == "m" else 1.0)
+    r = tolerance * (np.pi / 180.0 if d.rotation_unit == "radians" else 1.0)
+    return t, r
+
+
+def _attr_tolerance(dna: DNA, tolerance: float) -> np.ndarray:
+    """The tolerance of each of a joint's 9 attributes (tx ty tz rx ry rz sx sy sz), in the DNA's units."""
+    t, r = tolerances(dna, tolerance)
+    return np.array([t] * 3 + [r] * 3 + [tolerance] * 3, np.float64)
 
 
 def label(key: str) -> str:
@@ -156,10 +208,10 @@ def _joint_deltas(dna: DNA, keys: dict[int, str]) -> dict[str, dict[str, np.ndar
     return out
 
 
-def _differs(a: dict, b: dict, tol: float) -> list[str]:
-    """The joints whose deltas differ between two {joint: 9 values}."""
+def _differs(a: dict, b: dict, tol) -> list[str]:
+    """The joints whose deltas differ between two {joint: 9 values}; `tol` one value or one per attribute."""
     zero = np.zeros(E.ATTRS)
-    return [j for j in a.keys() | b.keys() if np.abs(a.get(j, zero) - b.get(j, zero)).max() > tol]
+    return [j for j in a.keys() | b.keys() if (np.abs(a.get(j, zero) - b.get(j, zero)) > tol).any()]
 
 
 def _skin_changed(a, va: int, names_a, b, vb: int, names_b) -> bool:
@@ -199,8 +251,10 @@ def problems(original: DNA, new: DNA) -> list[str]:
 def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
                tolerance: float = TOLERANCE) -> tuple[list[Edit], list[str]]:
     """The edits in `edited` against `original`, and notes on what isn't carried. With `new`, each edit counts
-    the places the new export changed too (overlap)."""
+    the places the new export changed too (overlap). `tolerance` in centimetres and degrees (tolerances)."""
     od, ed = original.definition, edited.definition
+    tt, tr = tolerances(original, tolerance)
+    ta = _attr_tolerance(original, tolerance)
     three = (original, edited) + ((new,) if new is not None else ())
     meshes = _meshes(*three)
     notes = []
@@ -213,13 +267,13 @@ def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
     moved, overlap = {}, 0
     for name, idx in meshes.items():
         o, e = original.meshes[idx[0]], edited.meshes[idx[1]]
-        d = np.abs(np.asarray(e.positions, np.float64) - o.positions).max(axis=1) > tolerance
+        d = np.abs(np.asarray(e.positions, np.float64) - o.positions).max(axis=1) > tt
         if d.any():
             moved[name] = int(d.sum())
             if new is not None:
                 n = new.meshes[idx[2]]
                 overlap += int((d & (np.abs(np.asarray(n.positions, np.float64) - o.positions).max(axis=1)
-                                     > tolerance)).sum())
+                                     > tt)).sum())
     jo, je = _index(od.joint_names), _index(ed.joint_names)
     jn = _index(new.definition.joint_names) if new is not None else je
     joints = [n for n in ed.joint_names if n in jo and n in jn]
@@ -227,12 +281,12 @@ def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
     for n in joints:
         dt = np.abs(ed.neutral_translations[je[n]] - od.neutral_translations[jo[n]]).max()
         dr = np.abs(ed.neutral_rotations[je[n]] - od.neutral_rotations[jo[n]]).max()
-        if max(dt, dr) > tolerance:
+        if dt > tt or dr > tr:
             turned.append(n)
             if new is not None:
                 nd = new.definition
-                if max(np.abs(nd.neutral_translations[jn[n]] - od.neutral_translations[jo[n]]).max(),
-                       np.abs(nd.neutral_rotations[jn[n]] - od.neutral_rotations[jo[n]]).max()) > tolerance:
+                if np.abs(nd.neutral_translations[jn[n]] - od.neutral_translations[jo[n]]).max() > tt \
+                        or np.abs(nd.neutral_rotations[jn[n]] - od.neutral_rotations[jo[n]]).max() > tr:
                     overlap += 1
     if moved or turned:
         parts = [f"{n} ({c} vertices)" for n, c in moved.items()]
@@ -256,11 +310,11 @@ def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
             a, b = te.get(c), to.get(co[ch_name])
             if _same(a, b):
                 continue
-            d = np.abs(_dense(a, size) - _dense(b, size)).max(axis=1) > tolerance
+            d = np.abs(_dense(a, size) - _dense(b, size)).max(axis=1) > tt
             if d.any():
                 changed[ch_name] = changed.get(ch_name, 0) + int(d.sum())
                 if new is not None and ch_name in cn:
-                    nd = np.abs(_dense(tn.get(cn[ch_name]), size) - _dense(b, size)).max(axis=1) > tolerance
+                    nd = np.abs(_dense(tn.get(cn[ch_name]), size) - _dense(b, size)).max(axis=1) > tt
                     shared[ch_name] = shared.get(ch_name, 0) + int((d & nd).sum())
     added = [n for n in ed.blend_shape_channel_names if n not in co]
     if added:
@@ -294,7 +348,7 @@ def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
         if key not in kept:                     # a control or pose you removed: not one whose joints you cleared
             removed.append(key)
             continue
-        diff = _differs(jd_e.get(key, {}), jd_o.get(key, {}), tolerance)
+        diff = _differs(jd_e.get(key, {}), jd_o.get(key, {}), ta)
         if diff:
             moving[key] = diff
     if removed:
@@ -313,7 +367,7 @@ def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
             parts.append(f"{len(moving[key])} joint{'s' if len(moving[key]) != 1 else ''}")
         over = sum(shared.get(c, 0) for c in chans)
         if key in moving and new is not None:
-            theirs = set(_differs(jd_n.get(key, {}), jd_o.get(key, {}), tolerance))
+            theirs = set(_differs(jd_n.get(key, {}), jd_o.get(key, {}), ta))
             over += sum(j in theirs for j in moving[key])
         name = label(key) if not key.startswith("channel ") else f"Shape: {key[8:]}"
         edits.append(Edit(EXPRESSION, key, name, ", ".join(parts), over, chans, key in moving))
@@ -346,6 +400,12 @@ def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
         if tuned:
             notes.append(f"Not carried, Pose Editor settings: {', '.join(tuned[:5])}"
                          + (f" and {len(tuned) - 5} more" if len(tuned) > 5 else "") + ". Set them again")
+    tw_o, tw_e = _twists(original), _twists(edited)
+    twists = [f"{tw_e[k]} (added or changed)" for k in tw_e if k not in tw_o] + \
+             [f"{tw_o[k]} (removed or changed)" for k in tw_o if k not in tw_e]
+    if twists:
+        notes.append(f"Not carried, twist/swing setups: {', '.join(twists[:5])}"
+                     + (f" and {len(twists) - 5} more" if len(twists) > 5 else "") + ". Make them again")
     added_joints = [n for n in ed.joint_names if n not in jo]
     if added_joints:
         notes.append(f"Not carried, joints the original doesn't have: {', '.join(added_joints[:5])}")
@@ -365,6 +425,7 @@ def reapply(original: DNA, edited: DNA, new: DNA, chosen, tolerance: float = TOL
     """A copy of `new` with the edits whose id (Edit.id) is in `chosen` added as differences, and notes on what
     couldn't be. The three DNAs are read whole (blend shapes included); `new` is left as it is."""
     edits, _ = find_edits(original, edited, new, tolerance)
+    tt, _ = tolerances(original, tolerance)
     chosen = set(chosen)
     picked = [e for e in edits if e.id in chosen]
     out = E.clone(new)
@@ -375,8 +436,8 @@ def reapply(original: DNA, edited: DNA, new: DNA, chosen, tolerance: float = TOL
     if any(e.kind == NEUTRAL for e in picked):
         for name, (io, ie, i_n) in meshes.items():
             d = np.asarray(edited.meshes[ie].positions, np.float64) - original.meshes[io].positions
-            if np.abs(d).max(initial=0.0) > tolerance:
-                d[np.abs(d).max(axis=1) <= tolerance] = 0.0          # rounding elsewhere isn't an edit
+            if np.abs(d).max(initial=0.0) > tt:
+                d[np.abs(d).max(axis=1) <= tt] = 0.0                 # rounding elsewhere isn't an edit
                 Nrm.follow_mesh(out.meshes[i_n], np.asarray(new.meshes[i_n].positions, np.float64) + d,
                                 skin=Nrm.head_skin(name))
         jo, je, jn = _index(od.joint_names), _index(ed.joint_names), _index(nd.joint_names)
@@ -400,7 +461,7 @@ def reapply(original: DNA, edited: DNA, new: DNA, chosen, tolerance: float = TOL
                 size = len(new.meshes[i_n].positions)
                 d = _dense(_targets(edited.meshes[ie]).get(ce[ch]), size) - \
                     _dense(_targets(original.meshes[io]).get(co[ch]), size)
-                if np.abs(d).max(initial=0.0) <= tolerance:
+                if np.abs(d).max(initial=0.0) <= tt:
                     continue
                 X.set_target_delta(out, i_n, cn[ch], _dense(_targets(new.meshes[i_n]).get(cn[ch]), size) + d)
             if not any(int(c) == cn[ch] for c in out.behavior.blend_shape_outputs):
