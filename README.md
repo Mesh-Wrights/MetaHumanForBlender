@@ -81,8 +81,6 @@ The Expression Editor gives you full creative control over the face:
   Or take the shapes from scans and other meshes with the head's topology, a whole collection at
   once, to [calibrate a face to a real person](docs/expression-poses.md#calibrate-a-face-from-scans).
   Sculpt one side of the face and [mirror it](docs/expression-poses.md#mirror-an-expression) to the other.
-  Every sculpt stays a [layer](docs/expression-poses.md#switch-off-fade-or-remove-a-sculpt-later-edit-layers)
-  you can switch off, fade or remove later.
 - **[Skin Weights](docs/skin-weights.md):** paint exactly how each part of the face moves.
 - **[Joints Matching](docs/joints-matching.md):** fit the face joints to a reshaped face in one
   click, and copy joint motion from one expression to another.
