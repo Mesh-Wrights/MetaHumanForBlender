@@ -54,8 +54,8 @@ Run-Suite "Pose Editor (Blender)" { & $blender -b --factory-startup --python tes
 Run-Suite "Expression Ed. (Blender)" { & $blender -b --factory-startup --python tests\blender_expression_test.py -- $tmpl "$out\expr" }
 Run-Suite "Mirror maths" { & $py tests\mirror_core_test.py $tmpl }
 Run-Suite "Mirror Expression (Blender)" { & $blender -b --factory-startup --python tests\blender_mirror_test.py -- $tmpl "$out\mirror" }
-Run-Suite "Keep My Edits maths" { & $py tests\keep_edits_core_test.py $tmpl "$out\keep_edits_core" }
-Run-Suite "Keep My Edits (Blender)" { & $blender -b --factory-startup --python tests\blender_keep_edits_test.py -- $tmpl "$out\keep_edits" }
+Run-Suite "Keep My Edits maths" { & $py tests\keep_edits_core_test.py $tmpl "$out\keep_edits_core" "$arch\SKM_Body.dna" }
+Run-Suite "Keep My Edits (Blender)" { & $blender -b --factory-startup --python tests\blender_keep_edits_test.py -- $tmpl "$out\keep_edits" $arch }
 Run-Suite "Sculpt owner (Blender)" { & $blender -b --factory-startup --python tests\blender_sculpt_owner_test.py -- $tmpl "$out\sculpt_owner" }
 Run-Suite "Apply from mesh (Blender)" { & $blender -b --factory-startup --python tests\blender_apply_mesh_test.py -- $tmpl "$out\apply_mesh" "$arch\SKM_Body.dna" }
 Run-Suite "Vertex order" { & $py tests\topology_core_test.py $tmpl "$arch\SKM_Face.dna" }

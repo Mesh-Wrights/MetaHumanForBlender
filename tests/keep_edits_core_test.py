@@ -1,9 +1,11 @@
-"""Keep My Edits (core/keep_edits.py), in plain Python: python tests/keep_edits_core_test.py <template.dna> [<out>]
+"""Keep My Edits (core/keep_edits.py), in plain Python:
+python tests/keep_edits_core_test.py <template.dna> [<out>] [<body .dna with RBF poses>]
 
 The template stands for the DNA a character was assembled from; a copy with edits for its working copy, and another
 copy with changes of its own for a newer export from MetaHuman Creator. Each edit is found, carried onto the newer
 export as a difference (its own changes stay), and only the edits chosen.
 """
+import dataclasses
 import sys
 import tempfile
 from pathlib import Path
@@ -149,6 +151,58 @@ check("a shape channel you added: named as not carried", any("my_new_shape" in n
 if original.rbf and original.rbf.solvers:
     check("a Pose Editor setting you changed: named as not carried, to set again",
           any("Pose Editor settings" in n for n in notes), str(notes))
+
+# skin weights both changed: yours replace the new export's on that vertex
+both = E.clone(new)
+both.meshes[mi].skin_joints[skin_v] = np.array([1], np.uint16)
+both.meshes[mi].skin_weights[skin_v] = np.array([1.0], np.float32)
+skin = next(e for e in K.find_edits(original, edited, both)[0] if e.kind == K.SKIN)
+res, _ = K.reapply(original, edited, both, [skin.id])
+check("a vertex both reweighted: counted as overlap, and yours replace the new export's", skin.overlap == 1
+      and list(res.meshes[mi].skin_joints[skin_v]) == [0], f"overlap {skin.overlap}")
+
+# what problems() refuses, and what it can't tell
+check("the same character's export: no problems", K.problems(original, new) == [], str(K.problems(original, new)))
+other_units = E.clone(new)
+other_units.descriptor = dataclasses.replace(other_units.descriptor,
+                                             translation_unit_id=1 - original.descriptor.translation_unit_id)
+other_axes = E.clone(new)
+ax = original.descriptor.axis_ids
+other_axes.descriptor = dataclasses.replace(other_axes.descriptor, axis_ids=(ax[1], ax[0], ax[2]))
+check("other units or axes: refused, saying which", any("units" in t for t in K.problems(original, other_units))
+      and any("axes" in t for t in K.problems(original, other_axes)),
+      str(K.problems(original, other_units) + K.problems(original, other_axes)))
+look = E.clone(new)
+look.meshes[mi].positions = look.meshes[mi].positions * np.float32(1.1)
+check("another face on the same rig passes: the check is of the structure only", K.problems(original, look) == [])
+
+# a pose renamed in Blender (body DNA): its joints are the same pose's, not a change to nothing
+if len(args) > 2:
+    body = read_dna(args[2])
+    bkeys = K.control_keys(body)
+    pi, pcol = next((i, c) for i, p in enumerate(body.rbf_ext.poses) for c in p.output_control_indices
+                    if E.joint_column(body, int(c)))
+    renamed = E.clone(body)
+    E.rename_pose(renamed, pi, "my_pose_name")
+    bnew = E.clone(body)
+    edits, notes = K.find_edits(body, renamed, bnew)
+    check("a renamed pose: no edit, and its name named as not carried",
+          not any(e.kind == K.EXPRESSION for e in edits) and any("my_pose_name" in n for n in notes),
+          str([e.label for e in edits]) + str(notes))
+    res, _ = K.reapply(body, renamed, bnew, [e.id for e in edits])
+    cols = E.joint_column(res, int(pcol)), E.joint_column(body, int(pcol))
+    check("... and Reapply leaves its driven joints as the new export has them",
+          cols[0].keys() == cols[1].keys() and all(np.allclose(cols[0][j], cols[1][j]) for j in cols[1]))
+    moved = E.clone(renamed)
+    col = E.joint_column(moved, int(pcol))
+    j0 = next(iter(col))
+    col[j0] = col[j0] + 0.25
+    E.set_joint_column(moved, int(pcol), col)
+    edits, _ = K.find_edits(body, moved, bnew)
+    res, _ = K.reapply(body, moved, bnew, [e.id for e in edits])
+    check("a renamed pose whose joints you changed: carried onto the pose under its old name",
+          np.allclose(E.joint_column(res, int(pcol))[j0], E.joint_column(body, int(pcol))[j0] + 0.25),
+          str([e.label for e in edits]))
 
 check("labels: the control's short name, a corrective's parts, a pose", K.label("CTRL_expressions.jawOpen") ==
       "jawOpen" and K.label("CTRL_expressions.a+CTRL_expressions.b") == "a+b" and K.label("pose arm_up") ==

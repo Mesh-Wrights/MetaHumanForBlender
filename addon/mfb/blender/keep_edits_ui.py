@@ -7,7 +7,8 @@ file of its own next to the .blend file (<name>_kept.dna; the export folder is l
 Character Assembler with it, the new export's other DNA and its textures: click Assemble to build the new version.
 
 The DNA you started from is the one the character was assembled from, which the editors record with the first edit
-(pose_ui.ORIGINAL_PROP); your edits are what its working copy changed. A character assembled from a kept file
+(pose_ui.ORIGINAL_PROP, with its fingerprint: a new export written over it is refused); your edits are what its
+working copy changed. With head and body on skeletons of their own, either armature stands for the character. A character assembled from a kept file
 records the new export as the DNA it started from (AssembleOptions.originals), so the next Keep My Edits carries
 these edits again, with any made since.
 """
@@ -34,13 +35,28 @@ def _key(path) -> str:
     return os.path.normcase(os.path.abspath(bpy.path.abspath(str(path))))
 
 
-def edited_kinds(arm) -> dict[str, tuple[str, str]]:
-    """{kind: (the DNA it started from, its working copy)} for the parts of a character that were edited."""
+def rigs(arm) -> dict[str, object]:
+    """{kind: the armature holding that part of the character}: one for both with Combine Skeletons, else the head
+    armature and the body armature its bones follow, whichever of the two `arm` is."""
     out = {}
     if arm is None:
         return out
-    for kind in KINDS:
-        first, now = arm.get(pose_ui.ORIGINAL_PROP.format(kind=kind)), arm.get(pose_ui.KIND_PROP[kind])
+    from .expression_ui import _body_owner
+    head = arm if arm.get(pose_ui.KIND_PROP["head"]) else next(
+        (o for o in bpy.data.objects if o.type == "ARMATURE" and o.get(pose_ui.KIND_PROP["head"])
+         and _body_owner(o) is arm), None)
+    body = _body_owner(head) if head is not None else None
+    if body is None and export_ue.body_dna_path(arm):
+        body = arm
+    out.update({k: a for k, a in (("head", head), ("body", body)) if a is not None})
+    return out
+
+
+def edited_kinds(arm) -> dict[str, tuple[str, str]]:
+    """{kind: (the DNA it started from, its working copy)} for the parts of a character that were edited."""
+    out = {}
+    for kind, a in rigs(arm).items():
+        first, now = a.get(pose_ui.ORIGINAL_PROP.format(kind=kind)), a.get(pose_ui.KIND_PROP[kind])
         if first and now and _key(first) != _key(now):
             out[kind] = (bpy.path.abspath(str(first)), bpy.path.abspath(str(now)))
     return out
@@ -52,16 +68,10 @@ def _new_files(folder) -> dict[str, str]:
     return {k: p for k, p in (("head", scan.head), ("body", scan.body)) if p}
 
 
-def _kept_path(new_path: str) -> Path:
-    """<new export's name>_kept.dna next to the .blend file (Blender's temporary folder before it is saved), a name
-    no file has yet."""
-    folder = Path(bpy.path.abspath("//")) if bpy.data.filepath else Path(bpy.app.tempdir)
-    stem = Path(new_path).stem
-    path, n = folder / f"{stem}_kept.dna", 1
-    while path.exists():
-        n += 1
-        path = folder / f"{stem}_kept_{n}.dna"
-    return path
+def _inside(folder, export) -> bool:
+    """Whether `folder` is the export folder or in it."""
+    a, b = Path(_key(folder)), Path(_key(export))
+    return a == b or b in a.parents
 
 
 class _Read(Exception):
@@ -81,14 +91,24 @@ def _three(arm, folder):
     the same character."""
     files = _new_files(folder)
     out = {}
+    owners = rigs(arm)
     for kind, (first, now) in edited_kinds(arm).items():
         if kind not in files:
             raise _Read(f"The new export has no {kind} DNA, and the {kind} was edited")
-        o = _read(first, f"the {kind} DNA {arm.name} was assembled from,")
+        if _key(first) == _key(files[kind]):
+            raise _Read(f"{Path(files[kind]).name} in the new export is the {kind} DNA {owners[kind].name} was "
+                        f"assembled from: pick the folder MetaHuman Creator exported the changed character to. If "
+                        f"it was exported over the earlier one, put the earlier export back first")
+        stamp = owners[kind].get(pose_ui.ORIGINAL_PRINT_PROP.format(kind=kind))
+        if stamp and pose_ui.fingerprint(first) != stamp:
+            raise _Read(f"{first} changed since {owners[kind].name} was assembled from it, so your edits can't be "
+                        f"told apart from what changed: put the earlier export back there, and export the new one "
+                        f"to another folder")
+        o = _read(first, f"the {kind} DNA {owners[kind].name} was assembled from,")
         n = _read(files[kind], f"the new export's {kind} DNA")
         problems = K.problems(o, n)
         if problems:
-            raise _Read(f"The new export's {kind} isn't the same character's: {'; '.join(problems)}")
+            raise _Read(f"The new export's {kind} can't take the edits: {'; '.join(problems)}")
         out[kind] = (o, _read(now, f"the {kind}'s working copy"), n, files[kind])
     return out, files
 
@@ -128,7 +148,11 @@ def _state(context) -> MFB_KeepEdits:
 
 
 def _signature(st) -> str:
-    return f"{st.armature.name if st.armature else ''}|{_key(st.folder) if st.folder else ''}"
+    """What the list is for: the character, the folder, and the DNA files of each edited part (an edit or an undo
+    changes the working copy's)."""
+    parts = sorted(edited_kinds(st.armature).items()) if st.armature else []
+    return json.dumps([st.armature.name if st.armature else "", _key(st.folder) if st.folder else "",
+                       [(k, _key(a), _key(b)) for k, (a, b) in parts]])
 
 
 # --------------------------------------------------------------------------- operators
@@ -191,37 +215,49 @@ class MFB_OT_keep_edits_reapply(bpy.types.Operator):
     def execute(self, context):
         st = _state(context)
         arm = st.armature
+        if bpy.data.filepath and _inside(bpy.path.abspath("//"), st.folder):
+            self.report({"ERROR"}, "This .blend file is saved in the new export's folder, where the kept DNA would "
+                                   "go: save it in another folder")
+            return {"CANCELLED"}
         try:
             parts, files = _three(arm, st.folder)
         except _Read as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
-        written, paths, notes = [], dict(files), []
-        for kind, (o, e, n, new_path) in parts.items():
-            chosen = [i.edit for i in st.items if i.kind == kind and i.use]
-            if not chosen:
-                continue                     # this part as the new export has it
-            result, more = K.reapply(o, e, n, chosen)
-            path = _kept_path(new_path)
-            try:
-                write_dna(result, path)
-            except OSError as exc:
-                self.report({"ERROR"}, f"Can't write {path} ({exc.strerror or exc}): nothing was changed")
-                return {"CANCELLED"}
-            kept = _kept(context.scene)
-            kept[_key(path)] = new_path
-            context.scene[PROP_KEPT] = json.dumps(kept)       # paths are longer than a property name may be
-            paths[kind] = str(path)
-            written.append(path.name)
-            notes += [f"{kind.title()}: {t}" for t in more]
+        # all or nothing: each kept file is written beside its reserved name, and put in place once all are written
+        made, reserved, staged, notes = {}, [], [], []
+        try:
+            for kind, (o, e, n, new_path) in parts.items():
+                chosen = [i.edit for i in st.items if i.kind == kind and i.use]
+                if not chosen:
+                    continue                 # this part as the new export has it
+                result, more = K.reapply(o, e, n, chosen)
+                path = pose_ui.new_dna_path(Path(new_path).stem, "kept")
+                reserved.append(path)
+                staged.append(pose_ui._temporary(path, ".part"))
+                write_dna(result, staged[-1])
+                made[kind] = (path, new_path)
+                notes += [f"{kind.title()}: {t}" for t in more]
+            for path, part in zip(reserved, staged):
+                os.replace(part, path)
+        except OSError as exc:
+            pose_ui._discard([*reserved, *staged])
+            self.report({"ERROR"}, f"Can't write {reserved[-1] if reserved else 'the kept DNA'} "
+                                   f"({exc.strerror or exc}): nothing was changed")
+            return {"CANCELLED"}
+        except BaseException:
+            pose_ui._discard([*reserved, *staged])
+            raise
+        kept = _kept(context.scene)
+        kept.update({_key(path): new_path for path, new_path in made.values()})
+        context.scene[PROP_KEPT] = json.dumps(kept)           # paths are longer than a property name may be
+        paths = dict(files) | {kind: str(path) for kind, (path, _) in made.items()}
+        paths = {k: p for k, p in paths.items() if k in rigs(arm)}     # the parts the character has
         s = context.scene.mfb_assembler
-        had = {"head": bool(arm.get("mfb_head_dna")), "body": bool(export_ue.body_dna_path(arm))}
-        paths = {k: p for k, p in paths.items() if had[k]}   # the parts the character has
         s.head_dna, s.body_dna = paths.get("head", ""), paths.get("body", "")
         s.use_head, s.use_body = bool(s.head_dna), bool(s.body_dna)
-        scan = asm.scan_folder(bpy.path.abspath(st.folder))
-        if scan.textures:
-            s.textures = scan.textures
+        s.textures = asm.scan_folder(bpy.path.abspath(st.folder)).textures or ""
+        written = [path.name for path, _ in made.values()]
         for text in notes:
             self.report({"WARNING"}, text)
         self.report({"INFO"}, f"Wrote {', '.join(written)}: the Character Assembler has the new version, "
@@ -275,7 +311,10 @@ class MFB_PT_keep_edits(bpy.types.Panel):
             col = box.column(align=True)
             col.prop(item, "use", text=item.label)
             col.label(text=item.detail)
-            if item.overlap:
+            if item.overlap and item.edit.startswith(K.SKIN):
+                col.label(text=f"The new export reweighted {item.overlap} of these too: yours replace them",
+                          icon="ERROR")
+            elif item.overlap:
                 col.label(text=f"The new export changed {item.overlap} of these too: both apply", icon="ERROR")
         for note in st.notes:
             box.label(text=note.text, icon="INFO")

@@ -230,9 +230,11 @@ def assemble(opts: AssembleOptions) -> dict:
     for a in armatures.values():
         a[rig.PROP_METRES] = opts.metres            # the live rig and the editors convert in these units
         a[rig.PROP_UNITS] = rig.UNITS_VERSION       # at the scale Space gives them today
-    for kind, path in opts.originals.items():
-        if kind in armatures and path:
-            armatures[kind][f"mfb_{kind}_dna_original"] = str(path)     # pose_ui.ORIGINAL_PROP
+    if opts.originals:
+        from .pose_ui import record_original
+        for kind, path in opts.originals.items():
+            if kind in armatures and path:
+                record_original(armatures[kind], kind, path)
     result["armatures"] = armatures
 
     # meshes, one collection per LOD

@@ -358,7 +358,8 @@ sculpted expressions, neutral changes, joints, skin weights and the Pose Editor'
 
 **Open it:** under **Character Assembler**, expand **Keep My Edits**.
 
-1. **Character**: the character you edited.
+1. **Character**: the character you edited. With head and body on skeletons of their own, either
+   armature will do: both parts are read.
 2. **New Export**: the folder MetaHuman Creator exported the changed character to.
 3. **Click Find Edits.** The list shows each of your edits, ticked:
    - **Neutral shape and joints**: the vertices and joints you moved at rest (Apply Neutral,
@@ -368,7 +369,8 @@ sculpted expressions, neutral changes, joints, skin weights and the Pose Editor'
    - **Skin weights**: the vertices you weighted again.
 
    Where the new export changed the same vertices or joints, the line says how many: both changes are
-   added there.
+   added there. Skin weights are the exception: on a vertex you weighted again, yours replace the new
+   export's.
 4. **Untick** what you don't want, and **click Reapply.** Each edit goes on the new export as a
    difference, so what MetaHuman Creator changed stays. The result is written next to your .blend file
    as `<name>_kept.dna` (the export folder is left as it was), and the Character Assembler is filled with
@@ -379,7 +381,13 @@ The new character remembers the new export as the DNA it started from. Run Keep 
 next change in MetaHuman Creator, and these edits come along again, with any you made since.
 
 Your edits are what the character's working copy changed against the DNA it was assembled from, so that
-file must still be there. **Not carried**, and listed under the edits: shapes, joints, controls or poses
+file must still be there, as it was. **Export the new version to another folder** than the one you
+assembled from: a new export written over it can't be told apart from your edits, and is refused. Save
+the .blend file outside the export folder too.
+
+Keep My Edits checks that the new export has the same joints, meshes, levels of detail, vertex counts,
+axes and units. Another character with the same rig passes that check: make sure the new export is the
+same character. **Not carried**, and listed under the edits: shapes, joints, controls or poses
 you added, and the Pose Editor's solver and pose settings (set them again on the new character).
 
 ## If something doesn't work
@@ -406,9 +414,14 @@ you added, and the Pose Editor's solver and pose settings (set them again on the
   MetaHuman axes (`left, down, front`) on a right-handed body is fine.
 - **"… has no edits: it is as it was assembled".** Keep My Edits finds the edits in the working copy the
   Expression Editor or Pose Editor wrote. A character you haven't edited has none: assemble the new export.
-- **"The new export's head isn't the same character's: …".** The new export has other joints, meshes,
-  LODs or vertex counts than the one you started from. Keep My Edits carries edits between exports of the
-  same character only.
+- **"The new export's head can't take the edits: …".** The new export has other joints, meshes, LODs,
+  vertex counts, axes or units than the one you started from. Keep My Edits carries edits between exports
+  of the same character, written with the same settings.
+- **"… in the new export is the head DNA … was assembled from"** or **"… changed since … was assembled
+  from it".** The new export is the file the character started from, or was written over it. Put the
+  earlier export back where it was, export the new one to another folder, and pick that one.
+- **"This .blend file is saved in the new export's folder".** Save the .blend file elsewhere, so the
+  kept DNA doesn't land in the export.
 - **"Can't read the head DNA … was assembled from".** The file the character was assembled from has moved
   or was deleted: put it back where it was, so the edits can be told apart from the rest.
 - **The character's picture is missing.** The gallery uses `<name>.png`, `<folder>.png`,

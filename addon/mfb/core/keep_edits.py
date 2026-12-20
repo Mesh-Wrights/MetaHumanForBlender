@@ -8,7 +8,8 @@ Three DNA files of one kind (head or body):
 
 The edits are what differs between edited and original. Each one goes onto the new export as a difference:
 result = new + (edited - original), so what MetaHuman Creator changed stays, and the edit is added on top. A vertex
-or a joint that both changed gets both changes; find_edits counts those places, so the list can say so.
+or a joint that both changed gets both changes; find_edits counts those places, so the list can say so. Skin
+weights are the exception: a vertex you weighted again takes your weights, whatever the new export gave it.
 
 What counts as an edit, and how it is put back:
 - NEUTRAL: the meshes' vertex positions (their stored normals follow, core/normals.follow_mesh) and the joints'
@@ -19,12 +20,13 @@ What counts as an edit, and how it is put back:
 - SKIN: the skin weights, vertex by vertex: a vertex whose weights you changed takes yours, joints matched by name.
 
 Everything is matched by name, never by index: meshes, joints, blend shape channels, and controls (raw controls by
-name, correctives by the controls they multiply, ML controls by name, RBF poses by the pose's name). A mesh must have
-the same vertex count in all three files.
+name, correctives by the controls they multiply, ML controls by name, RBF poses by the pose's name; a pose renamed in
+Blender by its old name, _renamed_poses). A mesh must have the same vertex count in all three files.
 
 Not carried, and named in the notes instead: what the original doesn't have (a channel, a joint, a control or a pose
-you added), and the Pose Editor's solver and pose settings. problems() says when the new export isn't the same
-character: other joints, hierarchy, meshes or LODs (the MetaHuman Creator checks of Validate).
+you added, or removed), and the Pose Editor's solver and pose settings. problems() says when the new export can't
+take the edits: other joints, hierarchy, meshes, LODs or vertex counts (the MetaHuman Creator checks of Validate), or
+other axes or units. That is a check of the structure only: another character with the same rig passes it.
 """
 from __future__ import annotations
 
@@ -60,9 +62,11 @@ class Edit:
 # --------------------------------------------------------------------------- names
 
 
-def control_keys(dna: DNA) -> dict[int, str]:
+def control_keys(dna: DNA, renamed: dict[str, str] | None = None) -> dict[int, str]:
     """{control index: a name that means the same control in another export of the character}: a raw control's
-    name, a corrective's inputs joined by '+', an ML control's name, 'pose <name>' for an RBF pose's control."""
+    name, a corrective's inputs joined by '+', an ML control's name, 'pose <name>' for an RBF pose's control.
+    `renamed` {pose name: the name to use} (_renamed_poses)."""
+    renamed = renamed or {}
     d, b = dna.definition, dna.behavior
     keys = {i: n for i, n in enumerate(d.raw_control_names)}
     if dna.ml:
@@ -70,11 +74,27 @@ def control_keys(dna: DNA) -> dict[int, str]:
     if dna.rbf and dna.rbf_ext:
         for i, p in enumerate(dna.rbf_ext.poses):
             if i < len(dna.rbf.poses):
-                keys.update({int(c): f"pose {dna.rbf.poses[i].name}" for c in p.output_control_indices})
+                name = renamed.get(dna.rbf.poses[i].name, dna.rbf.poses[i].name)
+                keys.update({int(c): f"pose {name}" for c in p.output_control_indices})
     rows, cols = b.psd_rows.astype(int), b.psd_columns.astype(int)
     for r in np.unique(rows):
         keys[int(r)] = "+".join(sorted(keys.get(int(c), f"#{int(c)}") for c in cols[rows == r]))
     return keys
+
+
+def _renamed_poses(original: DNA, edited: DNA) -> dict[str, str]:
+    """{edited name: original name} of the RBF poses renamed in Blender: the same pose (same place in the list, same
+    controls) under another name. The Pose Editor renames a pose in place (dna_edit.rename_pose)."""
+    o, e = original, edited
+    if not (o.rbf and e.rbf and o.rbf_ext and e.rbf_ext) or len(o.rbf.poses) != len(e.rbf.poses):
+        return {}
+    out = {}
+    for i, (po, pe) in enumerate(zip(o.rbf.poses, e.rbf.poses)):
+        if po.name != pe.name and i < len(o.rbf_ext.poses) and i < len(e.rbf_ext.poses) and np.array_equal(
+                np.asarray(o.rbf_ext.poses[i].output_control_indices),
+                np.asarray(e.rbf_ext.poses[i].output_control_indices)):
+            out[pe.name] = po.name
+    return out
 
 
 def label(key: str) -> str:
@@ -160,9 +180,20 @@ def _skin(mesh, v: int, names) -> tuple:
 
 
 def problems(original: DNA, new: DNA) -> list[str]:
-    """Why the new export can't take the edits: it isn't the same character's (other joints, hierarchy, meshes,
-    LODs or vertex counts). Empty when it can."""
-    return [m.text for m in E.validate_against_reference(new, original) if m.level == "ERROR"]
+    """Why the new export can't take the edits: another structure (joints, hierarchy, meshes, LODs or vertex counts),
+    or other axes or units, which the differences are in. Empty when it can: the structure matches, which another
+    character with the same rig does too."""
+    out = [m.text for m in E.validate_against_reference(new, original) if m.level == "ERROR"]
+    o, n = original.descriptor, new.descriptor
+    if tuple(o.coordinate_system) != tuple(n.coordinate_system):
+        out.append(f"it uses other axes ({', '.join(n.coordinate_system)}) than the DNA the character was assembled "
+                   f"from ({', '.join(o.coordinate_system)}): export it with the same axes")
+    for what, a, b in (("translation", o.translation_unit, n.translation_unit),
+                       ("rotation", o.rotation_unit, n.rotation_unit)):
+        if a != b:
+            out.append(f"it gives {what}s in {b}, the DNA the character was assembled from in {a}: export it "
+                       f"with the same units")
+    return out
 
 
 def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
@@ -240,7 +271,11 @@ def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
         if missing:
             notes.append(f"Not carried, shape channels the new export doesn't have: {', '.join(missing)}")
 
-    ko, ke = control_keys(original), control_keys(edited)
+    renamed = _renamed_poses(original, edited)
+    ko, ke = control_keys(original), control_keys(edited, renamed)
+    if renamed:
+        notes.append("Not carried, pose names: " + ", ".join(f"{e} is {o} in the new export"
+                                                               for e, o in sorted(renamed.items())))
     by_key: dict[str, list[str]] = {}
     b = edited.behavior
     drives = {}
@@ -251,14 +286,20 @@ def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
             by_key.setdefault(key, []).append(ch_name)
     jd_o, jd_e = _joint_deltas(original, ko), _joint_deltas(edited, ke)
     jd_n = _joint_deltas(new, control_keys(new)) if new is not None else {}
-    known = set(ko.values())
-    moving = {}
+    known, kept = set(ko.values()), set(ke.values())
+    moving, removed = {}, []
     for key in jd_e.keys() | jd_o.keys():
         if key not in known:
+            continue
+        if key not in kept:                     # a control or pose you removed: not one whose joints you cleared
+            removed.append(key)
             continue
         diff = _differs(jd_e.get(key, {}), jd_o.get(key, {}), tolerance)
         if diff:
             moving[key] = diff
+    if removed:
+        notes.append(f"Not carried, controls or poses you removed: {', '.join(label(k) for k in sorted(removed)[:5])}"
+                     + (f" and {len(removed) - 5} more" if len(removed) > 5 else ""))
     new_controls = sorted({k for k in ke.values() if k not in known})
     if new_controls:
         notes.append(f"Not carried, controls or poses the original doesn't have: "
@@ -346,7 +387,7 @@ def reapply(original: DNA, edited: DNA, new: DNA, chosen, tolerance: float = TOL
 
     co, ce, cn = (_index(d.blend_shape_channel_names) for d in (od, ed, nd))
     done: set[str] = set()                    # a channel two controls drive is carried once
-    ko, ke, kn = control_keys(original), control_keys(edited), control_keys(out)
+    ko, ke, kn = control_keys(original), control_keys(edited, _renamed_poses(original, edited)), control_keys(out)
     kn_index = {k: i for i, k in kn.items()}
     jd_o, jd_e, jd_n = _joint_deltas(original, ko), _joint_deltas(edited, ke), _joint_deltas(new, control_keys(new))
     jn = _index(nd.joint_names)
