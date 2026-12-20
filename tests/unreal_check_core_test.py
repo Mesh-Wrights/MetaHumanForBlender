@@ -73,6 +73,15 @@ ln = U.clothes("Ada_rig", [], {}, ["Scarf"])
 check("bound once, deformed by no rig now: a warning, Select shows the mesh", ln.level == U.WARNING
       and "left out" in ln.text and ln.objects == ["Scarf"] and not ln.vertices, show(ln))
 check("no FBX written: fine", U.clothes("Ada_rig", ["Hat"], {}, [], written=False).level == U.OK)
+ln = U.clothes("Ada_rig", [], {}, [], omitted=["Prop"])
+check("Selected Meshes Only, a selected mesh the rig doesn't deform: a warning, Select shows the mesh",
+      ln.level == U.WARNING and "Prop" in ln.text and "leaves them out" in ln.text and ln.objects == ["Prop"]
+      and not ln.vertices, show(ln))
+ln = U.clothes("Ada_rig", [], {"Shirt": 3}, [], body=True)
+check("Body Only: the weights that count are the body skeleton's, and the line says so",
+      ln.level == U.WARNING and "on the body skeleton" in ln.text and "Shirt (3)" in ln.text, show(ln))
+check("Body Only, every vertex weighted on it: fine, and said", "body skeleton" in U.clothes(
+    "Ada_rig", [], {}, [], body=True).text and U.clothes("Ada_rig", [], {}, [], body=True).level == U.OK)
 check("no Fix for clothes", not any(ln.fix for ln in (U.clothes("r", ["a"], {"b": 1}, ["c"]),)))
 
 # --- Meshes
@@ -96,6 +105,12 @@ check("a RigLogic warning: a warning", ln.level == U.WARNING, show(ln))
 ln = U.dna([], [], [], ["head: Joint hierarchy differs from the original"])
 check("joints or meshes differ from the original: a warning", ln.level == U.WARNING and "original" in ln.text,
       show(ln))
+ln = U.dna([], [], [], [], uncompared=["the head DNA's original (head.dna) is missing"])
+check("an original that can't be read: a warning that the comparison wasn't made, not the original's joints",
+      ln.level == U.WARNING and "Not compared" in ln.text and "head.dna" in ln.text
+      and "original's joints" not in ln.text, show(ln))
+ln = U.dna([], [], [], [], needed=False)
+check("an export that reads no DNA file: fine, and said", ln.level == U.OK and "no DNA" in ln.text, show(ln))
 ln = U.dna(["the DNA that names the morph targets of head_lod0_mesh (head.dna)"], [], [], [], ["head_lod0_mesh"])
 check("the mesh whose morph target DNA is missing is what Select shows", ln.objects == ["head_lod0_mesh"], show(ln))
 
@@ -110,7 +125,11 @@ check("keys before the range, the export's own frames: a warning, no Fix", ln.le
       show(ln))
 check("keys around the range, none in it: fine (the face moves through it)",
       U.animation("", 40, 60, (0, 100)).level == U.OK)
-check("one key outside the range (a held pose): fine", U.animation("", 1, 100, (0, 0)).level == U.OK)
+ln = U.animation("", 1, 250, (300, 300))
+check("one key outside the range (a held pose): fine, and said as it is, not 'face keys in frames'",
+      ln.level == U.OK and "One face key, at frame 300" in ln.text and "1-250" in ln.text
+      and not ln.text.startswith("Face keys"), show(ln))
+check("one key in the range: fine", U.animation("", 1, 100, (50, 50)).level == U.OK)
 check("no keys: fine, and said", "No face keys" in U.animation("", 1, 100, None).text
       and U.animation("", 1, 100, None).level == U.OK)
 ln = U.animation("", 10, 5, (0, 20))
@@ -129,6 +148,14 @@ check("changed shapes the game LOD hides: a warning naming them", ln.level == U.
       and "jaw_open" in ln.text and not ln.fix, show(ln))
 check("every changed shape shows: fine", U.level_of_detail(2, 3, []).level == U.OK)
 check("can't compare: fine, and said", "not checked" in U.level_of_detail(1, 0, [], unknown="x").text)
+ln = U.level_of_detail(1, 3, ["jaw_open"], written=False)
+check("no head written (clothes only): fine, nothing to compare", ln.level == U.OK and "No head written" in ln.text,
+      show(ln))
+
+# --- a check that can't run
+ln = U.not_checked("DNA", "TypeError: 'NoneType' object is not subscriptable")
+check("a check that can't run: a warning on its own line, saying why", ln.check == "DNA" and ln.level == U.WARNING
+      and "Not checked" in ln.text and "TypeError" in ln.text, show(ln))
 
 # --- summary
 lines = [U.characters(1, "r", False), U.skeletons("r", "body", "h"), U.clothes("r", ["a"], {}, [])]

@@ -271,8 +271,8 @@ that is longer than Blender allows for shape key names. Unreal leaves out morph 
 vertex by more than a fraction of a millimetre. RigLogic follows the mesh's display LOD: the template head has blend shapes only at LOD 0 and
 wrinkle maps at LOD 0-1.
 
-**Character** picks the character to export (empty: the first assembled rig by name; with Selected Meshes Only
-the selection's rig comes first). **Check** (Ready for
+**Character** picks the character to export, one of this scene's (empty: the scene's first assembled rig by
+name; with Selected Meshes Only the selection's rig comes first). **Check** (Ready for
 Unreal Check) lists, per check, an error, a warning or fine: several characters, separate skeletons, clothes not
 skinned or vertices without weights, meshes whose vertices no longer match the DNA, DNA files missing, invalid for
 RigLogic or with other joints or meshes than the original, the face keys outside the frame range or a baked

@@ -173,6 +173,33 @@ try:
     bpy.data.objects.remove(other)
     check("one character again: fine", line(panel_check(), "CHARACTERS").level == U.OK)
 
+    # --- Character: a rig of this scene only (the export writes this scene's meshes and frames)
+    s2 = bpy.data.scenes.new("Elsewhere")
+    away = bpy.data.objects.new("AAA_away_rig", bpy.data.armatures.new("AAA_away_rig"))   # first by name in the file
+    away["mfb_role"] = "combined"
+    s2.collection.objects.link(away)
+    coat = mesh_box("AwayCoat", Vector((0, 0, 0)))       # bound by modifier, parented to nothing, in that scene
+    sc.collection.objects.unlink(coat)
+    s2.collection.objects.link(coat)
+    coat.modifiers.new("Armature", "ARMATURE").object = away
+    check("Character offers this scene's rigs only", unreal_check._rig_poll(sc.mfb_unreal_check, arm)
+          and not unreal_check._rig_poll(sc.mfb_unreal_check, away))
+    try:
+        sc.mfb_unreal_check.armature = away              # as a script might, or a file saved with it
+    except (TypeError, ValueError):
+        pass
+    check("... a rig of another scene in Character isn't taken: Check and the export fall back to this scene's",
+          unreal_check.picked(bpy.context) is None and unreal_check.panel_rig(bpy.context) == (arm, False)
+          and rig_of(NS(armature="", selected_only=False, character=True), []) == (arm, ""))
+    lines = panel_check()
+    check("... Check is about this scene's character, which is the only one here", sc.mfb_unreal_check.checked == arm
+          and line(lines, "CHARACTERS").level == U.OK and "AwayCoat" not in line(lines, "CLOTHES").text,
+          show(line(lines, "CHARACTERS")))
+    sc.mfb_unreal_check.armature = None
+    bpy.data.objects.remove(coat)
+    bpy.data.objects.remove(away)
+    bpy.data.scenes.remove(s2)
+
     # --- Clothes
     chest = arm.matrix_world @ arm.data.bones["spine_03"].head_local
     garment = mesh_box("Garment", chest)
@@ -236,7 +263,28 @@ try:
           and stored("CHARACTERS").level == U.OK and "2 characters" in stored("CHARACTERS").text,
           show(stored("CHARACTERS")))
     bpy.data.objects.remove(first)
-    for o in (hat, scarf, garment):
+    facial = next(b.name for b in arm.data.bones if b.name.startswith("FACIAL_"))
+    garment.vertex_groups["spine_03"].remove([5])
+    garment.vertex_groups.new(name=facial).add([5], 1.0, "REPLACE")   # 5: a face joint only, lost on the body
+    prop = mesh_box("Prop", chest + Vector((0, 0, 1)))                 # selected, but no rig deforms it
+    at = NS(armature=arm.name, character=True, animation=False, dna=False, frame_start=-1, frame_end=-1)
+    unreal_check.at_export(NS(**vars(at), skeleton="FULL"), bpy.context, arm, [garment, prop])
+    check("Full skeleton: a vertex on a face joint is weighted, the selected mesh the rig doesn't deform is named",
+          "Garment" not in stored("CLOTHES").text and "Prop" in stored("CLOTHES").text
+          and "leaves them out" in stored("CLOTHES").text, show(stored("CLOTHES")))
+    unreal_check.at_export(NS(**vars(at), skeleton="BODY"), bpy.context, arm, [garment, prop])
+    check("Body Only: that vertex loses its weights in the FBX, and the line says so",
+          stored("CLOTHES").level == U.WARNING and "Garment (1)" in stored("CLOTHES").text
+          and "body skeleton" in stored("CLOTHES").text and "Prop" in stored("CLOTHES").text,
+          show(stored("CLOTHES")))
+    r = bpy.ops.mfb.unreal_check_select(index=index("CLOTHES"))
+    sel = []
+    if bpy.context.mode == "EDIT_MESH":
+        sel = [v.index for v in bmesh.from_edit_mesh(garment.data).verts if v.select]
+    check("... Select shows that vertex, for the Body Only export the line is about", r == {"FINISHED"}
+          and sel == [5], f"{bpy.context.mode} {sel}")
+    set_mode(garment, "OBJECT")
+    for o in (hat, scarf, garment, prop):
         bpy.data.objects.remove(o)
 
     # --- Meshes: a vertex added
@@ -287,9 +335,44 @@ try:
     ln = line(panel_check(), "DNA")
     check("joints that differ from the original: a warning (Validate's MetaHuman Creator checks)",
           ln.level == U.WARNING and "hierarchy" in ln.text, show(ln))
+    write_dna(read_dna(head_dna), out / "edited_copy.dna")
+    arm["mfb_head_dna"] = str(out / "edited_copy.dna")
+    arm[pose_ui.ORIGINAL_PROP.format(kind="head")] = str(out / "gone_original.dna")
+    ln = line(panel_check(), "DNA")
+    check("the original is gone: a warning that it wasn't compared, not 'the original's joints'",
+          ln.level == U.WARNING and "Not compared" in ln.text and "gone_original.dna" in ln.text
+          and "original's joints" not in ln.text, show(ln))
     arm["mfb_head_dna"] = head_dna
     del arm[pose_ui.ORIGINAL_PROP.format(kind="head")]
     check("the files as assembled: fine", line(panel_check(), "DNA").level == U.OK)
+    layerless = read_dna(head_dna)
+    layerless.layer_order = [(lid, v) for lid, v in layerless.layer_order if lid != "bhvr"]
+    layerless.behavior = None
+    write_dna(layerless, out / "no_behaviour.dna")
+    arm["mfb_head_dna"] = str(out / "no_behaviour.dna")
+    r = bpy.ops.mfb.unreal_check()
+    ln = stored("DNA")
+    check("a DNA that reads but lacks a layer RigLogic needs: a DNA error, and the other lines still there",
+          r == {"FINISHED"} and ln.level == U.ERROR and "behaviour" in ln.text
+          and len(sc.mfb_unreal_check.lines) == len(U.CHECKS), show(ln))
+    swap = out / "swap_head.dna"
+    write_dna(read_dna(head_dna), swap)
+    arm["mfb_head_dna"] = str(swap)
+    pose_ui.working_dna(arm, "head")                     # the editors hold it in memory
+    write_dna(bad, swap)                                 # and the file is replaced, at the same path
+    ln = line(panel_check(), "DNA")
+    check("a DNA file replaced since the editors read it: the check reads the file, as the export does",
+          ln.level == U.ERROR and "not unique" in ln.text, show(ln))
+    pose_ui.forget_dna(arm, "head")
+    arm["mfb_head_dna"] = str(out / "gone_head.dna")
+    body_mesh = next(o for o in arm.children if o.type == "MESH" and o.get("mfb_role") == "body")
+    lines = unreal_check.run(bpy.context, arm, unreal_check.Options(
+        animation=False, dna=False, skeleton="BODY", selected=[body_mesh], chosen=True))
+    check("a clothes-only export (Body Only, no DNA files, no curves) doesn't need the head DNA: no error for it, "
+          "and no LOD line for a head it doesn't write", line(lines, "DNA").level == U.OK
+          and "gone_head" not in line(lines, "DNA").text and "No head written" in line(lines, "LOD").text,
+          f"{show(line(lines, 'DNA'))}; {show(line(lines, 'LOD'))}")
+    arm["mfb_head_dna"] = head_dna
 
     # --- Animation
     board = bpy.data.objects[arm[rig.PROP_BOARD_NAME]]
@@ -323,8 +406,19 @@ try:
     ln = line(panel_check(), "ANIMATION")
     check("Raw Attributes: the face root's keys count, not the board's", ln.level == U.WARNING
           and "400-410" in ln.text, show(ln))
+    root.keyframe_insert("location", frame=5)          # not a raw control: doesn't count
+    ln = line(panel_check(), "ANIMATION")
+    check("... only the raw controls: a key on the face root's location doesn't hide that",
+          ln.level == U.WARNING and "400-410" in ln.text, show(ln))
     arm[rig.PROP_DRIVE] = "BOARD"
+    sc.frame_start, sc.frame_end = 1, 250              # the jaw's keys, 300-320, after the range again
+    board.keyframe_insert("scale", frame=1)            # the board object itself: not a face control
+    jaw.keyframe_insert("rotation_quaternion", frame=2)          # a knob's rotation: the board reads its location
+    ln = line(panel_check(), "ANIMATION")
+    check("unrelated keys on the board don't hide the jaw's keys outside the range", ln.level == U.WARNING
+          and "300-320" in ln.text, show(ln))
     board.animation_data_clear()
+    arm.animation_data_clear()
     check("no face keys: fine", "No face keys" in line(panel_check(), "ANIMATION").text)
     sc.frame_start, sc.frame_end = 1, 250
 

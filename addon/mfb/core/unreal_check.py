@@ -59,6 +59,11 @@ def names(items, limit: int = 3) -> str:
     return ", ".join(items[:-1]) + (" and " if len(items) > 1 else "") + (items[-1] if items else "")
 
 
+def not_checked(check: str, why: str) -> Line:
+    """A check that couldn't run (a file it reads is malformed, say): a warning, so the other lines still show."""
+    return Line(check, WARNING, f"Not checked: {why}")
+
+
 def summary(lines: list[Line]) -> str:
     """'1 error and 2 warnings (Skeletons, Clothes, Animation)', or '' when every line is fine."""
     errors = sum(ln.level == ERROR for ln in lines)
@@ -77,14 +82,14 @@ def no_character() -> Line:
 
 
 def characters(count: int, rig: str, chosen: bool, pick: str = "") -> Line:
-    """count: the characters in the file (a head and a body skeleton of one character count once). chosen: the rig
+    """count: the characters in the scene (a head and a body skeleton of one character count once). chosen: the rig
     was picked (Character, a script's armature, or the selection with Selected Meshes Only), not taken as the first
     by name. pick: the character of the active object, which the Fix picks."""
     if count <= 1:
         return Line("CHARACTERS", OK, f"One character: {rig}", [rig])
     if chosen:
-        return Line("CHARACTERS", OK, f"{count} characters in this file; this export is {rig}'s", [rig])
-    return Line("CHARACTERS", WARNING, f"{count} characters in this file: the export takes {rig}, the first by name. "
+        return Line("CHARACTERS", OK, f"{count} characters in this scene; this export is {rig}'s", [rig])
+    return Line("CHARACTERS", WARNING, f"{count} characters in this scene: the export takes {rig}, the first by name. "
                 f"Pick one in Character" + (f", or click Fix to pick {pick}, the active object's" if pick else ""),
                 [rig], fix="PICK" if pick else "", fix_arg=pick)
 
@@ -104,24 +109,30 @@ def skeletons(rig: str, role: str, partner: str) -> Line:
 
 
 def clothes(rig: str, unskinned: list[str], weightless: dict[str, int], left_out: list[str],
-            written: bool = True) -> Line:
-    """unskinned: meshes the FBX writes without skinning. weightless: {mesh: vertices with no weight on the rig's
-    bones} of the skinned ones. left_out: meshes bound with Bind to Body or Bind to Garment that no character's rig
-    deforms now, so no export writes them. written: the export writes the character FBX."""
+            written: bool = True, omitted: list[str] = (), body: bool = False) -> Line:
+    """unskinned: meshes the FBX writes without skinning. weightless: {mesh: vertices with no weight on the bones
+    the FBX keeps} of the skinned ones. left_out: meshes bound with Bind to Body or Bind to Garment that no
+    character's rig deforms now, so no export writes them. written: the export writes the character FBX. omitted:
+    selected meshes the rig doesn't deform, which Selected Meshes Only leaves out. body: the Body Only skeleton, so
+    the weights that count are those on the body's joints."""
     if not written:
         return Line("CLOTHES", OK, "No character FBX written")
     parts = []
     if unskinned:
         parts.append(f"not skinned to {rig}, so they won't move with it: {names(unskinned)}")
     if weightless:
-        parts.append("vertices without weights, which stay behind in Unreal: "
-                     + names(f"{n} ({c})" for n, c in weightless.items()))
+        parts.append(f"vertices without weights{' on the body skeleton' if body else ''}, which stay behind in "
+                     "Unreal: " + names(f"{n} ({c})" for n, c in weightless.items()))
+    if omitted:
+        parts.append(f"selected, but {rig} doesn't deform them, so this export leaves them out: {names(omitted)}")
     if left_out:
         parts.append(f"bound once, but no rig deforms them now, so they are left out: {names(left_out)}")
     if not parts:
-        return Line("CLOTHES", OK, "Every mesh is skinned, every vertex weighted")
+        return Line("CLOTHES", OK, "Every mesh is skinned, every vertex weighted"
+                    + (" on the body skeleton" if body else ""))
     text = ". ".join(p[0].upper() + p[1:] for p in parts)
-    return Line("CLOTHES", WARNING, text, [*unskinned, *weightless, *left_out], vertices=bool(unskinned or weightless))
+    return Line("CLOTHES", WARNING, text, [*unskinned, *weightless, *omitted, *left_out],
+                vertices=bool(unskinned or weightless))
 
 
 def meshes(changed: dict[str, tuple[int, int]], unmatched: list[str], written: bool = True) -> Line:
@@ -138,11 +149,14 @@ def meshes(changed: dict[str, tuple[int, int]], unmatched: list[str], written: b
 
 
 def dna(missing: list[str], unreadable: list[str], riglogic: list[tuple[str, str]], reference: list[str],
-        objects=()) -> Line:
+        objects=(), uncompared: list[str] = (), needed: bool = True) -> Line:
     """missing, unreadable: what each file is for ("the head DNA", ...), with its path. riglogic: (level, text) of
     Validate's RigLogic checks of the DNA the export writes. reference: the errors of Validate's MetaHuman Creator
     checks against the DNA the character was assembled from (its joints, hierarchy, meshes and LODs).
-    objects: the meshes whose DNA is missing or can't be read."""
+    objects: the meshes whose DNA is missing or can't be read. uncompared: the originals recorded that are missing
+    or can't be read, so that comparison wasn't made. needed: the export reads a DNA file at all."""
+    if not needed:
+        return Line("DNA", OK, "This export reads no DNA file")
     parts, levels = [], []
     for what, items in (("Missing", missing), ("Can't read", unreadable)):
         if items:
@@ -153,6 +167,9 @@ def dna(missing: list[str], unreadable: list[str], riglogic: list[tuple[str, str
         levels.append(level)
     if reference:
         parts.append(f"Differs from the original DNA: {names(reference, 2)}")
+        levels.append(WARNING)
+    if uncompared:
+        parts.append(f"Not compared with the original DNA: {names(uncompared, 2)}")
         levels.append(WARNING)
     if not parts:
         return Line("DNA", OK, "Every DNA file is there and valid, with the original's joints and meshes")
@@ -170,9 +187,12 @@ def animation(curves: str, frame_start: int, frame_end: int, keyed: tuple[int, i
         return Line("ANIMATION", ERROR, f"End frame {frame_end} is before Start frame {frame_start}: the export stops")
     if baked:
         return Line("ANIMATION", ERROR, f"{baked}, or turn Face Animation Curves off: the export stops")
-    if keyed is None:
+    if keyed is None:      # on purpose: a character exported for its look, unanimated, is ready as it is
         return Line("ANIMATION", OK, "No face keys: the face curves hold the face as it is")
     first, last = keyed
+    if first == last and (last < frame_start or first > frame_end):    # a held pose: constant on every frame
+        return Line("ANIMATION", OK, f"One face key, at frame {first}: the face curves hold that pose in frames "
+                    f"{frame_start}-{frame_end}")
     if first < last and (last < frame_start or first > frame_end):
         fix = "RANGE" if scene_range else ""
         return Line("ANIMATION", WARNING, f"No face keys in frames {frame_start}-{frame_end}: they are at "
@@ -181,12 +201,15 @@ def animation(curves: str, frame_start: int, frame_end: int, keyed: tuple[int, i
     return Line("ANIMATION", OK, f"Face keys in frames {frame_start}-{frame_end}")
 
 
-def level_of_detail(lod: int | None, changed: int, hidden: list[str], unknown: str = "") -> Line:
+def level_of_detail(lod: int | None, changed: int, hidden: list[str], unknown: str = "",
+                    written: bool = True) -> Line:
     """lod: the game LOD (Expression Editor), None without a head. changed: how many shapes were changed in Blender
     (that show at LOD 0). hidden: the channel names of those the game LOD doesn't show. unknown: why the shapes
-    couldn't be compared, or ""."""
+    couldn't be compared, or "". written: the export writes the head (its mesh or its DNA)."""
     if lod is None:
         return Line("LOD", OK, "No head")
+    if not written:
+        return Line("LOD", OK, "No head written in this export")
     if lod == 0:
         return Line("LOD", OK, "Game LOD 0: every shape shows. Set Game LOD in the Expression Editor to the level "
                     "your game shows the face at")

@@ -110,6 +110,12 @@ def _rigs_of(obj) -> set:
     return found
 
 
+def first_rig(scene):
+    """The scene's first assembled rig by name, or None: the one Export to Unreal takes when none is named, picked or
+    selected. A rig of another scene isn't taken: the export writes this scene's meshes and frames."""
+    return next((o for o in sorted(scene.objects, key=lambda o: o.name) if is_character_rig(o)), None)
+
+
 def export_meshes(armature, scene, selected=None) -> tuple[list, list]:
     """The meshes Export to Unreal writes with a rig, and the selected meshes it leaves out.
 
@@ -544,7 +550,7 @@ class MFB_OT_export_unreal(bpy.types.Operator):
 
     def _rig(self, selected):
         """The rig named, else the one the selection belongs to (Selected Meshes Only), else the one picked in the
-        panel's Character, else the first by name. Returns (rig, error)."""
+        panel's Character, else the scene's first by name. Returns (rig, error)."""
         arm = bpy.data.objects.get(self.armature) if self.armature else None
         if arm is not None:
             return arm, ""
@@ -556,7 +562,7 @@ class MFB_OT_export_unreal(bpy.types.Operator):
             if rigs:
                 return rigs.pop(), ""
         from .unreal_check import picked
-        return picked(bpy.context) or next((o for o in bpy.data.objects if is_character_rig(o)), None), ""
+        return picked(bpy.context) or first_rig(bpy.context.scene), ""
 
     def execute(self, context):
         # the context's selection, so a script can pass its own with temp_override(selected_objects=...)

@@ -9,8 +9,9 @@ Combine Skeletons for the next assembly, set the scene's frame range to the face
 Export to Unreal runs the same check with the settings it was given, keeps the result for the panel, and reports
 what it found as a warning. It never stops an export: the export stops only where it always did.
 
-The check reads the DNA files (or the working DNA the editors hold) and changes nothing in the scene; the results are
-kept on the scene (Scene.mfb_unreal_check) until the next check.
+The check reads the DNA files the export would read, from disk as the export does (not the working DNA the editors
+hold, which may be older than the file), and changes nothing in the scene; the results are kept on the scene
+(Scene.mfb_unreal_check) until the next check.
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from ..core import dna_edit as E
 from ..core import expression as X
 from ..core import unreal_check as U
 from ..dna.reader import read_dna
-from . import export_ue, game_lod, pose_ui, rig
+from . import export_ue, faceboard, game_lod, pose_ui, rig
 from .build import FOLLOW, PROP_DNA_PATH, PROP_MESH_INDEX, PROP_ROLE, SHAPE_CHANNELS
 
 
@@ -37,6 +38,8 @@ class Options:
     """What the export writes, as Export to Unreal's settings say. The defaults are the panel's Check."""
     character: bool = True                 # Character FBX
     animation: bool = True                 # Face Animation Curves
+    dna: bool = True                       # DNA Files
+    skeleton: str = "FULL"                 # FULL, or BODY: Body Only
     selected: list | None = None           # Selected Meshes Only: the selected objects
     frame_start: int = -1                  # -1: the scene's
     frame_end: int = -1
@@ -46,10 +49,11 @@ class Options:
 # --------------------------------------------------------------------------- characters
 
 
-def character_groups() -> list[list]:
-    """The file's characters: the assembled rigs, with a character's two skeletons (Combine Skeletons off: the head
-    follows the body) in one group. Each group by name, the groups by their first name."""
-    rigs = sorted((o for o in bpy.data.objects if export_ue.is_character_rig(o)), key=lambda o: o.name)
+def character_groups(scene=None) -> list[list]:
+    """The file's characters (a scene's, given one): the assembled rigs, with a character's two skeletons (Combine
+    Skeletons off: the head follows the body) in one group. Each group by name, the groups by their first name."""
+    rigs = sorted((o for o in (scene.objects if scene is not None else bpy.data.objects)
+                   if export_ue.is_character_rig(o)), key=lambda o: o.name)
     root = {r: r for r in rigs}
 
     def find(r):
@@ -67,28 +71,35 @@ def character_groups() -> list[list]:
     return sorted(groups.values(), key=lambda g: g[0].name)
 
 
+def in_scene(obj, scene) -> bool:
+    return obj is not None and scene.objects.get(obj.name) is obj
+
+
 def picked(context):
-    """The rig picked in the panel's Character, or None."""
+    """The rig picked in the panel's Character, or None: an assembled rig of this scene (the export takes this
+    scene's meshes and frames, so a rig of another scene would be exported without them)."""
     arm = context.scene.mfb_unreal_check.armature
-    return arm if arm is not None and export_ue.is_character_rig(arm) else None
+    return arm if export_ue.is_character_rig(arm) and in_scene(arm, context.scene) else None
 
 
 def panel_rig(context):
-    """(rig, chosen): Character's rig, else the one Export to Unreal takes, the first by name."""
+    """(rig, chosen): Character's rig, else the one Export to Unreal takes, the scene's first by name."""
     arm = picked(context)
     if arm is not None:
         return arm, True
-    return next((o for o in bpy.data.objects if export_ue.is_character_rig(o)), None), False
+    return export_ue.first_rig(context.scene), False
 
 
 # --------------------------------------------------------------------------- what the checks look at
 
 
 class _DNAs:
-    """The DNA files the check reads, each once; the working DNA the editors hold where it is the rig's."""
+    """The DNA files the check reads, each once, from disk: what the export reads too. The working DNA the editors
+    keep in memory isn't used: it is read again only when the rig points at another file, so it can be older than
+    a file replaced at the same path."""
 
-    def __init__(self, arm):
-        self.arm, self.cache = arm, {}
+    def __init__(self):
+        self.cache = {}
 
     @staticmethod
     def exists(path) -> bool:
@@ -99,9 +110,6 @@ class _DNAs:
     def get(self, path, depth: int = 1):
         """The DNA, or None when it is missing or can't be read. depth: 0 the definition and behaviour only, 1 the
         meshes too, 2 their blend shapes too. A deeper read already made serves a shallower one."""
-        for kind, prop in pose_ui.KIND_PROP.items():
-            if path == self.arm.get(prop) and pose_ui.has_working_dna(self.arm, kind):
-                return pose_ui.working_dna(self.arm, kind)       # read whole, kept by the editors
         key = os.path.normcase(os.path.abspath(bpy.path.abspath(str(path))))
         had = self.cache.get(key)
         if had is None or (not isinstance(had[1], Exception) and had[0] < depth):
@@ -113,27 +121,39 @@ class _DNAs:
         return None if isinstance(had[1], Exception) else had[1]
 
 
-def unweighted(obj, arm, skinned: bool | None = None) -> np.ndarray:
+def kept_bones(arm, skeleton: str) -> set | None:
+    """The bones whose weights the FBX keeps: None for all of the rig's; with Body Only, the body DNA's joints and
+    the bones above them (export_ue.lost_weights). None too when the body DNA can't give them: the export refuses
+    Body Only then, and says why."""
+    if skeleton != "BODY":
+        return None
+    try:
+        return export_ue._with_parents(arm, export_ue.body_joints(arm))
+    except ValueError:
+        return None
+
+
+def unweighted(obj, arm, skinned: bool | None = None, bones=None) -> np.ndarray:
     """Which vertices of a mesh won't follow the rig in the FBX: all of them when it isn't skinned to the rig, else
-    those with no weight on any of its bones."""
+    those with no weight on any of its bones (bones: only these, the ones the FBX keeps; see kept_bones)."""
     n = len(obj.data.vertices)
     if not (export_ue.skinned(obj, arm, strict=True) if skinned is None else skinned):
         return np.ones(n, bool)
-    bones = arm.data.bones
+    bones = arm.data.bones if bones is None else bones
     deform = {vg.index for vg in obj.vertex_groups if vg.name in bones}
     return np.fromiter((not any(g.weight > 0 and g.group in deform for g in v.groups) for v in obj.data.vertices),
                        bool, n)
 
 
 def _spans(id_data, accept) -> list[tuple[float, float]]:
-    """The frames the animation of `id_data` keys on F-curves whose path `accept`s: its action's first and last key,
-    and each NLA strip that plays such F-curves."""
+    """The frames the animation of `id_data` keys on F-curves that `accept(data_path, array_index)` takes: its
+    action's first and last key, and each NLA strip that plays such F-curves. Muted ones don't count."""
     ad = getattr(id_data, "animation_data", None)
     if ad is None:
         return []
     out = []
     keys = [k.co.x for fc in rig.slot_fcurves(ad.action, getattr(ad, "action_slot", None)) or ()
-            if accept(fc.data_path) and not fc.mute for k in fc.keyframe_points]
+            if not fc.mute and accept(fc.data_path, fc.array_index) for k in fc.keyframe_points]
     if keys:
         out.append((min(keys), max(keys)))
     for track in ad.nla_tracks:
@@ -141,29 +161,71 @@ def _spans(id_data, accept) -> list[tuple[float, float]]:
             continue
         for strip in rig.nla_strips(track.strips):
             fcurves = rig.slot_fcurves(strip.action, getattr(strip, "action_slot", None)) if strip.action else None
-            if not strip.mute and any(accept(fc.data_path) and len(fc.keyframe_points) for fc in fcurves or ()):
+            if not strip.mute and any(not fc.mute and accept(fc.data_path, fc.array_index) and len(fc.keyframe_points)
+                                      for fc in fcurves or ()):
                 out.append((strip.frame_start, strip.frame_end))
     return out
 
 
-def face_keys(arm) -> tuple[int, int] | None:
-    """The first and last frame the face is keyed at, in what drives it: the face board and the eye aim controls, or
-    the raw attributes on the face root (Raw Attributes). None without keys."""
+_TRANSFORMS = ("location", "rotation_quaternion", "rotation_euler", "rotation_axis_angle", "scale")
+
+
+def _bone_path(path: str) -> tuple[str, str]:
+    """'pose.bones["CTRL_C_jaw"].location' -> ("CTRL_C_jaw", "location"); ("", "") for any other path."""
+    if not path.startswith('pose.bones["'):
+        return "", ""
+    name, _, rest = path[len('pose.bones["'):].partition('"]')
+    return name, rest.lstrip(".")
+
+
+def face_keys(arm, raw_names=None) -> tuple[int, int] | None:
+    """The first and last frame the face is keyed at, in what drives it, and only there: the face board's knobs on
+    the axes they move (the GUI controls and the switches), the eye aim (its bones on the board, or the eye aim
+    objects of older rigs) while the eyes may look at it, or the raw attributes on the face root (Raw Attributes;
+    raw_names: their names, None for every custom property of the face root). None without keys."""
     if arm.get(rig.PROP_DRIVE, "BOARD") == "RAW":
-        root = f'pose.bones["{rig.FACE_ROOT}"]'
-        spans = _spans(arm, lambda p: p.startswith(root))
+        names = None if raw_names is None else {rig.raw_attr_name(n) for n in raw_names}
+
+        def raw(path, index):
+            bone, rest = _bone_path(path)
+            if bone != rig.FACE_ROOT or not rest.startswith('["') or not rest.endswith('"]'):
+                return False
+            return names is None or rest[2:-2] in names
+        spans = _spans(arm, raw)
     else:
         board = bpy.data.objects.get(arm.get(rig.PROP_BOARD_NAME, ""))
         aim = bpy.data.objects.get(arm.get(rig.PROP_AIM_NAME, ""))
-        spans = [s for o in (board, aim, *(aim.children if aim else ())) if o is not None
-                 for s in _spans(o, lambda p: True)]
+        spans = []
+        knobs, switches = set(), set()
+        if board is not None:
+            bones = board.pose.bones
+            flat = list(board.get(faceboard.PROP_GUI_MAP, []))
+            knobs = {(bones[int(b)].name, int(axis)) for b, axis in zip(flat[::2], flat[1::2])
+                     if 0 <= int(b) < len(bones)}
+            switches = set(board.get(faceboard.PROP_SWITCHES, [])) | {faceboard.CONVERGENCE}
+        look = faceboard.SWITCHES[2]
+        # the eye aim drives the eyes only while Eyes Look at Aim is on somewhere: now, or keyed
+        looks = rig.look_at(arm) > 0 or any(
+            _spans(o, lambda p, i: _bone_path(p) == (look, "location") or p == f'["{rig.PROP_AIM_SWITCH}"]')
+            for o in (board, aim) if o is not None)
+        aim_bones = {faceboard.AIM, *faceboard.AIM_EYES.values()} if looks else set()
+
+        def on_board(path, index):
+            bone, prop = _bone_path(path)
+            return ((bone, index) in knobs and prop == "location" or bone in switches and prop == "location"
+                    or bone in aim_bones and prop in _TRANSFORMS)
+        if board is not None:
+            spans += _spans(board, on_board)
+        if aim is not None and looks:            # rigs made before the eye aim was on the board
+            for o in (aim, *aim.children):
+                spans += _spans(o, lambda p, i: p in _TRANSFORMS or p == f'["{rig.PROP_AIM_SWITCH}"]')
     if not spans:
         return None
     return math.floor(min(a for a, _ in spans)), math.ceil(max(b for _, b in spans))
 
 
 def _characters(context, arm, opts) -> U.Line:
-    groups = character_groups()
+    groups = character_groups(context.scene)          # the export takes a rig of this scene only
     pick = ""
     if len(groups) > 1 and not opts.chosen:
         active = context.view_layer.objects.active
@@ -180,20 +242,23 @@ def _skeletons(arm) -> U.Line:
     return U.skeletons(arm.name, role, partner)
 
 
-def _clothes(scene, arm, meshes, opts) -> U.Line:
+def _clothes(scene, arm, meshes, skipped, opts) -> U.Line:
     if not opts.character:
         return U.clothes(arm.name, [], {}, [], written=False)
     from .bind import PROP_GARMENT
+    bones = kept_bones(arm, opts.skeleton)
     unskinned, weightless = [], {}
     for m in meshes:
         if not export_ue.skinned(m, arm, strict=True):
             unskinned.append(m.name)
-        elif n := int(unweighted(m, arm, skinned=True).sum()):
+        elif n := int(unweighted(m, arm, skinned=True, bones=bones).sum()):
             weightless[m.name] = n
+    # with Selected Meshes Only, the selected meshes the rig doesn't deform are what this export leaves out
     left_out = [] if opts.selected is not None else sorted(
         o.name for o in scene.objects if o.type == "MESH" and (rig.PROP_BOUND in o or PROP_GARMENT in o)
         and not o.get(game_lod.PROP_BUILT) and not export_ue._rigs_of(o))
-    return U.clothes(arm.name, unskinned, weightless, left_out)
+    return U.clothes(arm.name, unskinned, weightless, left_out, omitted=[o.name for o in skipped],
+                     body=bones is not None)
 
 
 def _meshes(arm, meshes, dnas, opts) -> U.Line:
@@ -218,16 +283,52 @@ def _meshes(arm, meshes, dnas, opts) -> U.Line:
     return U.meshes(changed, unmatched)
 
 
-def _dna(arm, meshes, dnas) -> U.Line:
+def _reads(arm, meshes, opts) -> dict:
+    """What the export reads and writes of the head and body, as export_unreal() decides it: {"head": bool,
+    "body": bool} for the DNA files it reads, and "head_written" for a head it writes (its mesh or its DNA)."""
+    head_mesh = any(m.get(PROP_ROLE) == "head" for m in meshes)
+    head_present = not opts.character or head_mesh
+    has_head = bool(arm.get("mfb_head_dna"))
+    curves = opts.animation and has_head and head_present
+    body = bool(export_ue.body_dna_path(arm))
+    return {"head": has_head and (opts.dna and head_present or curves),
+            "body": body and (opts.dna or (opts.character and opts.skeleton == "BODY")
+                              or (curves and bool(arm.get(rig.PROP_BODY_RIG)) and bool(arm.get(rig.PROP_BODY_DNA)))),
+            "head_written": opts.character and head_mesh or opts.dna and has_head and head_present}
+
+
+def _validate(kind, d, o):
+    """Validate's RigLogic checks of `d`, and its MetaHuman Creator errors against its original `o` (or None), as
+    ([(level, text)], [text]). A DNA without the layers they read is an error, as is one they can't get through."""
+    if d.definition is None or d.behavior is None:
+        gone = " and ".join(n for n, x in (("definition", d.definition), ("behaviour", d.behavior)) if x is None)
+        return [(U.ERROR, f"{kind} DNA: no {gone} layer, which RigLogic needs")], []
+    try:
+        riglogic = [(m.level, f"{kind} DNA: {m.text}") for m in E.validate_riglogic(d)
+                    if m.level in (U.ERROR, U.WARNING)]
+    except Exception as exc:                # malformed data the reader let through
+        return [(U.ERROR, f"{kind} DNA: malformed, Validate can't check it ({type(exc).__name__}: {exc})")], []
+    if o is None:
+        return riglogic, []
+    try:
+        return riglogic, [f"{kind}: {m.text}" for m in E.validate_against_reference(d, o) if m.level == U.ERROR]
+    except Exception as exc:
+        return riglogic, [f"{kind}: can't compare ({type(exc).__name__}: {exc})"]
+
+
+def _dna(arm, meshes, dnas, opts) -> U.Line:
+    reads = _reads(arm, meshes, opts)
     files = [(f"the {kind} DNA", path, kind) for kind, path in
-             (("head", arm.get("mfb_head_dna")), ("body", export_ue.body_dna_path(arm))) if path]
+             (("head", arm.get("mfb_head_dna")), ("body", export_ue.body_dna_path(arm))) if path and reads[kind]]
     named: dict[str, list] = {}             # the DNA that names a mesh's morph targets (export_ue._shape_names)
     for m in meshes:
         if m.get(SHAPE_CHANNELS) and m.get(PROP_DNA_PATH):
             named.setdefault(str(m[PROP_DNA_PATH]), []).append(m.name)
     files += [(f"the DNA that names the morph targets of {U.names(objs, 1)}", path, None)
               for path, objs in named.items() if path not in {p for _, p, _ in files}]
-    missing, unreadable, riglogic, reference, objects = [], [], [], [], []
+    if not files:
+        return U.dna([], [], [], [], needed=False)
+    missing, unreadable, riglogic, reference, objects, uncompared = [], [], [], [], [], []
     for what, path, kind in files:
         if not dnas.exists(path):
             missing.append(f"{what} ({Path(str(path)).name})")
@@ -240,16 +341,20 @@ def _dna(arm, meshes, dnas) -> U.Line:
         d = dnas.get(path) if kind and dnas.exists(path) else None
         if d is None:
             continue
-        riglogic += [(m.level, f"{kind} DNA: {m.text}") for m in E.validate_riglogic(d)
-                     if m.level in (U.ERROR, U.WARNING)]
         original = arm.get(pose_ui.ORIGINAL_PROP.format(kind=kind))
-        o = dnas.get(original) if original and original != path and dnas.exists(original) else None
-        if o is not None:
-            reference += [f"{kind}: {m.text}" for m in E.validate_against_reference(d, o) if m.level == U.ERROR]
-    return U.dna(missing, unreadable, riglogic, reference, objects)
+        o = None
+        if original and original != path:   # edited: compare with the DNA it was assembled from
+            o = dnas.get(original) if dnas.exists(original) else None
+            if o is None:
+                why = "can't be read" if dnas.exists(original) else "is missing"
+                uncompared.append(f"the {kind} DNA's original ({Path(str(original)).name}) {why}")
+        rl, ref = _validate(kind, d, o)
+        riglogic += rl
+        reference += ref
+    return U.dna(missing, unreadable, riglogic, reference, objects, uncompared)
 
 
-def _animation(scene, arm, meshes, opts) -> U.Line:
+def _animation(scene, arm, meshes, dnas, opts) -> U.Line:
     head_mesh = not opts.character or any(m.get(PROP_ROLE) == "head" for m in meshes)
     reason = ("Face Animation Curves is off" if not opts.animation else
               f"{arm.name} has no head" if not arm.get("mfb_head_dna") else
@@ -257,14 +362,23 @@ def _animation(scene, arm, meshes, opts) -> U.Line:
     fs = opts.frame_start if opts.frame_start >= 0 else scene.frame_start
     fe = opts.frame_end if opts.frame_end >= 0 else scene.frame_end
     baked = rig.baked_message(arm) if rig.baked(arm) else ""
-    return U.animation(reason, fs, fe, None if reason else face_keys(arm), baked,
+    keyed = None
+    if not reason:
+        raw = None
+        if arm.get(rig.PROP_DRIVE, "BOARD") == "RAW":     # the raw controls the face rig reads
+            d = dnas.get(rig.head_dna_path(arm), 0) if dnas.exists(rig.head_dna_path(arm)) else None
+            raw = list(d.definition.raw_control_names) if d is not None and d.definition is not None else None
+        keyed = face_keys(arm, raw)
+    return U.animation(reason, fs, fe, keyed, baked,
                        scene_range=opts.frame_start < 0 and opts.frame_end < 0)
 
 
-def _lod(arm, dnas) -> U.Line:
+def _lod(arm, meshes, dnas, opts) -> U.Line:
     head = arm.get("mfb_head_dna")
     if not head:
         return U.level_of_detail(None, 0, [])
+    if not _reads(arm, meshes, opts)["head_written"]:     # clothes only, say: no head to show the shapes on
+        return U.level_of_detail(0, 0, [], written=False)
     lod = game_lod.game_lod(arm)
     if lod == 0:
         return U.level_of_detail(0, 0, [])
@@ -296,15 +410,25 @@ def run(context, arm, opts: Options | None = None) -> list[U.Line]:
     for o in bpy.data.objects:              # what Edit Mode holds, not what the mesh had when it was entered
         if o.type == "MESH" and o.mode == "EDIT":
             o.update_from_editmode()
-    dnas = _DNAs(arm)
-    meshes = export_ue.export_meshes(arm, context.scene, opts.selected)[0] if opts.character else []
-    return [_characters(context, arm, opts), _skeletons(arm), _clothes(context.scene, arm, meshes, opts),
-            _meshes(arm, meshes, dnas, opts), _dna(arm, meshes, dnas), _animation(context.scene, arm, meshes, opts),
-            _lod(arm, dnas)]
+    dnas = _DNAs()
+    meshes, skipped = export_ue.export_meshes(arm, context.scene, opts.selected) if opts.character else ([], [])
+    scene = context.scene
+    checks = (("CHARACTERS", lambda: _characters(context, arm, opts)), ("SKELETONS", lambda: _skeletons(arm)),
+              ("CLOTHES", lambda: _clothes(scene, arm, meshes, skipped, opts)),
+              ("MESHES", lambda: _meshes(arm, meshes, dnas, opts)), ("DNA", lambda: _dna(arm, meshes, dnas, opts)),
+              ("ANIMATION", lambda: _animation(scene, arm, meshes, dnas, opts)),
+              ("LOD", lambda: _lod(arm, meshes, dnas, opts)))
+    lines = []
+    for cid, run_check in checks:
+        try:
+            lines.append(run_check())
+        except Exception as exc:            # one check that can't run (a malformed file) leaves the others
+            lines.append(U.not_checked(cid, f"{type(exc).__name__}: {exc}"))
+    return lines
 
 
-def store(context, arm, lines, at_export: bool) -> None:
-    """Keep the result for the panel, until the next check."""
+def store(context, arm, lines, at_export: bool, skeleton: str = "FULL") -> None:
+    """Keep the result for the panel, until the next check, with the skeleton it was for (what Select shows)."""
     st = context.scene.mfb_unreal_check
     st.lines.clear()
     for ln in lines:
@@ -315,6 +439,7 @@ def store(context, arm, lines, at_export: bool) -> None:
             item.objects.add().name = n
     st.checked = arm
     st.at_export = at_export
+    st.skeleton = skeleton
 
 
 def check(context) -> list[U.Line]:
@@ -330,12 +455,13 @@ def at_export(op, context, arm, selected) -> str:
     The check never stops the export, nor breaks it."""
     named = bool(op.armature) and bpy.data.objects.get(op.armature) is arm
     by_selection = selected is not None and op.character and any(export_ue._rigs_of(o) for o in selected)
-    opts = Options(character=op.character, animation=op.animation, selected=selected,
+    opts = Options(character=op.character, animation=op.animation, dna=getattr(op, "dna", True),
+                   skeleton=getattr(op, "skeleton", "FULL"), selected=selected,
                    frame_start=op.frame_start, frame_end=op.frame_end,
                    chosen=named or by_selection or picked(context) is arm)
     try:
         lines = run(context, arm, opts)
-        store(context, arm, lines, True)
+        store(context, arm, lines, True, opts.skeleton)
     except Exception as exc:
         return f"Ready for Unreal Check couldn't run ({type(exc).__name__}: {exc})"
     found = U.summary(lines)
@@ -346,7 +472,8 @@ def at_export(op, context, arm, selected) -> str:
 
 
 def _rig_poll(self, obj) -> bool:
-    return export_ue.is_character_rig(obj)
+    """The assembled rigs of the scene Character is on."""
+    return export_ue.is_character_rig(obj) and in_scene(obj, self.id_data)
 
 
 class MFB_CheckObject(bpy.types.PropertyGroup):
@@ -366,11 +493,13 @@ class MFB_CheckLine(bpy.types.PropertyGroup):
 class MFB_UnrealCheck(bpy.types.PropertyGroup):
     armature: PointerProperty(
         type=bpy.types.Object, name="Character", poll=_rig_poll,
-        description="The character Export to Unreal and Check take. With Selected Meshes Only, the one the "
-                    "selected meshes belong to comes first. Empty: the first assembled rig, by name")
+        description="The character Export to Unreal and Check take, one of this scene's. With Selected Meshes "
+                    "Only, the one the selected meshes belong to comes first. Empty: the scene's first assembled "
+                    "rig, by name")
     lines: CollectionProperty(type=MFB_CheckLine)
     checked: PointerProperty(type=bpy.types.Object)      # the rig the lines are about
     at_export: BoolProperty()                            # the lines are from the last export, with its settings
+    skeleton: StringProperty(default="FULL")             # the export's skeleton: the weights Select looks at
 
 
 def _line(context, index):
@@ -386,7 +515,11 @@ class MFB_OT_unreal_check(bpy.types.Operator):
     bl_options = {"REGISTER"}
 
     def execute(self, context):
-        found = U.summary(check(context))
+        try:
+            found = U.summary(check(context))
+        except Exception as exc:
+            self.report({"ERROR"}, f"Ready for Unreal Check couldn't run ({type(exc).__name__}: {exc})")
+            return {"CANCELLED"}
         self.report({"WARNING"} if found else {"INFO"}, f"Ready for Unreal Check: {found or 'no problems found'}")
         return {"FINISHED"}
 
@@ -417,7 +550,8 @@ class MFB_OT_unreal_check_select(bpy.types.Operator):
         # the vertices that won't follow the rig, of the meshes the export writes (a mesh it leaves out is selected
         # as an object, when no vertex is to be shown)
         written = set(export_ue.export_meshes(arm, context.scene)[0]) if line.vertices and arm else set()
-        masks = {o: unweighted(o, arm) for o in shown if o in written and o.data.library is None}
+        bones = kept_bones(arm, context.scene.mfb_unreal_check.skeleton) if written else None
+        masks = {o: unweighted(o, arm, bones=bones) for o in shown if o in written and o.data.library is None}
         edit = [o for o, mask in masks.items() if mask.any()]
         if context.mode != "OBJECT" and layer.objects.active is not None:
             set_mode(layer.objects.active, "OBJECT")
