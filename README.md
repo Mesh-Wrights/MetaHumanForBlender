@@ -49,10 +49,6 @@ Unreal removes it.
 **Bind to Garment** keeps buttons, pockets and belts on the cloth they sit on, and **Refit to
 Character** fits clothes made for one MetaHuman onto another's body, at the same distance from its skin.
 
-Changed the character in MetaHuman Creator after editing it in Blender? **Keep My Edits** puts your
-sculpted expressions, neutral changes, joints and skin weights back on the new export, [without doing
-the work again](docs/character-assembler.md#keep-your-edits-on-a-new-export-keep-my-edits).
-
 ![The Character Assembler: a gallery of MetaHumans by picture, and the assembled character standing in the viewport](docs/images/howto/assembler.jpg)
 
 [Character Assembler →](docs/character-assembler.md)
