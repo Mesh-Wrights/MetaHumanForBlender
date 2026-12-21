@@ -19,6 +19,7 @@ from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 
 from ..core.fit import owned_colours as fit_colours
 from ..core.penetration import owned_colours as penetration_colours
+from ..core.stress import owned_colours as stress_colours
 from ..dna.reader import read_dna
 from ..dna.writer import write_dna
 from . import game_lod, rig
@@ -278,6 +279,9 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
             fit = fit_colours(ob.data)
             if fit is not None:                       # the Fit Report's display, not the character's
                 ob.data.color_attributes.remove(fit)
+            stress = stress_colours(ob.data)
+            if stress is not None:                    # the Pose Stress Test's display too
+                ob.data.color_attributes.remove(stress)
             ob.animation_data_clear()
             if ob.data.shape_keys:
                 ob.data.shape_keys.animation_data_clear()

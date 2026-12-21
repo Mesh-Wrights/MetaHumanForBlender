@@ -150,6 +150,11 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
 - **Game LOD**: see what each expression still moves (shapes, joints, wrinkle maps) at the level
   of detail the game shows, and **Preview** the face at that level. Sculpting, and changing the
   head's DNA or exporting geometry in the Pose Editor, end the preview.
+- **Pose Stress Test** (a sub-panel): runs the face's expressions, combinations and neck poses,
+  and the body's joint poses, against the DNA from before your edits (or a DNA picked under
+  **Compare With**), and lists the poses where the skin stretches, is crushed or turns inside out
+  at least **Limit** times worse, the worst first. Click a line to see the pose, coloured on the
+  head or body (`MFB Stress`, left out of Export to Unreal); **Rest Pose** puts it back.
 - Branch selection, isolate, colours, previews of downstream shapes, bookmarks (with eye and
   full-face presets), range-of-motion animation, settings files, **Save MetaHuman DNA**,
   **Export FBX** (Y-up or Z-up).
