@@ -35,6 +35,13 @@ they sit on, so they follow the cloth. Select the pieces, then the garment last.
 Part** (on) is for hard pieces: each separate part takes the weights of one point. Turn it off for soft
 pieces. **Update** copies the weights again after the garment's are painted, for the selected pieces and
 every piece of the selected garments, with each one's options.
+**Clothing Correctives** (panel under the Character Assembler): pose the body, select a bound garment,
+**Sculpt Garment** makes a copy in the pose (`CORRECTIVE_<garment>`), sculpt the fix, **Apply**. The fix
+is a shape key named after the body's RBF pose (`lowerarm_l_in_90`; the panel lists the poses the body
+is in, or the strongest is taken), added at rest through the garment's skinning and divided by the
+pose's weight. The body rig plays it at its pose's weight, live; Export to Unreal writes it as a morph
+target of that name (drive its curve in Unreal, e.g. with a Pose Driver). Sculpting again adds to it;
+the X removes it. Refused: a pose below 0.1, a garment other modifiers move.
 **Refit to Character** (under Bind to Body): copies the selected garments, made on one character
 (**From**), onto another character's body (**To**), each vertex at the same distance from the skin, and
 binds the copies to its rig; the garments don't change. Both LOD 0 bodies need the same faces in the same
