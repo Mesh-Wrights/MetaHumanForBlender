@@ -259,6 +259,14 @@ Guides must share a group ID with the hair they guide: Unreal does not import a 
 on their own, so the exporter refuses that.
 
 ## Export to Unreal
+**Import Animation** (Animation Round Trip) brings animation from Unreal onto the character: a face
+curves file (`mfb_export_face_curves.py` writes one from an Animation Sequence in Unreal; **Save Unreal
+Scripts** saves it) becomes keys on the face root's raw attributes, in Raw Attributes mode, resampled to
+the scene's frame rate; a body FBX exported from Unreal (with Export Preview Mesh) is fitted onto the rig
+by the joints' rest positions (units and axes) and each bone of the same name is keyed with its turn
+from rest, every frame; joints the rigs drive aren't keyed. Refused, with nothing changed: a file it
+can't use, a skeleton not at the character's rest. **Body Animation** in Export to Unreal writes the
+rig's own bone animation as `<name>_body_anim.fbx` (the skeleton, in cm, Start to End).
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and
 `mfb_import_face_curves.py`. In Unreal, select the Animation Sequence (only that one: the script changes and
 saves every selected one) and, in the Output Log set to Cmd, run `py "<folder>/mfb_import_face_curves.py" "<folder>/<name>_face_curves.json"`
