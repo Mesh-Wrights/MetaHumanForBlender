@@ -163,6 +163,51 @@ only, which **Match Joints** already did, and each run moves them by the whole d
 Run it once, instead of **Match Joints**, only if you applied the neutral with **Match Joints**
 off.
 
+## Sculpt wrinkles for an expression
+
+The **Wrinkle Maps** box, under the Expression Poses tab, puts fine wrinkles into the character's
+wrinkle maps: the textures the skin blends in as an expression switches on (the forehead lines of
+raised brows, the folds of a squint). The shape of the face stays as it is; the wrinkles are in the
+textures, so they show in Unreal when the face makes that expression.
+
+The character must be assembled with **Materials** on and its textures folder, which holds the
+wrinkle textures (`head_wm1_normal`, `head_cm1_color`...) and their masks.
+
+1. **Pick the expression** in the list, for example `browRaiseInL`.
+2. Set **Detail Level** (1 to 3: each level has four times the faces) and click **Sculpt
+   Wrinkles**. The face takes the expression's pose and you get a detailed copy of the head in that
+   pose, `WRINKLES_<expression>`, selected. The head is hidden while the copy lies on it.
+3. **Sculpt the wrinkles** on the copy (Sculpt Mode). Keep to fine detail: creases and folds. A
+   Multires modifier on the copy is fine.
+4. Click **Bake**. The detail goes into the normal wrinkle maps the expression drives and, with
+   **Darken Colour**, its creases darken the colour wrinkle maps too. The face shows the new
+   wrinkles straight away (Material Preview or Rendered), and the head shows again.
+
+What the settings do:
+
+- **Strength** makes the baked detail stronger or weaker.
+- **Green Channel** says which way your wrinkle textures read a normal map's green: **Unreal
+  (Y-)** for MetaHuman's own textures, **Blender (Y+)** for textures made in Blender. The baked
+  texture keeps the same convention, so it imports into Unreal as the original did.
+- **Bake Size** is the size the detail is baked at, scaled to each texture's own size.
+
+How a bake changes the textures:
+
+- A wrinkle texture is shared by many expressions, each in its own part of the face. A bake only
+  changes a texture where the masks of the expression's regions cover it; everywhere else it stays
+  exactly as it was.
+- The detail is laid over the wrinkles the texture already has.
+- Each bake makes new images (`head_wm1_normal_wrinkles.png`...) in a `textures` folder next to
+  the .blend, and the head material shows them in place of the originals. The original files are
+  never overwritten. In Unreal, import the new files over the character's wrinkle textures.
+- Sculpt more and click **Bake** again: the bake replaces the last one of that copy, it doesn't add
+  the earlier detail twice. The face can be in any pose then: the bake uses the pose the copy was
+  made in.
+- **Restore Wrinkle Maps** puts the original textures back in the material. The baked files stay
+  on disk.
+
+Wrinkle maps only show at LOD 0 and 1, in Unreal and in the [game LOD preview](#see-the-face-as-the-game-shows-it).
+
 ## See the face as the game shows it
 
 You sculpt on LOD 0, but a game can show the face at a lower level of detail. There RigLogic runs
@@ -338,3 +383,11 @@ To use the new DNA in Unreal, see [Export to Unreal](export-to-unreal.md).
   **Neutral** refuse until you click **Finish Editing** there.
 - **"Set File to a .dna path"** (or *.fbx path*). Fill in **File** under *Bookmarks, Animation
   and Files* with the right extension.
+- **"... has no wrinkle textures"** (Sculpt Wrinkles). Assemble the character with **Materials** on
+  and a textures folder holding the wrinkle textures and their masks.
+- **"... drives no wrinkle map"**. Not every expression switches a wrinkle map on (the tongue's, for
+  one). Pick another.
+- **"... no longer has the vertices it had"** (Bake). The head changed since **Sculpt Wrinkles**:
+  make a new copy and sculpt on that.
+- **The bake shows streaks around the eyes or the mouth.** The copy's surface there is far from
+  the head's (a sculpt pulled across the lids or the lips). Keep the sculpt close to the surface.

@@ -145,6 +145,14 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   shape. Sculpting, applying and mirroring need the head's Armature modifier on, alone and as
   the DNA skins it. Mirror turns the head's other modifiers and its Shape Key Lock off while it
   works, and refuses a pose where the head still doesn't move as its DNA does.
+- **Wrinkle Maps** (Expression Poses): pick an expression, **Sculpt Wrinkles** makes a detailed copy
+  of the head in its pose (`WRINKLES_<expression>`), sculpt fine wrinkles on it, **Bake**. The detail
+  goes into the normal wrinkle maps the expression drives (and, with **Darken Colour**, darkens the
+  colour wrinkle maps in its creases), only where their masks cover, over what they already have.
+  The results are new images in `textures/` next to the .blend, shown by the head material at once;
+  the originals are never overwritten, and **Restore Wrinkle Maps** puts them back. **Green
+  Channel**: **Unreal (Y-)** for MetaHuman's own textures. Baking the same copy again replaces its
+  last bake. Wrinkle maps show at LOD 0 and 1 only.
 - **Skin Weights**: weight-paint, then **Apply Skin Weights**.
 - **Joints Matching**: fit joints to the current neutral; copy joint motion between expressions.
 - **Game LOD**: see what each expression still moves (shapes, joints, wrinkle maps) at the level
