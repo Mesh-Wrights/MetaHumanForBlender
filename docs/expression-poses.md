@@ -117,6 +117,43 @@ taking each face on one side to the matching face on the other, until every vert
 partner. This needs a head with the MetaHuman topology, whose two halves are built alike. The
 table is built once per topology.
 
+## Copy expressions to another MetaHuman
+
+A smile or a blink you sculpted on one character can go to another, fitted to its face. Both
+characters need heads of the same MetaHuman version, which share one topology: each vertex has the
+same place on every face. Assemble both in the scene.
+
+1. Select the character that gets the expressions as the editor's **Head Rig**, and open
+   **Expression Transfer** under **Expression Poses**.
+2. Under **From**, pick the other character's Head Rig.
+3. Pick a **Fit**:
+   - **Turn and Scale** (the default) moves each vertex the way the skin around it maps from one
+     face to the other: turned with the skin, and stretched where this face is wider, taller or
+     larger. A smile on a narrow face pulls the corners of a wide mouth further out.
+   - **Turn Only** turns each vertex's movement with the skin, at its own size.
+   - **Scale Only** scales it by the size of the face around it, in its own direction.
+   - **As Is** copies the movement as it is, millimetre for millimetre.
+4. Set a **Strength**: 1 copies the whole fitted movement, 0.5 half of it, up to 2.
+5. Leave **Copy Joints** on to give this face the source's joint movement for each expression,
+   its translations scaled to this face's size, with the shape making up the rest. Off, this face's
+   joints stay as they are and the shape makes up the whole difference.
+6. Select an expression and click **Transfer**, or click **Transfer All Changed** to copy every
+   expression and combination shape of the source whose shape differs from the DNA it was
+   assembled from.
+
+Expressions are matched by name. What is copied is how the source face moves in the expression,
+from its joints and its shapes, as its DNA poses it; the source doesn't need to be posed or even
+shown. This face is measured as **Mirror** measures it, so the same rules hold: the face must be
+at rest with every expression at 0, its modifiers other than the Armature modifier and its **Shape
+Key Lock** are turned off while it works, and every pose must move as its DNA does. Propagation works
+as it does for **Apply Sculpt**, and locked expressions are left as they are. Nothing changes unless
+every expression can be transferred.
+
+A face very unlike the source can cross the lips or push a lid through the eye in a pose where
+the source doesn't. Transfer checks each expression for skin turned inside out and, when it finds
+some, names the worst after it finishes: lower **Strength**, or fix the expression with **Sculpt
+Expression**.
+
 ## Apply shapes from other meshes
 
 A shape doesn't have to come from **Sculpt Expression**: a scan wrapped to the head's topology,
@@ -314,6 +351,19 @@ To use the new DNA in Unreal, see [Export to Unreal](export-to-unreal.md).
 - **"Nothing to mirror"**, or **"N left out"** (Mirror All Changed). The changed expressions have
   no partner, their partner is locked, or a pose of the neck joints drives them. Unlock the
   partners you want changed.
+- **"Pick the character to copy from"** or **"… is this character"** (Expression Transfer). Pick
+  another character's Head Rig under **From**.
+- **"… has other face controls than this character"** or **"The head of … has another
+  topology"** (Expression Transfer). The two characters aren't MetaHumans of the same version, so
+  their vertices don't match. Transfer works only between heads of the same version.
+- **"No expression of … was changed"** (Transfer All Changed). No shape of the source differs from
+  the DNA it was assembled from. Select an expression and use **Transfer** to copy it as it is.
+- **"Nothing to transfer"**, or **"N left out"** (Expression Transfer). The expressions are locked
+  here, this character has no expression of that name, or a pose of the neck joints drives them.
+- **"Check …: the transfer turns skin inside out there"** (Expression Transfer). The expression was
+  transferred, but on this face it turns some triangles inside out that the source's doesn't: lips
+  crossing, a lid through the eye. Lower **Strength** and transfer again, or fix it with **Sculpt
+  Expression**.
 - **"Several meshes for one expression".** Two meshes in the collection are named after the same
   expression (`browDownL` and `SCULPT_browDownL.001`, say). Rename or remove one.
 - **A mesh in the collection was left out.** The status line lists the meshes whose name matches

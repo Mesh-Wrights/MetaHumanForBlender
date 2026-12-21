@@ -38,6 +38,7 @@ SUITES = [
     ("DNA editing", "dna_edit_test.py", [f"{ARCH}\\SKM_Body.dna"]),
     ("Expression maths", "expression_core_test.py", [TMPL]),
     ("Keep Combinations", "keep_combinations_test.py", [TMPL]),
+    ("Transfer maths", "transfer_core_test.py", [TMPL]),
     ("Face rig features", "blender_face_features_test.py", ["--", TMPL]),
     ("Body rig (RBF, twist)", "blender_body_rig_test.py", ["--", ARCH, str(OUT / "body_rig")]),
     ("Face Rig LOD", "blender_rig_lod_test.py", ["--", ARCH]),
