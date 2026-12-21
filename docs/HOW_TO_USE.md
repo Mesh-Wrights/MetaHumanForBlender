@@ -19,7 +19,7 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    animation back to Unreal.
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
-picture, and ends with what to do if something doesn't work. On the website, click a picture or an
+picture, and ends with what to do if something doesn't work. On the [website](https://mesh-wrights.github.io/MetaHumanForBlenderSite/docs/), click a picture or an
 animation to see it bigger.
 
 ## Before you start
