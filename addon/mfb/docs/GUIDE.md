@@ -251,6 +251,22 @@ armature's custom properties name the DNA files it still uses: `mfb_head_dna`, `
 `mfb_dna_path`, those ending in `_original` and `mfb_wrap_from`. With Blender closed, a copy no armature of any of your .blend
 files or backups names can go; if unsure, keep it.
 
+## DNA History
+- **Save Version** copies the character's head and body DNA, with a note, into `DNA History` next to the
+  .blend file (save it first). The character carries an id, so a copy of it, or the .blend saved under
+  another name in the same folder, sees the same versions. A version's files are never written again.
+- **Restore** puts the chosen version back on the character in the scene, offering to save the current
+  state first (on by default): the neutral and the normals, the DNA's shape keys (changed, added or
+  removed by an edit), the skin weights of the DNA's joints and the bones' rest positions (on one skeleton,
+  a joint the head and body share follows the body). Your own shape keys keep their offset from the
+  neutral; your vertex groups, animation and clothes stay. All or nothing; <kbd>Ctrl+Z</kbd> takes it
+  back. A Basis not applied yet isn't in a version, and a restore replaces it: Save Version and Restore
+  say so.
+- Refused, with the reason: a mesh whose topology changed, mesh data shared with another object, a version
+  that lost a file, a baked character, a pose being edited.
+- **Delete** removes a version and its files, after you confirm. **Save As** keeps a version too, but
+  going back means reopening that .blend file.
+
 ## Groom Exporter
 Lists hair Curves objects. Set group IDs, names and guides, then **Export** Alembic with
 Unreal's groom attributes (cm, Y-up by default). Every strand carries its group's name
