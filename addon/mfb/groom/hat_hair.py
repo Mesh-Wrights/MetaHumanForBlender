@@ -248,27 +248,13 @@ def make_copy(context, hair, world, hidden=None, held=()):
     return copy, notes
 
 
-def _list_copy(context, hair, copy) -> None:
-    """List the copy in the Groom Exporter with the original's group, not ticked: exported with the original into
-    one file, the two would make one groom."""
-    from . import ui as gui
-    s = context.scene.mfb_groom
-    gui.refresh(context)                                    # makes the rows anew: look for them after it
-    orig = next((it for it in s.items if it.obj == hair), None)
-    it = next((it for it in s.items if it.obj == copy), None)
-    if it is None:
-        return
-    it.include = False
-    if orig is not None:
-        it.group_id, it.group_name, it.guides = orig.group_id, orig.group_name, orig.guides
-
-
 # ---------------------------------------------------------------- the run
 
 
 def run(context, hairs, hat, scalp_obj, opts: H.Options, remove_hidden: bool):
     """Hat Hair on each hair. Returns ([(hair, copy, core result, removed)], notes). Refused if no hair is under the
     hat, or if hair is posed with its character (a groom is made at rest): nothing is made then."""
+    from . import guides, ui as gui
     posed = _posed(context, hairs, mm_per_unit(context))
     if posed:
         raise Refused(f"{', '.join(posed)} moves with the posed character, and the copy would keep the pose: put the "
@@ -277,8 +263,9 @@ def run(context, hairs, hat, scalp_obj, opts: H.Options, remove_hidden: bool):
     with gexport.as_made(hairs):
         held = {h.name: [n for n in shown[h.name] if not h.modifiers[n].show_viewport] for h in hairs}
         done, notes = _run(context, hairs, hat, scalp_obj, opts, remove_hidden, held)
+    notes += guides.relink(context, {hair: copy for hair, copy, _res, _removed in done})
     for hair, copy, _res, _removed in done:
-        _list_copy(context, hair, copy)
+        gui.list_copy(context, hair, copy)
         hair.hide_set(True)
     for o in context.selected_objects:
         o.select_set(False)

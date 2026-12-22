@@ -212,6 +212,8 @@ each strand's three guides.
   every strand with them, so hair without them would all follow one guide. Write weights for that
   hair too, export it in another file, or clear the weights.
 - **"… changed since …'s guide weights were written".** The guides have fewer curves than when the
+- **"… has no guide weights: they were for …'s guides".** Hat Hair or Refit Groom copied hair without
+  its guides. Select the guides with the hair, or make guides for the copy.
   weights were written. Select the hair and click **Write Weights** again.
 - **"… its modifiers change the number of strands".** Guide weights are stored per strand, so apply
   the modifiers the message names first. *Viewport Share* and *MfB Attach Hair* don't count: never

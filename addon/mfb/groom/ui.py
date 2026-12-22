@@ -86,6 +86,20 @@ def refresh(context) -> None:
     s.index = min(s.index, max(len(s.items) - 1, 0))
 
 
+def list_copy(context, hair, copy) -> None:
+    """List a copy of hair with the original's group, not ticked: exported with the original into one file, the two
+    would make one groom."""
+    s = _settings(context)
+    refresh(context)                                        # makes the rows anew: look for them after it
+    orig = next((it for it in s.items if it.obj == hair), None)
+    it = next((it for it in s.items if it.obj == copy), None)
+    if it is None:
+        return
+    it.include = False
+    if orig is not None:
+        it.group_id, it.group_name, it.guides = orig.group_id, orig.group_name, orig.guides
+
+
 class MFB_OT_groom_refresh(bpy.types.Operator):
     """Find the hair (Curves) objects in the scene"""
     bl_idname = "mfb.groom_refresh"

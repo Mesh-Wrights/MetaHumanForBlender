@@ -656,7 +656,8 @@ it groups the strands into clumps (k-means on each strand's shape, its curls smo
 asked. **Write Guide Weights** stores each strand's three nearest guides and their weights on the hair; Export Groom
 writes them as `groom_closest_guides` (the guides' `groom_id` in the file) and `groom_guide_weights`, and refuses a
 file where the guides aren't exported in the hair's group or only some hair has weights, as Unreal would then read
-the rest wrong. Unreal uses them with the group's Guide Type on Imported Guides.
+the rest wrong. A copy from Hat Hair or Refit Groom follows the copy of its guides when both were selected, and has
+no weights otherwise. Unreal uses them with the group's Guide Type on Imported Guides.
 
 ## Eyelash Maker
 In the Groom Exporter. **Make Eyelashes** grows strand lashes along the upper and lower lid edges of the
