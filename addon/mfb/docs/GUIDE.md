@@ -35,6 +35,13 @@ they sit on, so they follow the cloth. Select the pieces, then the garment last.
 Part** (on) is for hard pieces: each separate part takes the weights of one point. Turn it off for soft
 pieces. **Update** copies the weights again after the garment's are painted, for the selected pieces and
 every piece of the selected garments, with each one's options.
+**Clothing Correctives** (panel under the Character Assembler): pose the body, select a bound garment,
+**Sculpt Garment** makes a copy in the pose (`CORRECTIVE_<garment>`), sculpt the fix, **Apply**. The fix
+is a shape key named after the body's RBF pose (`lowerarm_l_in_90`; the panel lists the poses the body
+is in, or the strongest is taken), added at rest through the garment's skinning and divided by the
+pose's weight. The body rig plays it at its pose's weight, live; Export to Unreal writes it as a morph
+target of that name (drive its curve in Unreal, e.g. with a Pose Driver). Sculpting again adds to it;
+the X removes it. Refused: a pose below 0.1, a garment other modifiers move.
 **Refit to Character** (under Bind to Body): copies the selected garments, made on one character
 (**From**), onto another character's body (**To**), each vertex at the same distance from the skin, and
 binds the copies to its rig; the garments don't change. Both LOD 0 bodies need the same faces in the same
@@ -155,12 +162,36 @@ Unreal (Copy Pose From Mesh from the body).
   which must still be at its path. The left/right vertex pairs follow the head's faces, not its
   shape. Sculpting, applying and mirroring need the head's Armature modifier on, alone and as
   the DNA skins it. Mirror turns the head's other modifiers and its Shape Key Lock off while it
-  works, and refuses a pose where the head still doesn't move as its DNA does.
+  works, and refuses a pose where the head still doesn't move as its DNA does. **Expression
+  Transfer** (a sub-panel) copies the selected expression, or every one sculpted on it, from
+  another MetaHuman of the same version picked under **From**, fitted to this face: each vertex's
+  movement turned with the skin and scaled to the size of the face around it (**Fit**), **Strength**
+  times, with the source's joint movement or this face's own (**Copy Joints**).
+- **Edit Layers**: each Apply Sculpt, Apply From Mesh, Mirror and Apply Collection adds a layer
+  (the expression's name and the date). Tick a layer off, or set its **Strength** (0 to 2), then
+  click **Apply Layers**: the face is what it was before the layers plus each layer that is on.
+  **Revert** undoes changes not applied, **Merge Down** joins the selected layer with the next one
+  (the face doesn't change; both must be on, with a strength above 0), **X** removes a layer and what
+  it adds. Double-click to rename. Saved in the .blend file; Export to Unreal warns about changes not
+  applied. A sculpt made on top of a layer keeps only what it changed.
+- **Wrinkle Maps** (Expression Poses): pick an expression, **Sculpt Wrinkles** makes a detailed copy
+  of the head in its pose (`WRINKLES_<expression>`), sculpt fine wrinkles on it, **Bake**. The detail
+  goes into the normal wrinkle maps the expression drives (and, with **Darken Colour**, darkens the
+  colour wrinkle maps in its creases), only where their masks cover, over what they already have.
+  The results are new images in `textures/` next to the .blend, shown by the head material at once;
+  the originals are never overwritten, and **Restore Wrinkle Maps** puts them back. **Green
+  Channel**: **Unreal (Y-)** for MetaHuman's own textures. Baking the same copy again replaces its
+  last bake. Wrinkle maps show at LOD 0 and 1 only.
 - **Skin Weights**: weight-paint, then **Apply Skin Weights**.
 - **Joints Matching**: fit joints to the current neutral; copy joint motion between expressions.
 - **Game LOD**: see what each expression still moves (shapes, joints, wrinkle maps) at the level
   of detail the game shows, and **Preview** the face at that level. Sculpting, and changing the
   head's DNA or exporting geometry in the Pose Editor, end the preview.
+- **Pose Stress Test** (a sub-panel): runs the face's expressions, combinations and neck poses,
+  and the body's joint poses, against the DNA from before your edits (or a DNA picked under
+  **Compare With**), and lists the poses where the skin stretches, is crushed or turns inside out
+  at least **Limit** times worse, the worst first. Click a line to see the pose, coloured on the
+  head or body (`MFB Stress`, left out of Export to Unreal); **Rest Pose** puts it back.
 - Branch selection, isolate, colours, previews of downstream shapes, bookmarks (with eye and
   full-face presets), range-of-motion animation, settings files, **Save MetaHuman DNA**,
   **Export FBX** (Y-up or Z-up).
@@ -262,6 +293,22 @@ armature's custom properties name the DNA files it still uses: `mfb_head_dna`, `
 `mfb_dna_path`, those ending in `_original` and `mfb_wrap_from`. With Blender closed, a copy no armature of any of your .blend
 files or backups names can go; if unsure, keep it.
 
+## DNA History
+- **Save Version** copies the character's head and body DNA, with a note, into `DNA History` next to the
+  .blend file (save it first). The character carries an id, so a copy of it, or the .blend saved under
+  another name in the same folder, sees the same versions. A version's files are never written again.
+- **Restore** puts the chosen version back on the character in the scene, offering to save the current
+  state first (on by default): the neutral and the normals, the DNA's shape keys (changed, added or
+  removed by an edit), the skin weights of the DNA's joints and the bones' rest positions (on one skeleton,
+  a joint the head and body share follows the body). Your own shape keys keep their offset from the
+  neutral; your vertex groups, animation and clothes stay. All or nothing; <kbd>Ctrl+Z</kbd> takes it
+  back. A Basis not applied yet isn't in a version, and a restore replaces it: Save Version and Restore
+  say so.
+- Refused, with the reason: a mesh whose topology changed, mesh data shared with another object, a version
+  that lost a file, a baked character, a pose being edited.
+- **Delete** removes a version and its files, after you confirm. **Save As** keeps a version too, but
+  going back means reopening that .blend file.
+
 ## Groom Exporter
 Lists hair Curves objects. Set group IDs, names and guides, then **Export** Alembic with
 Unreal's groom attributes (cm, Y-up by default). Every strand carries its group's name
@@ -270,6 +317,14 @@ Guides must share a group ID with the hair they guide: Unreal does not import a 
 on their own, so the exporter refuses that.
 
 ## Export to Unreal
+**Import Animation** (Animation Round Trip) brings animation from Unreal onto the character: a face
+curves file (`mfb_export_face_curves.py` writes one from an Animation Sequence in Unreal; **Save Unreal
+Scripts** saves it) becomes keys on the face root's raw attributes, in Raw Attributes mode, resampled to
+the scene's frame rate; a body FBX exported from Unreal (with Export Preview Mesh) is fitted onto the rig
+by the joints' rest positions (units and axes) and each bone of the same name is keyed with its turn
+from rest, every frame; joints the rigs drive aren't keyed. Refused, with nothing changed: a file it
+can't use, a skeleton not at the character's rest. **Body Animation** in Export to Unreal writes the
+rig's own bone animation as `<name>_body_anim.fbx` (the skeleton, in cm, Start to End).
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and
 `mfb_import_face_curves.py`. In Unreal, select the Animation Sequence (only that one: the script changes and
 saves every selected one) and, in the Output Log set to Cmd, run `py "<folder>/mfb_import_face_curves.py" "<folder>/<name>_face_curves.json"`

@@ -36,6 +36,7 @@ PROP_BODY_RIG = "mfb_body_rig"      # armature: True to run the body RigLogic
 PROP_MUTED = "mfb_muted_solvers"    # armature: list of muted RBF solver names
 PROP_METRES = "mfb_metres"          # armature: True if assembled at 1 unit = 1 m, False at 1 unit = 1 cm
 PROP_BOUND = "mfb_bound"            # mesh object bound to the rig by Bind to Body: not a face mesh
+PROP_CORRECTIVES = "mfb_correctives"  # bound mesh: the shape keys (named after body poses) the body pose plays
 PROP_BAKE = "mfb_bake"              # armature: its bake (bake.py); its rigs don't run while it plays the bake
 PROP_UNITS = "mfb_units_version"    # armature: 2 once a metre DNA in centimetres is built at 100 units per metre
 UNITS_VERSION = 2
@@ -558,7 +559,43 @@ def update_body(arm: bpy.types.Object, force: bool = False) -> bool:
         return False
     rt.last_key = key
     _write_outputs(arm, rt, rt.rig.evaluate_raw(np.zeros(rt.rig.raw_count, np.float32), quats), write_raw=False)
+    drive_correctives(arm, rt)
     return True
+
+
+def pose_weights(rt) -> dict[str, float]:
+    """{pose name: weight} of the body's RBF poses as its rig last ran (muted solvers' at 0). A pose in several
+    solvers counts its highest weight."""
+    rbf, poses = rt.rig.rbf, rt.dna.rbf.poses if rt.dna.rbf is not None else []
+    out: dict[str, float] = {}
+    for si in rbf.active:
+        s = rbf.solvers[si]
+        w = rbf.last_weights.get(si) if si not in rt.rig.muted_solvers else None
+        for i, p in enumerate(s.poses):
+            name = poses[p].name
+            out[name] = max(out.get(name, 0.0), float(w[i]) if w is not None and i < len(w) else 0.0)
+    return out
+
+
+def corrected_meshes(arm) -> list:
+    """Meshes with clothing correctives (clothing_correctives.py) an Armature modifier on `arm` deforms."""
+    return [o for o in bpy.data.objects if o.type == "MESH" and o.get(PROP_CORRECTIVES) and o.data.shape_keys
+            and any(m.type == "ARMATURE" and m.object == arm and m.show_viewport for m in o.modifiers)]
+
+
+def drive_correctives(arm, rt) -> None:
+    """Give each clothing corrective of the meshes `arm` deforms its pose's weight: the fix plays as the body bends."""
+    meshes = corrected_meshes(arm)
+    if not meshes:
+        return
+    weights = pose_weights(rt)
+    for o in meshes:
+        blocks = o.data.shape_keys.key_blocks
+        for name in o[PROP_CORRECTIVES]:
+            kb = blocks.get(name)
+            w = weights.get(name, 0.0)
+            if kb is not None and abs(kb.value - w) > 1e-7:
+                kb.value = w
 
 
 def update_face(arm: bpy.types.Object, force: bool = False) -> bool:
