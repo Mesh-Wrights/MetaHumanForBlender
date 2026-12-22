@@ -145,6 +145,13 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   shape. Sculpting, applying and mirroring need the head's Armature modifier on, alone and as
   the DNA skins it. Mirror turns the head's other modifiers and its Shape Key Lock off while it
   works, and refuses a pose where the head still doesn't move as its DNA does.
+- **Edit Layers**: each Apply Sculpt, Apply From Mesh, Mirror and Apply Collection adds a layer
+  (the expression's name and the date). Tick a layer off, or set its **Strength** (0 to 2), then
+  click **Apply Layers**: the face is what it was before the layers plus each layer that is on.
+  **Revert** undoes changes not applied, **Merge Down** joins the selected layer with the next one
+  (the face doesn't change; both must be on, with a strength above 0), **X** removes a layer and what
+  it adds. Double-click to rename. Saved in the .blend file; Export to Unreal warns about changes not
+  applied. A sculpt made on top of a layer keeps only what it changed.
 - **Wrinkle Maps** (Expression Poses): pick an expression, **Sculpt Wrinkles** makes a detailed copy
   of the head in its pose (`WRINKLES_<expression>`), sculpt fine wrinkles on it, **Bake**. The detail
   goes into the normal wrinkle maps the expression drives (and, with **Darken Colour**, darkens the
