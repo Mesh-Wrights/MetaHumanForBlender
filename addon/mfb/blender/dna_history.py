@@ -7,7 +7,8 @@ with:
   - the neutral shape and the normals;
   - the DNA's shape keys: changed ones, ones an edit added (removed) and ones it removed (added again);
   - the skin weights of the DNA's joints;
-  - the rest position of the bones; on one skeleton, a joint the head and body share follows the body, as in assembly.
+  - the rest position of the bones; on one skeleton, a joint the head and body share follows the body, as in assembly;
+  - the Edit Layers list, as it was; a layer made since stays in it, off.
 What stays: the mesh objects, the user's own shape keys (with their offset from the neutral), vertex groups and
 colours, the animation, the clothes. All or nothing: what is checked is checked first, and if writing a file or
 changing a mesh or a bone fails, everything is given back.
@@ -15,6 +16,7 @@ changing a mesh or a bone fails, everything is given back.
 from __future__ import annotations
 
 import contextlib
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -379,6 +381,13 @@ def _restore_weights(journal, m: _MeshPlan) -> None:
         journal.add(lambda obj=obj, name=name, before=before: _put_group(obj, name, before))
 
 
+def _named_for(key: str, channel: str) -> bool:
+    """Whether a shape key has a channel's name, as Blender gives it: cut when it is long, numbered (".001") when
+    another key had it."""
+    return any(k == channel or len(k.encode()) >= 55 and channel.startswith(k)
+               for k in (key, re.sub(r"\.\d{3,}$", "", key)))
+
+
 def _restore_mesh(journal, m: _MeshPlan, remove: list) -> None:
     """Put the version's neutral, shape keys, skin weights and normals on one mesh. Shape keys to remove go into
     `remove` ([(object, key name)]): the last step of a restore, once nothing else can fail."""
@@ -401,19 +410,29 @@ def _restore_mesh(journal, m: _MeshPlan, remove: list) -> None:
 
     if channels is not None:
         targets = {int(t.channel): t for t in src.blend_shapes}
-        made = set()
+        made, others = set(), []
+
+        def give(kb, ch) -> None:
+            co = basis.copy()
+            t = targets[ch]
+            if len(t.vertex_indices):
+                co[t.vertex_indices] += space.directions(t.deltas).astype(np.float32) * space.s
+            if not np.array_equal(MIO.key_positions(kb), co):
+                _set_key(journal, kb, co)
+            made.add(ch)
         for name, ch in list(channels.items()):
             kb = keys.get(name) if keys is not None else None
             if kb is None:
                 del channels[name]                      # the key is gone: added again below if the version has it
-            elif int(ch) in targets:
-                co = basis.copy()
-                t = targets[int(ch)]
-                if len(t.vertex_indices):
-                    co[t.vertex_indices] += space.directions(t.deltas).astype(np.float32) * space.s
-                if not np.array_equal(MIO.key_positions(kb), co):
-                    _set_key(journal, kb, co)
-                made.add(int(ch))
+            elif int(ch) in targets and _named_for(name, m.channel_names[int(ch)]):
+                give(kb, int(ch))
+            else:
+                others.append(name)
+        for name in others:             # an edit gives a new shape the next free number: the version may have this
+            own = [ch for ch in targets if ch not in made and _named_for(name, m.channel_names[ch])]    # under another
+            if len(own) == 1:
+                give(keys[name], own[0])
+                channels[name] = own[0]
             else:
                 remove.append((obj, name))
         for ch, t in targets.items():
@@ -486,10 +505,12 @@ def _restore_bones(journal, arm, rest: dict, tol: float) -> None:
 
 def _put_bones(arm, bones) -> None:
     with _editing(arm):
-        for name, m, length in bones:
-            eb = arm.data.edit_bones.get(name)
+        found = [(arm.data.edit_bones.get(name), m, length) for name, m, length in bones]
+        for eb, _m, length in found:            # all first: it also moves the end of the bone it is connected to
             if eb is not None:
                 eb.length = length
+        for eb, m, _length in found:
+            if eb is not None:
                 eb.matrix = m
 
 
@@ -557,6 +578,7 @@ def restore(context, char: Character, version: H.Version, save_first: bool = Fal
                 _restore_mesh(journal, m, remove)
         for a, (rest, tol) in rests.items():
             _restore_bones(journal, a, rest, tol)
+        layers, note = _restore_layers(journal, plans, version)
     except BaseException:
         try:
             journal.undo()
@@ -566,7 +588,7 @@ def restore(context, char: Character, version: H.Version, save_first: bool = Fal
     _remove_keys(remove)
     pose_ui.use_working_copies(items, paths)
     _hands_start_again(shaped, any(kind == "body" for _a, kind, _f in items))
-    off = edit_layers.restored(char.parts["head"].arm, version.layers, version.time) if "head" in char.parts else 0
+    edit_layers.drop(layers)
     for a in char.armatures:
         try:
             rig.update_rig(a, force=True)
@@ -574,9 +596,18 @@ def restore(context, char: Character, version: H.Version, save_first: bool = Fal
             print(f"[mfb] {a.name}: the rig didn't run after the restore: {exc}")
     _refresh_editors(context, char)
     done = f"Restored {label(version)}"
-    if off:
-        done += f"; {off} edit layer{'s' if off != 1 else ''} it doesn't have {'are' if off != 1 else 'is'} off now"
+    if note:
+        done += f"; {note}"
     return f"{done} (the state before it saved as {saved})" if saved else done
+
+
+def _restore_layers(journal, plans, version: H.Version) -> tuple[list, str]:
+    """Give the head's Edit Layers list what the version's head DNA holds (edit_layers.restore)."""
+    for p in plans:
+        if p.part.role == "head":
+            return edit_layers.restore(p.part.arm, journal, version.read_layers(), version.time,
+                                       lambda: _current_dna(p.part), p.dna)
+    return [], ""
 
 
 def _shaped_hands(char: Character) -> list:
@@ -615,7 +646,7 @@ def save(char: Character, note: str) -> H.Version:
         if not Path(part.path).is_file():
             raise _Refused(f"The {role} DNA of {char.name} ({part.path}) is missing")
         files[role] = part.path
-    layers = edit_layers.held(char.parts["head"].arm) if "head" in char.parts else None
+    layers = edit_layers.saved(char.parts["head"].arm) if "head" in char.parts else None
     return H.save(folder, character_id(char, create=True), char.name, note, files, layers=layers)
 
 

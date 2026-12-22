@@ -321,6 +321,8 @@ def _update_shape_key(obj, name: str, basis_b: np.ndarray, delta_b: np.ndarray, 
     recorded = dict(obj.get("mfb_shape_channels", {}))
     key_name = next((k for k, c in recorded.items() if c == channel), None) if channel >= 0 else None
     key = obj.data.shape_keys.key_blocks.get(key_name or name)
+    if key is not None and channel >= 0 and recorded.get(key.name, channel) != channel:
+        key = None                                                  # another channel's, whatever its name
     created = key is None
     if created:
         key = obj.shape_key_add(name=name, from_mix=False)          # Blender may shorten the name

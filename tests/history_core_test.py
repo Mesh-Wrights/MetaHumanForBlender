@@ -13,6 +13,8 @@ import traceback
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _plainpath  # noqa: E402,F401  (mfb.core without Blender)
 from mfb.core import history as H  # noqa: E402
@@ -79,11 +81,25 @@ try:
         damaged = next(v for v in H.versions(tmp, cid) if v.id == v3.id)
         check("one whose version.json is damaged too", "can't be read" in damaged.problem, damaged.problem)
 
-        kept = H.save(tmp, cid, "Ada", "with layers", {"head": head}, now=1_700_000_500, layers={"a1": 0.5, "b2": 1.0})
+        moves = np.arange(6, dtype=np.float32).reshape(2, 3)
+        layers = [{"uid": "a1", "use": True, "strength": 0.5, "entries": [
+                      {"mesh": "m", "channel": "jawOpen", "i": np.array([3, 7]), "d": moves},
+                      {"mesh": "n", "channel": "jawOpen", "i": np.array([1]), "d": moves[:1]}]},
+                  {"uid": "b2", "use": False, "strength": 1.0, "entries": None}]
+        kept = H.save(tmp, cid, "Ada", "with layers", {"head": head}, now=1_700_000_500, layers=layers)
         read = next(v for v in H.versions(tmp, cid) if v.id == kept.id)
-        check("a version keeps which edit layers its head holds", read.layers == {"a1": 0.5, "b2": 1.0}, read.layers)
+        got = read.read_layers()
+        check("a version keeps the edit layers of its head, with what each adds", [
+            {k: x for k, x in la.items() if k != "entries"} for la in got] == [
+            {k: x for k, x in la.items() if k != "entries"} for la in layers] and got[1]["entries"] is None
+            and [(e["mesh"], e["channel"], e["i"].tolist(), e["d"].tolist()) for e in got[0]["entries"]] == [
+                (e["mesh"], e["channel"], e["i"].tolist(), e["d"].tolist()) for e in layers[0]["entries"]], got)
+        os.chmod(kept.path / H.LAYERS, stat.S_IWRITE)
+        (kept.path / H.LAYERS).write_bytes(b"damaged")
+        check("layers that can't be read are not known; the DNA can still be restored", read.read_layers() is None
+              and not next(v for v in H.versions(tmp, cid) if v.id == kept.id).problem)
         check("one saved without them says it doesn't know", next(
-            v for v in H.versions(tmp, cid) if v.id == v1.id).layers is None)
+            v for v in H.versions(tmp, cid) if v.id == v1.id).read_layers() is None)
 
         H.delete(v1)
         check("Delete removes the version and its read-only files", not v1.path.exists()

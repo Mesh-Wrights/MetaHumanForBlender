@@ -119,10 +119,11 @@ table is built once per topology.
 
 ## Switch off, fade or remove a sculpt later: Edit Layers
 
-Each **Apply Sculpt**, **Apply From Mesh**, **Mirror** and **Apply Collection** adds a layer to the
-**Edit Layers** list under the expression tools, named after the expression (*jawOpen*, or
-*jawOpen and 2 more* for several) and dated. A layer holds what that edit changed: the
-expression's shape and the combination shapes Keep Combinations changed with it.
+Each **Apply Sculpt**, **Apply From Mesh**, **Mirror**, **Apply Collection** and
+[**Transfer**](#copy-expressions-to-another-metahuman) adds a layer to the **Edit Layers** list
+under the expression tools, named after the expression (*jawOpen*, or *jawOpen and 2 more* for
+several) and dated. A layer holds what that edit changed: the expression's shape, the joint
+movement a Transfer copied, and the combination shapes Keep Combinations changed with it.
 
 - **The tick box** switches a layer on or off; **Strength** makes it weaker (0.5 is half) or
   stronger (up to 2).
