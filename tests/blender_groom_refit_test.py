@@ -249,6 +249,36 @@ if ok:
     check("the report says what was done", "Refit 1 hair object (40 strands) from Ada_rig to Bea_rig as copies"
           in report[0], report[0])
 
+# hair and its guides, with guide weights
+from mfb.groom import guides as GG, ui as gui  # noqa: E402
+
+curls = make_hair("Curls", headA, seed=6)
+settings = scene.mfb_groom_guides
+settings.mode, settings.total, settings.write_weights = "TOTAL", 8, True
+with bpy.context.temp_override(selected_objects=[curls], active_object=curls, object=curls):
+    bpy.ops.mfb.groom_make_guides()
+leads = GG.linked_guides(curls)
+copies = made([leads, curls], source_kind="CHARACTER", source=A.name, target=B.name, result="COPY")
+ok = copies is not None and len(copies) == 2
+check("hair and its guides: a copy of each", ok and GG.has_weights(curls), report[0])
+if ok:
+    c, g = copies if copies[0].name == "Curls_Bea" else copies[::-1]
+    check("... the hair's copy points to the guides' copy, its parent now", GG.linked_guides(c) == g
+          and g[GG.GUIDES_FOR] == c and g.parent == c and GG.has_weights(c) and GG.linked_guides(curls) == leads)
+    bpy.context.view_layer.update()
+    _, gco = hair_points(g)
+    _, was = hair_points(leads)
+    want = (rig_points(leads, A, was) - CENTRE) @ r0.T + CENTRE + t0
+    check("... which is where the refit put it", np.abs(rig_points(g, B, gco) - want).max() < 1e-4)
+    rows = {it.obj: it for it in scene.mfb_groom.items}
+    check("... both are listed, not ticked, with the hair's group", c in rows and g in rows and rows[g].guides
+          and not rows[c].include and (rows[g].group_id, rows[g].group_name) == (rows[curls].group_id,
+                                                                                 rows[curls].group_name))
+copies = made([curls], source_kind="CHARACTER", source=A.name, target=B.name, result="COPY")
+check("the hair alone: its copy has no guide weights, and the report says why", copies is not None
+      and not GG.has_weights(copies[0]) and GG.linked_guides(copies[0]) is None and "guide weights" in report[0],
+      report[0])
+
 # in centimetres
 Bc, headBc = character("Cal_rig", turned * 100.0, metres=False)
 copies = made([hair], source_kind="CHARACTER", source=A.name, target=Bc.name, result="COPY")

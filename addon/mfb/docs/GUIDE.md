@@ -616,8 +616,9 @@ Each root keeps its place on the skin, by its surface UV or its nearest point, a
 each strand turns with the skin around its root, then, over **Follow Skin For** (30 mm), with the whole
 head, so long hair moves as one piece. Segments keep their lengths. Points that end up under the skin are
 lifted out to **Lift Gap** (0.2 mm); points that were under it before stay. Between characters the hair's
-parent, Surface and widths go to the other character, in its units. **Result**: Replace, or a copy to
-compare. The hair records the DNA it was refit to, which From offers next time; without one, the DNA the
+parent, Surface and widths go to the other character, in its units, and Attach Hair, Grow Hair and Eyelash
+Maker take it for that character's. **Result**: Replace, or a copy to compare, listed but not ticked. The hair records
+the DNA it was refit to, which From offers next time; without one, the DNA the
 character was assembled from. Roots more than 5 mm from the skin move with the whole head, and the status
 bar says how many.
 

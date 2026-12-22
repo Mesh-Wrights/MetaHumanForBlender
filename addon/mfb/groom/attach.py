@@ -452,17 +452,18 @@ def attach(context, arm, hairs: list, skin: str = "AUTO") -> tuple[dict, list[st
     return done, notes
 
 
-def moved(hair, src_mesh, dst_mesh, rig_name: str) -> None:
+def moved(hair, src_mesh, src_arm, dst_mesh, dst_arm) -> None:
     """The hair went from one character's skin to another's (Refit Groom): the skin it moves with now holds its rest
     position, and Detach gives back the new character's parent and surface."""
     if any(deforms_on_surface(m) for m in hair.modifiers):
         need_rest(dst_mesh)
     if is_attached(hair):
-        state = hair[PROP_ATTACH].to_dict()
-        for key in ("surface", "prev_surface", "parent"):
-            if state.get(key) == src_mesh.name:
-                state[key] = dst_mesh.name
-        state["rig"] = rig_name
+        state = _record(hair)
+        for key in ("prev_surface", "parent"):
+            was = _held(state, key)
+            if was in (src_mesh, src_arm):
+                _hold(state, key, dst_mesh if was == src_mesh else dst_arm)
+        state["rig"], state["surface"] = dst_arm.name, dst_mesh.name
         hair[PROP_ATTACH] = state
     release_rest(src_mesh)
 

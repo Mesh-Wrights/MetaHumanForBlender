@@ -124,10 +124,10 @@ def _has_head(obj) -> bool:
         return True                                    # a character still: make() says what's wrong
 
 
-def lashes_of(arm):
-    """The lashes object Make Eyelashes made for the rig `arm` (by its name, or its head when the rig was renamed),
-    or None."""
-    return next((o for o in bpy.data.objects if o.type == "CURVES" and PROP in o
+def lashes_of(arm, but=None):
+    """The lashes object (not `but`) Make Eyelashes made for the rig `arm` (by its name, or its head when the rig was
+    renamed), or None."""
+    return next((o for o in bpy.data.objects if o.type == "CURVES" and PROP in o and o != but
                  and (o[PROP].get("rig") == arm.name or (o.parent is not None and o.parent.parent == arm))), None)
 
 
@@ -366,6 +366,28 @@ def _add_to_exporter(context, obj) -> None:
     item.group_id = max(others) + 1 if others else 0
     item.group_name = GROUP_NAME
     item.guides = False
+
+
+def moved(lashes, src_arm, dst_arm, copied: bool) -> None:
+    """The lashes, or a copy of them, are on the character `dst_arm` now (Refit Groom): Make and Remove Eyelashes take
+    them for its lashes, unless it has some already, as it has where the copy is next to the lashes it was made from.
+    Its lash mesh is hidden in place of the other's."""
+    if PROP not in lashes:
+        return
+    state = lashes[PROP].to_dict()
+    hid = bool(state.get("hidden"))
+    if not copied:
+        _hide_lash_meshes(src_arm, lashes, False)
+        if state.get("rest"):
+            head = bpy.data.objects.get(state.get("head", ""))
+            if head is not None:
+                head[PROP_REST_BY] = True
+    if lashes_of(dst_arm, but=lashes) is not None:
+        del lashes[PROP]
+        return
+    lashes[PROP] = {"rig": dst_arm.name, "head": lashes.data.surface.name if lashes.data.surface else "", "hidden": []}
+    if hid:
+        _hide_lash_meshes(dst_arm, lashes, True)
 
 
 def remove(context, arm) -> bool:
