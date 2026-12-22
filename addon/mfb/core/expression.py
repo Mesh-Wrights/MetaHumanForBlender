@@ -129,9 +129,12 @@ def shapes_at_lod(dna: DNA, mesh_index: int, lod: int = 0) -> dict[int, np.ndarr
     return out
 
 
-def set_target_delta(dna: DNA, mesh_index: int, channel: int, dense: np.ndarray, eps: float = 1e-5) -> None:
-    """Store a dense delta as a sparse target (creating or removing the target as needed)."""
+def set_target_delta(dna: DNA, mesh_index: int, channel: int, dense: np.ndarray, eps: float | None = None) -> None:
+    """Store a dense delta as a sparse target (creating or removing the target as needed). A vertex that moves `eps`
+    or less, in the DNA's units, is left out: a ten-thousandth of a millimetre by default."""
     m = dna.meshes[mesh_index]
+    if eps is None:
+        eps = 1e-7 if dna.descriptor.translation_unit == "m" else 1e-5
     idx = np.nonzero(np.abs(dense).max(axis=1) > eps)[0].astype(np.uint32)
     for k, t in enumerate(m.blend_shapes):
         if t.channel == channel:
