@@ -1086,6 +1086,16 @@ def _undo(steps) -> None:
         raise first
 
 
+def _record_layer(context, arm, before, after, done, changed) -> None:
+    """Keep a saved edit as a layer to switch off, fade or remove later. The edit stands if that fails: say so."""
+    from . import edit_layers
+    try:
+        edit_layers.record(arm, before, after, done, sorted(changed - set(done)))
+    except Exception as exc:                        # noqa: BLE001 - only the layer is missing
+        print(f"[mfb] no edit layer recorded: {exc!r}")
+        _st(context).status += f" (no edit layer was recorded for it: {exc})"
+
+
 def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarray], message, pose=None,
                       bare: set | None = None, as_dna: bool = False, before=None) -> None:
     """Apply each target shape (world-space points) to its expression in `todo`'s order, then write the working
@@ -1117,12 +1127,14 @@ def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarr
         ex_commit(context, message(done, changed - set(done)) + _overlap_note(missed))
     except BaseException as exc:
         if pose_ui.commits != saved:                # the working copy has the edit: keep it everywhere
+            _record_layer(context, arm, backup, dna, done, changed)
             raise RuntimeError(f"The shapes were saved to the working copy, then this failed: {exc!r}") from exc
         _undo([journal and journal.restore,
                backup and (lambda: pose_ui.replace_dna(arm, "head", backup)),
                lambda: rig.forget(arm, "head"),
                lambda: _put_pose_state(arm, pose)])
         raise
+    _record_layer(context, arm, backup, dna, done, changed)
 
 
 class MFB_OT_expr_apply_mesh(_ExprOp):
@@ -2912,6 +2924,8 @@ class MFB_PT_expression(bpy.types.Panel):
             row.operator("mfb.expr_previews", text="Preview Downstream").selected_only = True
             op = row.operator("mfb.expr_previews", text="Unlocked Only"); op.unlocked_only = True
             row.operator("mfb.expr_delete_previews", text="", icon="TRASH")
+            from . import edit_layers
+            edit_layers.draw(layout, context)
 
 
 class MFB_PT_expression_helpers(bpy.types.Panel):
