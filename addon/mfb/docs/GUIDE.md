@@ -258,6 +258,15 @@ Unreal's groom attributes (cm, Y-up by default). Every strand carries its group'
 Guides must share a group ID with the hair they guide: Unreal does not import a group of guides
 on their own, so the exporter refuses that.
 
+## Hairstyle Library
+Inside the Groom Exporter. **Save Style** keeps the selected hair (one or more Curves objects) as a `.mfbhair`
+file in the styles folder (Preferences, or the add-on's user folder), with a rendered thumbnail: each strand by its
+root's UV on the MetaHuman head, which every MetaHuman head shares, its points in the skin's frame there, in metres,
+and its attributes and material names. **Add** puts the chosen style on the selected character's head (or the
+scene's only one), in its units: the strands grow from the same places, turned with the skin, and hair within
+**Fit Within** of the skin keeps its height above it. The new hair is a child of the head, with the head as its
+surface.
+
 ## Export to Unreal
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and
 `mfb_import_face_curves.py`. In Unreal, select the Animation Sequence (only that one: the script changes and
