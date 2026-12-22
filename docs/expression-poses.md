@@ -314,6 +314,10 @@ shapes at all: a sculpt then doesn't show in the game, while the joints still mo
 The LOD setting of the [Face Rig](face-rig.md) panel stays as it was. While the preview is on, that
 panel says which level of detail the face shows.
 
+On a character whose head and body share one skeleton, **Body LOD** and its **Preview**, under Game
+LOD, show the body at its game LOD instead: see [Body Game LOD](body-game-lod.md). One preview runs
+at a time, so starting the body's ends the face's, and the other way round.
+
 ## Find the poses where the skin breaks
 
 An edit can look right in the pose you made it in and break in another one: a sculpted smile that

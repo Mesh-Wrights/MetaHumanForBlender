@@ -89,6 +89,8 @@ knees in a few poses, and touch them up in the [Pose Editor](pose-editor.md) if 
 - **An animation made for the old body isn't adjusted.** Longer legs on the same walk slide on the
   ground: retarget the clip onto the new body with [Body Motion Retarget](motion-retarget.md).
 - [Export to Unreal](export-to-unreal.md) writes the new body DNA and the character FBX.
+- To see the body at the level of detail your game shows it at, open **Body Game LOD** inside this
+  panel: see [Body Game LOD](body-game-lod.md).
 
 ## If something doesn't work
 

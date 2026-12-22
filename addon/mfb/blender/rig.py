@@ -24,7 +24,7 @@ PROP_RIG = "mfb_rig"                # armature: True when RigLogic drives it
 PROP_BOARD_NAME = "mfb_board"       # armature -> face board object name
 PROP_AIM_NAME = "mfb_eye_aim"       # armature -> eye aim control (empty) name
 PROP_LOD = "mfb_rig_lod"
-PROP_LOD_PREVIEW = "mfb_game_lod_preview"   # armature, while the game LOD preview is on: {"lod", ...}
+PROP_LOD_PREVIEW = "mfb_game_lod_preview"   # armature, while the game LOD preview is on: {"lod", "kind", ...}
 PROP_PREVIEW_OWNER = "mfb_game_lod_owner"   # the preview's collection and meshes: the armature whose preview it is
 PROP_PREVIEWS = "mfb_game_lod_previews"     # scene: {preview id: armature} of the previews started in it
 PROP_PREVIEW_HIDDEN = "mfb_game_lod_hidden"  # object the preview hid: {"owner", "scene", "layer_ids", "selected"}
@@ -152,10 +152,16 @@ def preview_state(arm):
     return state if owner is False or owner == arm else None
 
 
+def preview_kind(state) -> str:
+    """Which rig a game LOD preview state shows at its LOD: "head" (the Expression Editor's) or "body" (Body Game
+    LOD). A state saved before the body had one is the face's."""
+    return str(state.get("kind", "head"))
+
+
 def rig_lod(arm, kind: str) -> int:
-    """The LOD RigLogic evaluates: the rig's LOD, or for the face the game LOD while that is previewed."""
+    """The LOD RigLogic evaluates: the rig's LOD, or the game LOD while the game LOD preview shows that rig."""
     preview = preview_state(arm)
-    if kind == "head" and preview:
+    if preview and preview_kind(preview) == kind:
         return int(preview["lod"])
     return int(arm.get(PROP_LOD, 0))
 
@@ -185,7 +191,8 @@ class _Runtime:
             dna = read_dna(self.path, geometry=False)
         self.dna = dna
         self.lod = rig_lod(arm, kind)
-        self.previewed = kind == "head" and preview_state(arm) is not None     # built for a game LOD preview
+        preview = preview_state(arm)
+        self.previewed = preview is not None and preview_kind(preview) == kind     # built for a game LOD preview
         self.written = None                 # (bone indices, location/rotation/scale rows) the rig last wrote
         self.rig = RigLogic(dna, self.lod)
         self.owner = _identity(arm)
@@ -645,10 +652,12 @@ def aim_points(arm) -> dict | None:
 
 def _write_outputs(arm, rt: _Runtime, res, write_raw: bool) -> None:
     pbs = arm.pose.bones
-    preview = preview_state(arm) if rt.kind == "head" else None
+    preview = preview_state(arm)
+    if preview is not None and preview_kind(preview) != rt.kind:
+        preview = None
     if preview is not None and not preview.get("wrote") and rt.lod == int(preview["lod"]):
         # the game LOD preview's first write. Bones RigLogic drives at LOD 0 (which has every LOD's joints) or at
-        # the character's own LOD, and not at the game LOD, go to rest as in the game, but bones the body rig
+        # the character's own LOD, and not at the game LOD, go to rest as in the game, but bones the other rig
         # drives; what it changes is kept for game_lod.stop to give back (for meshes, see _record_meshes).
         before = set()
         for lod in {0, int(arm.get(PROP_LOD, 0))} - {rt.lod}:
@@ -657,7 +666,8 @@ def _write_outputs(arm, rt: _Runtime, res, write_raw: bool) -> None:
         released = sorted(before - driven_bones(rt) - _other_bones(arm, rt.kind))
         preview["pose"] = {pbs[i].name: pose_transforms(pbs[i]) for i in sorted(driven_bones(rt) | set(released))}
         preview["released"] = [pbs[i].name for i in released]
-        preview["face_maps"] = face_maps(arm, rt)
+        if rt.kind == "head":
+            preview["face_maps"] = face_maps(arm, rt)
         preview["wrote"] = True
         for i in released:
             pbs[i].location = (0.0, 0.0, 0.0)
