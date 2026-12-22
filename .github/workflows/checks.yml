@@ -125,6 +125,9 @@ jobs:
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: Groom Check rules
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/groom_check_core_test.py
       - name: Grow Hair maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/hair_regions_core_test.py
@@ -215,6 +218,9 @@ jobs:
       - name: Groom Exporter
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_test.py -- "$env:OUT\groom"
+      - name: Groom Check
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_check_test.py -- "$env:OUT\groom_check"
       - name: Preferences
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_prefs_test.py

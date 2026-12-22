@@ -414,6 +414,13 @@ and name. The region goes into a vertex group on the head (`MFB Hair <Region>`):
 Hair grows from it, **Reset Region** draws it again. Growing the same style again replaces that hair. Dense hair
 shows a **Viewport Share** of its strands; Export Groom writes them all.
 
+**Groom Check** (Check, above Export Groom) lists one line per check for the ticked hair: groups
+(guides alone, names), strand and point counts (Unreal keeps 255 points of a strand), strand
+shape, roots farther from the skin than 4 mm (Epic's MetaHuman verification), strands under the
+skin, width, root UVs and size. Short hair such as peach fuzz gets tighter limits; every limit can
+be changed. Select selects a line's hair, and its strands in Curves Sculpt Mode. Export Groom runs
+the check too and reports what it found, but never stops for it.
+
 ## Export to Unreal
 **Import Animation** (Animation Round Trip) brings animation from Unreal onto the character: a face
 curves file (`mfb_export_face_curves.py` writes one from an Animation Sequence in Unreal; **Save Unreal

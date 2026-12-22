@@ -9,6 +9,7 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
 from . import attach as gattach
+from . import check as gcheck
 from . import export as gexport
 from . import presets
 
@@ -173,13 +174,19 @@ class MFB_OT_groom_export(bpy.types.Operator, ExportHelper):
         if not s.items:
             refresh(context)
         s.filepath = self.filepath
+        entries, opts = entries_from_settings(s), options_from_settings(s)
+        found = gcheck.at_export(context, entries, opts) if entries else ""
         try:
-            rep = gexport.export_grooms(context, entries_from_settings(s), self.filepath, options_from_settings(s))
+            rep = gexport.export_grooms(context, entries, self.filepath, opts)
         except (ValueError, RuntimeError) as exc:
+            if found:
+                self.report({"WARNING"}, found)
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
         for w in rep.warnings:
             self.report({"WARNING"}, w)
+        if found:
+            self.report({"WARNING"}, found)
         self.report({"INFO"}, f"Exported {rep.strands} strands in {len(rep.grooms)} grooms to "
                               f"{Path(self.filepath).name}")
         return {"FINISHED"}
@@ -328,6 +335,7 @@ class MFB_PT_groom(bpy.types.Panel):
         layout.prop(s, "up_axis", expand=True)
         layout.prop(s, "unit_scale")
         layout.prop(s, "filepath")
+        gcheck.draw(layout, context)
         layout.operator("mfb.groom_export", icon="EXPORT")
 
 
