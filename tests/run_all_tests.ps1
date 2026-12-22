@@ -62,6 +62,8 @@ Run-Suite "Head normals (Blender)" { & $blender -b --factory-startup --python te
 Run-Suite "Neck seam (Blender)" { & $blender -b --factory-startup --python tests\blender_neck_seam_test.py -- "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" "$out\neck_seam" }
 Run-Suite "Body Shape maths" { & $py tests\body_core_test.py "$arch\SKM_Body.dna" }
 Run-Suite "Body Shape (Blender)" { & $blender -b --factory-startup --python tests\blender_body_shape_test.py -- "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" "$out\body_shape" }
+Run-Suite "Finger Controls maths" { & $py tests\fingers_core_test.py "$arch\SKM_Body.dna" }
+Run-Suite "Finger Controls (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_fingers_test.py -- $arch "$out\fingers" }
 Run-Suite "Fit Report maths" { & $py tests\fit_core_test.py $tmpl "$arch\SKM_Face.dna" }
 Run-Suite "Fit Report (Blender)" { & $blender -b --factory-startup --python tests\blender_fit_report_test.py -- $tmpl "$out\fit_report" }
 Run-Suite "Wrap maths" { & $py tests\wrap_core_test.py "$arch\SKM_Face.dna" $tmpl }

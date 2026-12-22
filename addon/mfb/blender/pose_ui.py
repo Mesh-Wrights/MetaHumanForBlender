@@ -303,7 +303,7 @@ def driver_target_now(arm, dna, si) -> np.ndarray:
     out = []
     for joint in E.solver_drivers(dna, si):
         pb = arm.pose.bones.get(joint)
-        q = pb.matrix_basis.to_quaternion() if pb else Quaternion()
+        q = rig.joint_rotation(pb) if pb else Quaternion()      # with its Finger Controls' turn
         out += [q.x, q.y, q.z, q.w]
     return np.array(out, np.float32)
 

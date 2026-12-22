@@ -4,6 +4,7 @@ Brings the MetaHuman workflow to Blender: Character Assembler, Expression
 Editor, Pose Editor and Groom Exporter, on our own DNA reader/writer and RigLogic.
 """
 
+from .blender import fingers
 from . import groom
 from .blender import (bake, batch_export, bind, body_ui, export_ue, expression_ui, fit_report, garment, hidden_skin,
                       menu, penetration, pose_ui, pushout, refit, rig, texture_transfer, ui, unreal_check, updates,
@@ -11,6 +12,8 @@ from .blender import (bake, batch_export, bind, body_ui, export_ue, expression_u
 
 _MODULES = (menu, updates, ui, bind, garment, refit, penetration, pushout, hidden_skin, rig, bake, pose_ui,
             expression_ui, body_ui, fit_report, wrap, texture_transfer, unreal_check, export_ue, batch_export, groom)
+
+_MODULES += (fingers,)          # Finger Controls: its panel sits under Body Shape (body_ui), registered first
 
 
 def register():
