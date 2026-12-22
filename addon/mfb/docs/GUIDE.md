@@ -24,6 +24,18 @@ preferences).
    collection), meshes, shape keys, skin weights, materials with wrinkle maps, the face board,
    eye aim controls, and live RigLogic for face and body (correctives and twist joints).
 
+**Unreal Look** (under Character Assembler): **Simple** / **Unreal** per character swaps in preview materials
+close to Unreal's and back: skin with light scattering at the size of skin, two specular lobes, a light sheen
+and the cavity map on specular and roughness (base colour, normal and wrinkle maps as before); eyes with a
+clear coat at the cornea's IOR and the iris sunk with a bump; wet teeth; lashes cut out by their strand mask;
+hair curves on the character with Principled Hair BSDF (Cycles) in their material's colour and a stand-in for
+EEVEE; eye shell, eye edge and cartilage hidden. Each slot's own material comes back on Simple, unless it was
+changed meanwhile (then it stays, named). **Light Setup**: Studio, Outdoor or Dark lights (collection `MFB
+Unreal Look Lights`) and a world of their own, with the ACES view transform (Unreal's tonemapper matches ACES)
+and exposure 0; **Scene** gives back the world and colour settings and removes them. Also as **Unreal Look**
+under Advanced → Build. It approximates: the export has no specular, roughness, fuzz or scatter maps, so those
+are fixed values; Unreal's eye refraction is a coat and a bump here. Slower than the simple look in EEVEE: use
+Simple while sculpting.
 **Bind to Body** (under Character Assembler): skins the selected meshes (clothes, hair,
 jewellery) to the rig with the body's weights, from the nearest point on the body. Options:
 **Copy From Head Too** (face joints; Combine Skeletons), **Hair** (none, a vertex group, or whole
@@ -82,6 +94,26 @@ removes it with. Select the whole outfit but its see-through garments, in the re
 Weight Paint, and check cuffs, neckline, waist and see-through parts in other poses. Run it again after
 you reshape a garment: the earlier mark's group stays beside the new one (`MFB Hidden Skin.001`) unless
 **Replace** is ticked.
+**Nails and Palms** (under the Character Assembler): paints nail polish (**Plain**, **French**, **Two Colour**,
+**Chipped**, **Natural**) on the **Fingernails** and **Toenails**, and tints the **Palms** and **Soles**, on a copy of
+the body's base colour texture: `<material>_nails_basecolor.png` in `textures/` next to the .blend, which the body
+material shows through an added node. The nails are found on the character's own LOD 0 body at each Apply, from its
+finger and toe joints, skin weights and UVs; nothing comes from Epic's textures. **Coverage**, **Tip** and **Accent
+Nails** shape the polish; **Gloss** sets its roughness in Blender through the nail mask
+(`<material>_nails_mask.png`). Each Apply paints from the original texture. **Restore** removes the added nodes;
+`Body_Basecolor` is never overwritten. Export to Unreal writes the painted texture and the mask beside the FBX:
+the colour reaches Unreal, the gloss doesn't.
+
+**Extra Bones** (under Character Assembler): bones of your own on the character (ears, horns, a tail, a
+ponytail), out of the DNA files. **Add Bones** with a preset (Ears, Horns, Tail, Ponytail, Custom): name
+(`<name>_01`..., `_l`/`_r` for a pair), the joint it hangs from, bones, length, start (from the joint, or
+the 3D cursor), direction, curl, pair. **Bind Selected** skins the selected meshes to a chain by how far
+along it each vertex is (the part before its start on its joint; **Blend** 0 for rigid pieces); for a pair
+by the side of the character. **Drive** turns a bone with a face expression's raw attribute (degrees at
+1). **Remove Bones**: the bound meshes follow its joint. The bones go with their joint when Body Shape
+moves it. Export to Unreal keeps them with Body Only too and, with **Extra Bones Part**, writes their
+meshes to `<name>_extra_part.fbx` (the skeleton plus the extra bones) for a component of its own in
+Unreal (Copy Pose From Mesh from the body).
 
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on
@@ -257,6 +289,21 @@ right are the character's. The three *open mouth* points go together: all three,
 | `ear_back_r` | Right ear: rearmost point | optional |
 | `ear_lobe_r` | Right ear: bottom of the lobe | optional |
 
+## Photo Match
+Line up a camera with each photo of a person, to sculpt their likeness. Pick the head's LOD 0 in
+**Head** (empty: the Expression Editor's head), **Add Photo** (a camera with the photo as its
+background image, in the **Photo Match** collection; the render takes the photo's size), then
+**Place Points** and click the points it asks for on the photo, in the camera view (left and right
+are the person's own; arrow keys skip, <kbd>Delete</kbd> removes, <kbd>Enter</kbd> finishes). From
+5 points (4 with **Keep Lens**) the camera's place and focal length are solved after each click,
+and the fit is given in pixels. **Solve Camera** solves again, after sculpting say. **Opacity** and
+the menu next to it fade the photo over the head or put it behind. Click a photo's name to look
+through its camera. Each point is a vertex of the head's LOD 0 (their keys and vertices
+are on the guide's Photo Match page). From a script: `photo_match.add_photo(context, path, head)`,
+`photo_match.set_points(camera, {key: (u, v)})` in pixels from the photo's top-left corner, then
+`bpy.ops.mfb.photo_solve()`. Only use photos you have the right to use; nothing leaves the
+computer.
+
 ## Body Shape
 Resculpt the body's LOD 0 mesh (its Basis; same vertices), go back to Object Mode, then **Apply
 Body**: the body DNA gets the shape.
@@ -286,6 +333,17 @@ scene's range with what the sliders give (once, without keys, when nothing of th
 then removes the sliders; do it before exporting the animation. **Remove** takes them off without
 baking. Body animation doesn't reach Unreal yet.
 
+## Hand Poses
+Pick a pose (Rest, Relaxed, Fist, Point, Open, Pinch, Thumbs Up, Cylinder, Ball or Flat Grip, then
+your own), the hand (**Left**, **Right**, **Both**: the other hand gets it mirrored) and a
+**Strength** (from the hand's current pose: 1 gives the pose), then **Apply**, or **Apply and Key**
+to key the finger joints' rotations at the current frame. Only the 15 finger joints of a hand turn,
+from their rest pose in their own frames, so a pose works on any MetaHuman body; the live body rig
+moves the hand's helper joints. **Save Pose** stores a hand's pose in your pose file
+(`hand_poses.json` in Blender's config folder, or the file picked in the panel); **Remove**,
+**Export Poses** and **Import Poses** (JSON, to share) change that file at once, without undo. For
+animation in Blender: body animation doesn't go to Unreal yet.
+
 ## Pose Editor
 - **Unpack RigLogic** for the body (or the neck correctives of the head).
 - Pick a solver and a pose; **Edit Selected** poses the drivers and holds the rig still; move the
@@ -298,10 +356,10 @@ baking. Body animation doesn't reach Unreal yet.
 Each edit writes a new working copy of the DNA next to the .blend (`<name>_edit.dna`, then
 `<name>_edit_2.dna`…), which the live rig reads. A copy is never written again, so <kbd>Ctrl+Z</kbd>
 gives back the DNA with the scene, and **Save Copy** or a `.blend1` backup keeps the DNA it was saved
-with. Copies add up (50 to 65 MB each for a MetaHuman Creator head) and are never deleted. The
-armature's custom properties name the DNA files it still uses: `mfb_head_dna`, `mfb_body_dna`,
-`mfb_dna_path`, those ending in `_original` and `mfb_wrap_from`. With Blender closed, a copy no armature of any of your .blend
-files or backups names can go; if unsure, keep it.
+with. Copies add up (50 to 65 MB each for a MetaHuman Creator head) and are never deleted by an edit:
+**Clean Up DNA Copies** moves the ones no file uses any more out of the way. The armature's custom
+properties name the DNA files it uses: `mfb_head_dna`, `mfb_body_dna`, `mfb_dna_path`, those ending in
+`_original` and `mfb_wrap_from`.
 
 ## DNA History
 - **Save Version** copies the character's head and body DNA, with a note, into `DNA History` next to the
@@ -325,6 +383,26 @@ Unreal's groom attributes (cm, Y-up by default). Every strand carries its group'
 (`groom_group_name`; the group ID when it has no name), which Unreal shows as the group's name. Presets save and load the settings.
 Guides must share a group ID with the hair they guide: Unreal does not import a group of guides
 on their own, so the exporter refuses that.
+**Attach Hair** ties the selected hair to the selected character's LOD 0 head or body (Auto: the
+one most roots are nearest at rest): it sets the hair's surface and UV map, stores each root's UV
+(`surface_uv_coordinate`), turns on the mesh's Rest Position and adds a modifier with Blender's
+Deform Curves on Surface first in the stack, so the strands follow blend shapes and joints. A
+surface deform modifier the hair already had is turned off. **Viewport Strands** thins attached
+hair in the viewport only. **Detach** puts back the parent, surface, UVs and modifiers. Export
+writes attached hair at rest.
+
+**Refit Groom** moves the selected hair with the skin it grows from: after the head or the body changed
+shape (Neutral From Mesh, Any Topology, Apply Neutral, Body Shape), with **From** set to *Skin As It Was*
+and the DNA file the skin had, or onto another character of the same topology (*Another Character*). The
+skin is the LOD 0 head, or the LOD 0 body for body hair (**Skin**: Auto takes the hair's Surface), at rest.
+Each root keeps its place on the skin, by its surface UV or its nearest point, and its height above it;
+each strand turns with the skin around its root, then, over **Follow Skin For** (30 mm), with the whole
+head, so long hair moves as one piece. Segments keep their lengths. Points that end up under the skin are
+lifted out to **Lift Gap** (0.2 mm); points that were under it before stay. Between characters the hair's
+parent, Surface and widths go to the other character, in its units. **Result**: Replace, or a copy to
+compare. The hair records the DNA it was refit to, which From offers next time; without one, the DNA the
+character was assembled from. Roots more than 5 mm from the skin move with the whole head, and the status
+bar says how many.
 
 ## Export to Unreal
 **Import Animation** (Animation Round Trip) brings animation from Unreal onto the character: a face
@@ -364,7 +442,9 @@ DNA's joints and hierarchy, without the face joints, for clothes that follow the
 (`metahuman_base_skel`); vertices left without weights are reported. With skin marked by Find Covered
 Skin, the mask `<name>_body_hidden_faces.png` is written too, when every garment it was made with is exported
 with its skinning: in Unreal, turn the texture's sRGB off and set it as the clothing item's Body Hidden Face Map
-Texture (MetaHuman clothing items only, not a garment added by hand to a Blueprint). The export works on
+Texture (MetaHuman clothing items only, not a garment added by hand to a Blueprint). When the body shows a
+texture painted by Nails and Palms, `<name>_body_basecolor.png` and `<name>_body_nail_mask.png` are written too.
+The export works on
 copies: the scene is left unchanged. Every DNA file it reads, the one that names each mesh's morph
 targets included, is read before the first file is written: one that can't be read stops the export with
 nothing written. With Face Animation Curves on, a character without a head gets the warning *No face curves
@@ -390,6 +470,32 @@ relative to the open file is kept as the full path it names. The exporting Blend
 ends with Blender if it crashes, and what a batch leaves behind then is removed by the next one, except a
 backup of a character's earlier files. In a script, `bpy.ops.mfb.batch_export()` raises a `RuntimeError` when no
 file could be exported.
+
+**Send to Unreal** (under Export to Unreal; off until **Allow Send to Unreal** is on in the add-on's preferences)
+exports the character into the open Unreal project's `Saved/MetaHumanForBlender/<name>/` and has the editor import
+it, through Unreal's Python remote execution (Enable Remote Execution in the project's Python settings), only with
+an editor on this computer. Into `<Folder>/<name>/` the character FBX becomes the skeletal mesh `<name>`, the head
+DNA goes on it (the body DNA without a head), and the face curves go on the Animation Sequence `<name>_FaceAnim`;
+sending again updates the same assets, sets the animation's length to the new curves and removes face curves it
+no longer has. **Unreal Project** picks the editor by its project (empty: the only one open; the search button
+fills it in). Unreal checks first that no asset in the folder has unsaved changes, and changes nothing if one
+has; it closes asset editors open on what it updates, and saves what it changed. Blender waits on a thread, so
+it stays usable; Esc stops waiting. `ue/mfb_unreal_sync.py` is the script the editor runs.
+## Clean Up DNA Copies
+Lists the DNA files of a folder (empty: the open file's) with the .blend files that use them. **Scan**
+reads every .blend file and backup (`.blend1`, ...) in the folder, and in its sub-folders with **Read
+Sub-folders Too**, compressed ones included, without opening them in Blender; Blender stays usable and
+**Cancel** stops it. A DNA file counts as used where a file holds its name (in any folder: a file moved
+since, or one naming a copy of that name elsewhere, keeps it), and so does what the open file names now,
+saved or not, and every copy this Blender session made or saw, as undo can go back to it (free after a
+restart). Each row says *in use* (by which files), *only by backups* (kept, so the backups still open),
+*not used* by the files read, or *not a working copy* (any DNA file not named `<name>_edit.dna` or
+`<name>_edit_<n>.dna`, left alone). **Move Unused** moves the working copies not used to `Unused DNA`
+in that folder, after a confirm, and says how much space that frees: nothing is deleted, and a name
+already there gets a number. It moves nothing when a .blend file couldn't be read (named in the list),
+when the folder has no .blend file, or when a .blend file was saved, added or removed since the scan.
+Close any other Blender with a file of the folder open first: its unsaved changes and undo steps aren't
+on disk. A .blend file in another folder can still use a copy by its full path; the scan can't see it.
 
 ## Not included
 - Machine-learning joint matching (needs Epic's model, which cannot be redistributed).

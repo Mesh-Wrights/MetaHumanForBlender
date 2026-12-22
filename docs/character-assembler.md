@@ -30,7 +30,8 @@ which opens it as a floating panel. Work in **Object Mode**.
 4. **Open Advanced** if you need more control:
    - Set the DNA and texture paths by hand, or use **Load MetaHuman Folder**.
    - Choose the name, which LODs to build, and single meshes.
-   - Switch blend shapes, the face board, materials or the light rig on or off.
+   - Switch blend shapes, the face board, materials or the light rig on or off. Tick **Unreal Look**
+     to show the character with the [Unreal Look](unreal-look.md) at once.
    - Build into a new scene, or choose the scene units.
 5. **Click Assemble.** The status bar says *Assembled &lt;name&gt;: &lt;N&gt; meshes in &lt;t&gt;s*.
 
@@ -42,7 +43,8 @@ which opens it as a floating panel. Work in **Object Mode**.
 
 - **The armature:** the face joints are in a hidden bone collection called *Face Joints*.
 - **The meshes:** with shape keys and skin weights.
-- **Materials:** with wrinkle maps.
+- **Materials:** with wrinkle maps. To see the skin, eyes and hair close to how Unreal shows them,
+  use [Unreal Look](unreal-look.md).
 - **The face board and eye aim controls.**
 - **A live rig:** RigLogic drives the face and body, including the correctives and twist joints,
   so the character moves the way it does in Unreal.
@@ -393,6 +395,52 @@ rotation in the pose. To put the joint at that rotation, select the pose in the
 [Pose Editor](pose-editor.md) and click **Edit Selected** (then **Finish Editing**). That is also an
 easy way to pose the body exactly for step 2.
 
+## Add ears, horns or a tail: Extra Bones
+
+MetaHumans have a fixed skeleton. **Extra Bones** adds bones of your own to an assembled character,
+for fantasy characters, animals and accessories that move: ears, horns, a tail, a ponytail. They
+stay out of the DNA files, so MetaHuman Creator still gets the joints it expects, and Export to Unreal
+writes them with the meshes bound to them. Open **Extra Bones** under **Character Assembler**.
+
+1. **Click Add Bones** and pick a preset: **Ears**, **Horns**, **Tail**, **Ponytail**, or **Custom**.
+   A dialog shows what the preset sets, to change before the bones are made:
+   - **Name:** the bones are named `<name>_01`, `<name>_02`…, with `_l` and `_r` for a pair.
+   - **Attach To:** the joint the chain hangs from (the head, the pelvis…).
+   - **Bones** and **Length (m):** how many bones, and how long the chain is.
+   - **Start (m):** where the chain starts, from that joint (X: the character's left, Y: back,
+     Z: up). Or tick **Start at 3D Cursor** and place the cursor first.
+   - **Direction**, **Curl (°)** and **Bend Toward:** where the chain points, how far it bends
+     over its length, and toward where.
+   - **Pair:** a chain on each side, the right one mirroring the left.
+
+   Click **OK**. The bones are in the rig's **Extra Bones** bone collection; move or turn them in
+   Edit Mode as you like.
+2. **Bind the mesh.** Select the tail (or ears, or horns) in Object Mode and click **Bind Selected**
+   under the chain's name. Each vertex takes its weights by how far along the chain it is, fading
+   from bone to bone; the part before the chain's start follows the joint it hangs from. For a pair,
+   the vertices on the character's left follow the left chain. **Blend** sets how smoothly the
+   weight passes on: at 0 each vertex follows one bone, for rigid pieces such as horns. The mesh's
+   other weights on the rig's bones are replaced. Paint the weights further in Weight Paint if you
+   like.
+3. **Animate the bones** in Pose Mode as any other bone: the face and body rigs leave them alone.
+4. **Let an expression move a bone (optional).** Click **Drive** under the chain, and pick the
+   **Bone**, the **Expression** (`browDownL`, `jawOpen`…: the face's raw attributes), the **Axis**
+   and the **Turn (°)** at the expression's full value. Ears that drop when the character frowns:
+   an ear's first bone, `browDownL`, X, -40°. The bone follows the face as the Face Board or the
+   raw attributes set it. The drives are listed under the chain; **X** removes one.
+
+**Remove Bones** (the **X** beside the chain's name) takes the chain off: the meshes bound to it
+follow its joint from then on, their weights on the chain moving there, and its drives and keys go.
+
+When **Body Shape** moves the body's joints, bones you added under a joint move with it.
+
+In Unreal, see [Extra bones in Unreal](export-to-unreal.md#extra-bones-in-unreal).
+## Paint the nails: Nails and Palms
+
+**Nails and Palms** (under the Character Assembler) paints nail polish on the fingernails and
+toenails, and tints the palms and soles, on a copy of the body's base colour texture. Each nail is
+found on the body for you. See [Nails and Palms](nails-and-palms.md).
+
 ## If something doesn't work
 
 - **"... isn't bound to a body rig that runs"** (Sculpt Garment). Bind the garment with Bind to Body to
@@ -440,6 +488,13 @@ easy way to pose the body exactly for step 2.
   - *shape keys … are masked by vertex groups named after joints*: rename those groups, since
     binding replaces the groups named after joints;
   - *has a scale of zero*: fix the mesh's or the rig's scale.
+- **Add Bones refuses.** Nothing is added. *has a chain named … already* or *has a bone named …
+  already*: choose another **Name**, or remove that chain first. *can't name bones*: use letters,
+  digits and `_`, starting with a letter; names starting with `FACIAL_` or `CTRL_` are the face
+  rig's. *has no joint …*: pick a joint of the rig in **Attach To**. *Playing baked animation*:
+  un-bake first.
+- **Drive Bone refuses.** Only bones made with Add Bones can be driven, by an expression of the
+  character's face: assemble the character with its head.
 - **Bind to Garment is greyed out.** Select the pieces, then the garment last, in Object Mode.
   **Update** needs a piece, or a garment that has pieces, in the selection.
 - **Refit to Character refuses.** Nothing is made. Fix what the status bar names, then refit again:

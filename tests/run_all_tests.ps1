@@ -67,12 +67,18 @@ Run-Suite "Body Shape maths" { & $py tests\body_core_test.py "$arch\SKM_Body.dna
 Run-Suite "Body Shape (Blender)" { & $blender -b --factory-startup --python tests\blender_body_shape_test.py -- "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" "$out\body_shape" }
 Run-Suite "Finger Controls maths" { & $py tests\fingers_core_test.py "$arch\SKM_Body.dna" }
 Run-Suite "Finger Controls (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_fingers_test.py -- $arch "$out\fingers" }
+Run-Suite "Hand Pose maths" { & $py tests\hand_pose_core_test.py }
+Run-Suite "Hand Poses (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_hand_pose_test.py -- $arch "$out\hand_pose" }
 Run-Suite "Fit Report maths" { & $py tests\fit_core_test.py $tmpl "$arch\SKM_Face.dna" }
 Run-Suite "Fit Report (Blender)" { & $blender -b --factory-startup --python tests\blender_fit_report_test.py -- $tmpl "$out\fit_report" }
 Run-Suite "Wrap maths" { & $py tests\wrap_core_test.py "$arch\SKM_Face.dna" $tmpl }
 Run-Suite "Wrap any topology (Blender)" { & $blender -b --factory-startup --python tests\blender_wrap_test.py -- $tmpl "$out\wrap" "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" }
 Run-Suite "Transfer Texture maths" { & $py tests\texture_core_test.py }
 Run-Suite "Transfer Texture (Blender)" { & $blender -b --factory-startup --python tests\blender_texture_transfer_test.py -- "$arch\SKM_Face.dna" "$out\texture_transfer" }
+Run-Suite "Photo Match maths" { & $py tests\photo_match_core_test.py }
+Run-Suite "Photo Match (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_photo_match_test.py -- "$arch\SKM_Face.dna" "$out\photo_match" }
+# opens a Blender window (a display is needed, so not in CI)
+Run-Suite "Photo Match Place Points (window)" { & $blender --factory-startup --enable-event-simulate --python tests\blender_photo_match_window_test.py -- "$arch\SKM_Face.dna" "$out\photo_match_window" }
 Run-Suite "Wrinkle Map Baker maths" { & $py tests\wrinkles_core_test.py }
 Run-Suite "Wrinkle Map Baker (Blender)" { & $blender -b --factory-startup --python tests\blender_wrinkle_baker_test.py -- "$arch\SKM_Face.dna" "$out\wrinkle_baker" }
 Run-Suite "Working DNA (Blender)" { & $blender -b --factory-startup --python tests\blender_working_dna_test.py -- "$arch\SKM_Face.dna" $tmpl "$out\working_dna" }
@@ -104,9 +110,16 @@ Run-Suite "Push Out maths" { & $py tests\pushout_core_test.py }
 Run-Suite "Push Out (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_pushout_test.py -- $arch "$out\pushout" }
 Run-Suite "Hidden Skin maths" { & $py tests\hidden_skin_core_test.py }
 Run-Suite "Hidden Skin (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_hidden_skin_test.py -- $arch "$out\hidden_skin" }
+Run-Suite "Nails and Palms maths" { & $py tests\nails_core_test.py "$arch\SKM_Body.dna" }
+Run-Suite "Nails and Palms (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_nails_test.py -- $arch "$out\nails" }
 Run-Suite "Garment Refit maths" { & $py tests\refit_core_test.py }
 Run-Suite "Refit to Character (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_refit_test.py -- $arch }
+Run-Suite "Groom Refit maths" { & $py tests\groom_refit_core_test.py }
+Run-Suite "Refit Groom (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_groom_refit_test.py -- $arch }
 Run-Suite "Unreal export (Blender)" { & $blender -b --factory-startup --python tests\blender_export_test.py -- $arch "$out\ue_export" $tmpl }
+Run-Suite "Extra Bones maths" { & $py tests\extra_bones_core_test.py }
+Run-Suite "Extra Bones (Blender)" { & $blender -b --factory-startup --python tests\blender_extra_bones_test.py -- $arch "$out\extra_bones" }
+Run-Suite "Send to Unreal (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_sync_test.py -- $arch "$out\unreal_sync" }
 Run-Suite "Animation Round Trip maths" { & $py tests\anim_import_core_test.py "$out\anim_import" }
 Run-Suite "Unreal face curves export script" { & $py tests\ue_export_face_curves_test.py "$out\ue_export_face_curves" }
 Run-Suite "Animation Round Trip (Blender)" { & $blender -b --factory-startup --python tests\blender_anim_round_trip_test.py -- $arch "$out\anim_round_trip" }
@@ -115,6 +128,13 @@ Run-Suite "Batch Export (Blender)" { & $blender -b --factory-startup --python-ex
 Run-Suite "Batch Export (window)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_batch_export_window_test.py -- "$out\batch_window" }
 Run-Suite "Unreal face curves script" { & $py tests\face_curves_script_test.py }
 Run-Suite "Unreal Check rules" { & $py tests\unreal_check_core_test.py }
+Run-Suite "Send to Unreal link and Unreal script" { & $py tests\unreal_sync_core_test.py }
 Run-Suite "Unreal Check (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_check_test.py -- $arch "$out\unreal_check" $tmpl }
+Run-Suite "Unreal Look maths" { & $py tests\look_core_test.py }
+Run-Suite "Unreal Look (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_look_test.py -- $arch "$out\look" }
+Run-Suite "Attach Hair maths" { & $py tests\hair_attach_core_test.py }
+Run-Suite "Attach Hair (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_attach_hair_test.py -- $arch "$out\attach_hair" $tmpl }
+Run-Suite "Clean Up DNA rules" { & $py tests\dna_cleanup_core_test.py }
+Run-Suite "Clean Up DNA (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_dna_cleanup_test.py -- "$out\dna_cleanup" $arch }
 Run-Suite "Pose Stress Test maths" { & $py tests\stress_core_test.py $tmpl "$arch\SKM_Body.dna" }
 Run-Suite "Pose Stress Test (Blender)" { & $blender -b --factory-startup --python tests\blender_stress_test.py -- $tmpl "$arch\SKM_Body.dna" "$out\stress" }
