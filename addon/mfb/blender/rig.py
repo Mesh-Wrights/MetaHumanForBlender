@@ -10,7 +10,7 @@ from contextlib import contextmanager
 
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 from . import meshio as MIO
 from ..core.riglogic import RigLogic
@@ -375,13 +375,41 @@ def _release_bones(arm, old: _Runtime, new: _Runtime) -> None:
         pbs[i].scale = (1.0, 1.0, 1.0)
 
 
+TURN_PREFIX = "MFB Finger "        # name of the Transformation constraints Finger Controls (fingers.py) turn joints with
+
+
+def added_turn(pb):
+    """The rotation (a 3x3 Matrix) that the add-on's turn constraints (Finger Controls: Transformation constraints
+    named TURN_PREFIX..., in local space, after the joint's own rotation) add to a joint, or None without one. Their
+    angle is the driven value Blender left on the constraint at its last evaluation."""
+    out = None
+    for con in pb.constraints:
+        if (con.type != "TRANSFORM" or not con.name.startswith(TURN_PREFIX) or con.mute or con.influence <= 0.0
+                or con.map_to != "ROTATION" or con.mix_mode_rot != "AFTER" or con.owner_space != "LOCAL"):
+            continue
+        order = con.to_euler_order if con.to_euler_order != "AUTO" else "XYZ"
+        r = Euler((con.to_min_x_rot, con.to_min_y_rot, con.to_min_z_rot), order).to_matrix()
+        if con.influence < 1.0:
+            r = Quaternion().slerp(r.to_quaternion(), con.influence).to_matrix()
+        out = r if out is None else out @ r
+    return out
+
+
+def joint_rotation(pb) -> Quaternion:
+    """A joint's rotation relative to its rest frame, as RigLogic reads it: the pose bone's own, and the turns of its
+    Finger Controls after it (added_turn), so the hand's helper joints follow the sliders too."""
+    q = pb.matrix_basis.to_quaternion()
+    turn = added_turn(pb)
+    return q if turn is None else (q.to_matrix() @ turn).to_quaternion()
+
+
 def read_quats(arm, rt: _Runtime) -> np.ndarray:
-    """Driver joint rotations relative to their neutral (rest) frame, as (x, y, z, w)."""
+    """Driver joint rotations relative to their neutral (rest) frame, as (x, y, z, w) (joint_rotation)."""
     out = np.tile(np.float32([0, 0, 0, 1]), (len(rt.quat_bones), 1))
     pbs = arm.pose.bones
     for i, b in enumerate(rt.quat_bones):
         if b >= 0:
-            q = pbs[b].matrix_basis.to_quaternion()
+            q = joint_rotation(pbs[b])
             out[i] = (q.x, q.y, q.z, q.w)
     return out
 

@@ -320,6 +320,19 @@ Body**: the body DNA gets the shape.
   world space.
 - Each apply writes a working copy of its own, so undo gives back the DNA too.
 
+**Finger Controls** (under Body Shape): **Add Finger Controls** puts sliders on each hand, custom
+properties of `hand_l` and `hand_r` that key like any property: **Curl** (−0.25 to 1) and **Spread**
+(−1 to 1) per finger, **Fist**, **Spread All** and **Thumb Across**. A Curl bends a finger's three
+joints together, the last two a little less than the first; a hand slider adds to the finger's own, up
+to its range. The axis each joint turns on is read from the body's joint frames. Each turn is a
+Transformation constraint (`MFB Finger …`) driven by a plain expression, so it plays with the add-on
+off; it comes after the joint's own rotation, so keys and a Hand Pose Library pose on the fingers add up
+with the sliders. The body rig reads the turned joints: the hand's helper joints follow. **Key Sliders**
+keys them all at the current frame. **Bake to Bones** keys the finger joints on every frame of the
+scene's range with what the sliders give (once, without keys, when nothing of the hands is animated),
+then removes the sliders; do it before exporting the animation. **Remove** takes them off without
+baking. Body animation doesn't reach Unreal yet.
+
 ## Hand Poses
 Pick a pose (Rest, Relaxed, Fist, Point, Open, Pinch, Thumbs Up, Cylinder, Ball or Flat Grip, then
 your own), the hand (**Left**, **Right**, **Both**: the other hand gets it mirrored) and a
