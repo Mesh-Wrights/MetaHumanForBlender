@@ -6,7 +6,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 1. [**Character Assembler**](character-assembler.md): bring a MetaHuman into Blender, with a live
    face and body rig; dress it, and add bones of your own (ears, horns, a tail) with
    [**Extra Bones**](character-assembler.md#add-ears-horns-or-a-tail-extra-bones).
-2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves.
+2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves, or
+   [import an iPhone Live Link Face recording](face-rig.md#import-a-live-link-face-recording).
 3. **Expression Editor**, one page per tab:
    - [**Neutral Pose**](neutral-pose.md): reshape the face at rest; joints and lower LODs follow.
    - [**Expression Poses**](expression-poses.md): change how each expression moves the face.
@@ -18,7 +19,7 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 6. [**DNA History**](dna-history.md): save versions of a character's DNA and put one back in the scene.
 7. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
 8. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
-   animation back to Unreal.
+   animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
 picture, and ends with what to do if something doesn't work. On the [website](https://mesh-wrights.github.io/MetaHumanForBlenderSite/docs/), click a picture or an

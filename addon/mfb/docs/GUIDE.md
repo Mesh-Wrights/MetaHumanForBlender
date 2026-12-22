@@ -105,6 +105,14 @@ Unreal (Copy Pose From Mesh from the body).
   thickness, roll, corner sharpness, push/pull, teeth, lip shift, lips towards teeth and the mouth
   corners. Each frame shows how far its knob can move.
 - **Eyes Look at Aim**, **Board/Aim Follows Head**, **Key Face**, **Reset Face**.
+- **Import Live Link Face**: keys a take of Epic's Live Link Face iPhone app (its `.csv` file) on the
+  character: the 52 ARKit values go on the face root's raw attributes, one key per frame at the
+  scene's frame rate, through our own mapping table (Save Mapping File writes it as JSON to edit and
+  choose as the Mapping File), and the face is set to Raw Attributes. The head turn goes on the
+  `neck_01`, `neck_02` and `head` bones (on a split skeleton, the body's). Options: Start Frame, Head
+  Turn, Eyes, Neutral (a frame at rest taken off the take), Smooth, a Strength per region, Mirror,
+  Set Frame Range, Timecode Rate. Dropped samples are filled in; keys within the take's frames are
+  replaced, the others kept; one undo takes it back.
 - **Bake Rig Animation**: keys what the face and body rigs give on every frame of the scene's range
   (driven bones, head shape keys, wrinkle values) in `MFB_bake_*` actions played by **MFB Bake** NLA
   tracks, so playback and rendering need no rig running. Your own keys stay. A baked character
@@ -380,6 +388,17 @@ relative to the open file is kept as the full path it names. The exporting Blend
 ends with Blender if it crashes, and what a batch leaves behind then is removed by the next one, except a
 backup of a character's earlier files. In a script, `bpy.ops.mfb.batch_export()` raises a `RuntimeError` when no
 file could be exported.
+
+**Send to Unreal** (under Export to Unreal; off until **Allow Send to Unreal** is on in the add-on's preferences)
+exports the character into the open Unreal project's `Saved/MetaHumanForBlender/<name>/` and has the editor import
+it, through Unreal's Python remote execution (Enable Remote Execution in the project's Python settings), only with
+an editor on this computer. Into `<Folder>/<name>/` the character FBX becomes the skeletal mesh `<name>`, the head
+DNA goes on it (the body DNA without a head), and the face curves go on the Animation Sequence `<name>_FaceAnim`;
+sending again updates the same assets, sets the animation's length to the new curves and removes face curves it
+no longer has. **Unreal Project** picks the editor by its project (empty: the only one open; the search button
+fills it in). Unreal checks first that no asset in the folder has unsaved changes, and changes nothing if one
+has; it closes asset editors open on what it updates, and saves what it changed. Blender waits on a thread, so
+it stays usable; Esc stops waiting. `ue/mfb_unreal_sync.py` is the script the editor runs.
 
 ## Not included
 - Machine-learning joint matching (needs Epic's model, which cannot be redistributed).

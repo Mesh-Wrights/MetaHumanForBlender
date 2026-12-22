@@ -201,6 +201,51 @@ the edge of the clothes. It is 0 by default, which leaves that skin where it is.
 - It is written only when every garment it was made with is in the FBX, with all its vertices
   skinned. Otherwise the status bar says why.
 
+## Send to Unreal: straight into your open project
+
+**Send to Unreal** puts the character into the Unreal project you have open: it exports as Export to
+Unreal does, then Unreal imports the files. Sending again updates the same assets instead of adding copies.
+
+**Turn it on once:**
+
+1. In Blender, open **Edit → Preferences → Add-ons → MetaHuman for Blender** and turn on **Allow Send to
+   Unreal**. Until then the add-on never talks to Unreal.
+2. In Unreal, open **Edit → Project Settings → Plugins → Python** and turn on **Enable Remote Execution**.
+   The project also needs the **RigLogic** plugin, for the DNA (a MetaHuman project has it).
+
+Send to Unreal only talks to an Unreal Editor on this computer, through Unreal's own Python remote execution.
+It sends nothing over the network to other computers.
+
+**Send:**
+
+1. Open **Export to Unreal → Send to Unreal** in the sidebar.
+2. Click the search button beside **Unreal Project**. It lists the Unreal Editors that are open and fills in
+   the project when only one is. Left empty, Send to Unreal uses the only editor that is open.
+3. Set **Folder**, the content folder in Unreal (`/Game/MetaHumanForBlender` at first). Each character goes into
+   a folder of its own in it, named after the character.
+4. Choose what to send: **Character FBX**, **DNA** and **Face Animation** (the scene's frame range, as the face
+   curves of Export to Unreal).
+5. Click **Send to Unreal**. Blender stays usable while Unreal imports, and the panel shows how long it has
+   taken so far. A whole character can take several minutes the first time. Press <kbd>Esc</kbd> to stop
+   waiting; Unreal still finishes the import.
+
+For a character named `Ada`, in the folder `/Game/MetaHumanForBlender`, Unreal ends up with:
+
+| Asset | What it is |
+|---|---|
+| `/Game/MetaHumanForBlender/Ada/Ada` | The skeletal mesh, from the character FBX, with its skeleton and physics asset. The head DNA is on it, for RigLogic (the body DNA, for a character without a head). |
+| `/Game/MetaHumanForBlender/Ada/Ada_FaceAnim` | An Animation Sequence on that skeleton, with the `CTRL_expressions_*` face curves. Sending again sets its length to the new curves and removes face curves the new send doesn't have. Curves you added yourself are kept. |
+
+The files themselves are written to the Unreal project's `Saved/MetaHumanForBlender/<name>/` folder. The panel
+lists what was sent and any warning or error, and Unreal's **Output Log** shows the same.
+
+Unreal saves the assets it changed. Before it changes anything, it checks that no asset in the character's
+folder has unsaved changes: those would be lost, so the send stops with nothing changed. An asset editor open
+on the skeletal mesh or the animation is closed first, so it shows the new version when you open it again.
+
+A skeletal mesh holds one DNA. With a head, it gets the head DNA, which drives the face. The body DNA is in
+the `Saved` folder if you need it.
+
 ## Export from a script
 
 The operator takes the same settings as the side panel:
@@ -329,6 +374,18 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
 
 ## If something doesn't work
 
+- **"Send to Unreal is off".** Turn on **Allow Send to Unreal** in the add-on's preferences (see
+  [Send to Unreal](#send-to-unreal-straight-into-your-open-project)).
+- **"No Unreal Editor answered".** Open the project in Unreal and turn on **Enable Remote Execution** in
+  **Project Settings → Plugins → Python**.
+- **"No Unreal Editor has … open" or "Several Unreal Editors are open".** Type the project's name in
+  **Unreal Project**, as it appears in Unreal's title bar, or click the search button to fill it in.
+- **"… has unsaved changes in Unreal".** Save or revert that asset in Unreal, then send again. Nothing was
+  changed.
+- **"Unreal … didn't connect back".** Unreal answered but didn't open the connection: it may be busy (a long
+  import, a dialog open) or have closed. Try again when it is idle.
+- **"There is no … yet to put the DNA and face curves on".** The first send needs **Character FBX** on, to make
+  the skeletal mesh.
 - **"No assembled character found".** Assemble the character with the
   [Character Assembler](character-assembler.md) first.
 - **No head DNA, no `_face_curves.json`, or only body meshes.** The character has two armatures:
