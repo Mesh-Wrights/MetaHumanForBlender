@@ -394,8 +394,79 @@ def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int)
     """Write the rig's own body animation (its action's bone keys) as an FBX Unreal imports as an Animation
     Sequence: the skeleton only, in centimetres as export_character_fbx writes it, every frame from frame_start to
     frame_end baked. Joints the rigs drive (twist, correctives, the face) are at rest: Unreal's RigLogic works them
-    out from the others. Works on a copy; the scene is left as it was. Returns the number of frames."""
+    out from the others. An armature moved in Object Mode has that movement on its root bone (_move_roots). Works on a
+    copy; the scene is left as it was. Returns the number of frames."""
     from mathutils import Matrix
+
+def _placements(armature, frame_start: int, frame_end: int) -> list:
+    """Where the armature object stands on each frame, as Blender shows it: its own keys, its parent and its
+    constraints. One matrix when it stays put. Leaves another frame current."""
+    ad = armature.animation_data
+    moves = (armature.parent is not None or bool(armature.constraints)
+             or ad is not None and (bool(ad.nla_tracks)
+                                    or any(not fc.data_path.startswith("pose.") for fc in ad.drivers)
+                                    or any(not fc.data_path.startswith("pose.") for fc in rig.slot_fcurves(
+                                        ad.action, getattr(ad, "action_slot", None)) or ())))
+    if not moves:
+        return [armature.matrix_world.copy()]
+    out = []
+    with rig.handlers_paused():
+        for f in range(frame_start, frame_end + 1):
+            bpy.context.scene.frame_set(f)
+            out.append(armature.matrix_world.copy())
+    first = out[0]
+    near = 1e-6 * max(1.0, *(abs(v) for row in first for v in row))
+    still = all(abs(a - b) <= near for m in out for ra, rb in zip(m, first) for a, b in zip(ra, rb))
+    return out[:1] if still else out
+
+
+def _move_roots(arm, fcurves, placed, cm_per_unit: float, frame_start: int) -> None:
+    """Put the object's own movement (`placed`, a world matrix per frame) on the skeleton's root bones, on top of
+    their keys in `fcurves`: the armature copy `arm` stands where the first frame has it. The movement would
+    otherwise sit on the node above the skeleton, which isn't one of its bones."""
+    from mathutils import Matrix
+
+    def parts(m):
+        loc, turn, size = m.decompose()
+        return Matrix.LocRotScale(loc * cm_per_unit, turn, None), size
+    (first, size), moves = parts(placed[0]), []
+    for m in placed:                    # the object's size isn't exported (export_character_fbx): its changes are
+        at, now = parts(m)
+        grown = Matrix.Diagonal([n / s if s else 1.0 for n, s in zip(now, size)]).to_4x4()
+        moves.append(first.inverted() @ at @ grown)
+    for pb in [b for b in arm.pose.bones if b.parent is None]:
+        base = pb.path_from_id()
+        own = [fc for fc in fcurves if fc.data_path.startswith(base + ".")]
+        rest = pb.bone.matrix_local
+        keys = {(path, i): [] for path, n in (("location", 3), ("rotation_quaternion", 4), ("scale", 3))
+                for i in range(n)}
+        before = None
+        for i, move in enumerate(moves):
+            for fc in own:
+                name = fc.data_path[len(base) + 1:]
+                if not fc.mute and hasattr(pb, name):
+                    value = getattr(pb, name)
+                    if hasattr(value, "__setitem__"):
+                        value[fc.array_index] = fc.evaluate(frame_start + i)
+            loc, turn, scale = (rest.inverted() @ move @ rest @ pb.matrix_basis).decompose()
+            if before is not None and turn.dot(before) < 0:
+                turn = -turn
+            before = turn
+            for path, values in (("location", loc), ("rotation_quaternion", turn), ("scale", scale)):
+                for k, v in enumerate(values):
+                    keys[path, k].append(v)
+        for fc in own:
+            fcurves.remove(fc)
+        pb.matrix_basis = Matrix()
+        pb.rotation_mode = "QUATERNION"
+        for (path, k), values in keys.items():
+            fc = fcurves.new(f"{base}.{path}", index=k)
+            fc.keyframe_points.add(len(values))
+            fc.keyframe_points.foreach_set("co", [c for i, v in enumerate(values) for c in (frame_start + i, v)])
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+            fc.update()
+
 
     from .ctx import window_override
     path = Path(path)
@@ -422,16 +493,20 @@ def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int)
         for pb in arm.pose.bones:
             src_pb = armature.pose.bones[pb.name]
             pb.rotation_mode = src_pb.rotation_mode
+        placed = _placements(armature, frame_start, frame_end)
             pb.matrix_basis = Matrix()
         data.transform(Matrix.Scale(cm_per_unit, 4))
-        arm.matrix_world = Matrix.LocRotScale(armature.matrix_world.translation * cm_per_unit,
-                                              armature.matrix_world.to_quaternion(), None)
+        arm.matrix_world = Matrix.LocRotScale(placed[0].translation * cm_per_unit, placed[0].to_quaternion(), None)
         act = src.copy()
         slot = getattr(armature.animation_data, "action_slot", None)
         own = next((s for s in act.slots if s.identifier == slot.identifier), None) \
             if hasattr(act, "slots") and slot is not None else None
         channels = []
-        for fc in rig.slot_fcurves(act, own) or []:
+        fcurves = rig.slot_fcurves(act, own)
+        for fc in list(fcurves or ()):
+            if not fc.data_path.startswith("pose."):   # the object's own keys: _move_roots has them
+                fcurves.remove(fc)
+        for fc in fcurves or ():
             if fc.data_path.endswith(".location"):     # bone locations go to centimetres with the rest
                 for kp in fc.keyframe_points:
                     kp.co.y *= cm_per_unit
@@ -445,6 +520,9 @@ def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int)
         # track that holds the rest pose, and the frame before Start is current while the file is written.
         rest_act = _rest_action(channels)
         made_actions.append(rest_act)
+        if len(placed) > 1 and fcurves is not None:
+            _move_roots(arm, fcurves, placed, cm_per_unit, frame_start)
+        for fc in fcurves or ():
         ad = arm.animation_data_create()
         for a, s, first, last, extrapolation in ((rest_act, None, frame_start, frame_start, "HOLD"),
                                                  (act, own, frame_start, frame_end, "NOTHING")):

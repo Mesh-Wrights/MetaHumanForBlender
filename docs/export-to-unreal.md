@@ -65,8 +65,11 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
    - **Body Animation** (off by default): `<name>_body_anim.fbx`, the rig's own bone animation from
      **Start** to **End**, the skeleton only, in centimetres. Import it in Unreal as an Animation
      Sequence of the character's skeleton. Joints the rigs drive (twist and corrective joints, the
-     face's joints) are written at rest: Unreal's RigLogic works them out from the others. With
-     [Body Animation Controls](body-animation-controls.md) on, bake and remove them first.
+     face's joints) are written at rest: Unreal's RigLogic works them out from the others. A character
+     you move in Object Mode has that movement on the root bone in the file, on top of the root bone's
+     own keys. [Body Animation Controls](body-animation-controls.md) and
+     [Finger Controls](finger-controls.md) move the joints over their keys, so the export refuses while
+     they are on: click **Bake and Remove Controls**, or **Bake to Bones**, first.
 3. **Pick the output folder and click Export to Unreal** at the bottom right. The status bar says
    *Wrote … to …*. The export runs the [Ready for Unreal Check](#ready-for-unreal-check) too, with the
    settings you chose: if it finds a problem, it says so, and writes the files all the same.

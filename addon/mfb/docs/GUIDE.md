@@ -693,7 +693,9 @@ the scene's frame rate; a body FBX exported from Unreal (with Export Preview Mes
 by the joints' rest positions (units and axes) and each bone of the same name is keyed with its turn
 from rest, every frame; joints the rigs drive aren't keyed. Refused, with nothing changed: a file it
 can't use, a skeleton not at the character's rest. **Body Animation** in Export to Unreal writes the
-rig's own bone animation as `<name>_body_anim.fbx` (the skeleton, in cm, Start to End).
+rig's own bone animation as `<name>_body_anim.fbx` (the skeleton, in cm, Start to End); movement keyed on the
+armature object goes on the root bone. It refuses while Body Animation Controls or Finger Controls are on, and
+**Face Animation Curves** while a head pose is being edited in the Pose Editor.
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and
 `mfb_import_face_curves.py`. In Unreal, select the Animation Sequence (only that one: the script changes and
 saves every selected one) and, in the Output Log set to Cmd, run `py "<folder>/mfb_import_face_curves.py" "<folder>/<name>_face_curves.json"`
