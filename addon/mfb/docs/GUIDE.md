@@ -258,6 +258,17 @@ Unreal's groom attributes (cm, Y-up by default). Every strand carries its group'
 Guides must share a group ID with the hair they guide: Unreal does not import a group of guides
 on their own, so the exporter refuses that.
 
+## Eyelash Maker
+In the Groom Exporter. **Make Eyelashes** grows strand lashes along the upper and lower lid edges of the
+selected character's LOD 0 head (found by their UVs, as the wrap finds them), outward from the eyeballs and
+curled away from them, with a Count, Length and Curl per lid and a curve from the inner corner to the outer one
+(Inner Corner, Peak, Outer Corner) for length, curl and density. Styles: Natural, Long, Sparse Lower. The lashes
+are one Curves object, `<rig>_Eyelashes`, parented to the head and attached to it (root UVs, the head's Rest
+Position and a Deform Curves on Surface modifier), so they close with the blink. They are listed in the Groom
+Exporter as group `Eyelashes`; the head's lash mesh is hidden while they are there. Made again, they replace the
+last ones; **Remove Eyelashes** gives back what Make changed. In Unreal, a groom follows blend shapes only with
+**Support Compute Skin Cache** on.
+
 ## Export to Unreal
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and
 `mfb_import_face_curves.py`. In Unreal, select the Animation Sequence (only that one: the script changes and

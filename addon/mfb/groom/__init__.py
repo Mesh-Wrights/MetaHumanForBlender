@@ -4,11 +4,14 @@ Entry points for the add-on: `from .groom import register as register_groom, unr
 """
 
 from . import ui
+from . import eyelash
 
 
 def register():
     ui.register()
+    eyelash.register()
 
 
 def unregister():
+    eyelash.unregister()
     ui.unregister()
