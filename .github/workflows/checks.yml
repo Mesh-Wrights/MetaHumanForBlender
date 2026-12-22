@@ -95,6 +95,9 @@ jobs:
       - name: Mirror maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/mirror_core_test.py
+      - name: Wrinkle Map Baker maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/wrinkles_core_test.py
       - name: DNA History folder
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/history_core_test.py
