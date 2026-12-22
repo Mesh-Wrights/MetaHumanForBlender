@@ -6,6 +6,8 @@ AlembicHairTranslator:
   - per-strand groom_group_id, groom_group_name, groom_guide, groom_id, groom_root_uv (uniform scope);
     groom_group_name is the group's name, or its ID when it has none (as Epic's exporter does)
   - per-vertex groom_color (vertex scope), when the hair has a 'color' attribute
+  - per-strand groom_closest_guides and groom_guide_weights (uniform scope, 3 floats), for hair with guide weights
+    (Physics Guides, guides.py)
   - groom-level groom_version_major/minor, groom_tool, groom_properties as user
     properties on the first Alembic xform
 
@@ -17,7 +19,7 @@ export only those, then remove them.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import bpy
 import numpy as np
@@ -190,7 +192,7 @@ def _undo_yup(v: np.ndarray) -> np.ndarray:
 
 
 def _make_export_object(name: str, hair: _HairData, entry: GroomEntry, opts: ExportOptions,
-                        first_id: int, collection, groom_props: dict) -> bpy.types.Object:
+                        first_id: int, collection, groom_props: dict, guide_links=None) -> bpy.types.Object:
     cd = bpy.data.hair_curves.new(name)
     cd.add_curves(hair.sizes.tolist())
     # Unreal reads strands as polylines. Blender writes its default Catmull-Rom curves with a
@@ -214,6 +216,10 @@ def _make_export_object(name: str, hair: _HairData, entry: GroomEntry, opts: Exp
     if opts.strand_ids:
         sid = cd.attributes.new("groom_id", "INT", "CURVE")
         sid.data.foreach_set("value", np.arange(first_id, first_id + n, dtype=np.int32))
+    if guide_links is not None:                  # Physics Guides (guides.py): groom_id of the nearest guides, weights
+        for attr_name, vals in zip(("groom_closest_guides", "groom_guide_weights"), guide_links):
+            a = cd.attributes.new(attr_name, "FLOAT_VECTOR", "CURVE")
+            a.data.foreach_set("vector", _undo_yup(vals).astype(np.float32).ravel())   # numbers, not axes
     if hair.root_uv is not None:
         uv = cd.attributes.new("groom_root_uv", "FLOAT2", "CURVE")
         uv.data.foreach_set("vector", hair.root_uv.astype(np.float32).ravel())
@@ -261,6 +267,11 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
     prev_active = view_layer.objects.active
     made: list[bpy.types.Object] = []
     try:
+        from . import guides as gguides
+        links = gguides.export_links(entries, depsgraph)
+        if links and not opts.strand_ids:
+            opts = replace(opts, strand_ids=True)
+            report.warnings.append("Strand IDs written anyway: the guide weights refer to them")
         next_id = 0
         for e in entries:
             if e.obj is None or e.obj.type != "CURVES":
@@ -271,7 +282,8 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
                 report.warnings.append(f"Skipped {e.obj.name}: no strands")
                 continue
             label = _safe_name(e.group_name or e.obj.name) + ("_guides" if e.guides else "")
-            made.append(_make_export_object(label, hair, e, opts, next_id, temp_coll, groom_props))
+            made.append(_make_export_object(label, hair, e, opts, next_id, temp_coll, groom_props,
+                                            links.get(e.obj.name)))
             next_id += len(hair.sizes)
             report.grooms.append({"object": e.obj.name, "group_id": e.group_id, "group_name": e.group_name,
                                   "guides": e.guides, "strands": int(len(hair.sizes)),
