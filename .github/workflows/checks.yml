@@ -71,6 +71,9 @@ jobs:
       - name: Push Out maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/pushout_core_test.py
+      - name: Layer Check maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/layers_core_test.py
       - name: Hidden Skin maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/hidden_skin_core_test.py

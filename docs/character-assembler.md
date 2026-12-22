@@ -305,6 +305,58 @@ follows the push, as it follows any edit. Once the meshes and the report are wri
 every frame again, and gives everything back if the skin, the rig or a mesh doesn't show as it should,
 because something on it depends on what was pushed or on the report.
 
+### Check layered clothes: Layer Check
+
+**Layer Check** (under **Bind to Body**, below Push Out) checks two layers of clothing against each
+other, a shirt under a jacket say, and finds where the inner one pokes out through the outer one, at
+the current frame or over a range of frames. **Push In** then moves it back under.
+
+1. **Select the inner garments, then the outer garment last**, in **Object Mode**. The outer garment
+   is the active object (its name is shown in the dialog).
+2. **Click Layer Check** and choose the options:
+   - **Frame Range**: check each frame from **Start** to **End**, every **Step** frames, as the
+     animation poses it. It starts on the frame range of the rig's action, or of the scene.
+   - **Count Crossing Faces**: also count the inner faces that cut through the outer garment with
+     none of their vertices poking out.
+   - **Colour the Inner Garments** and **Red At (mm)**: colour each inner garment at the worst frame,
+     in an `MFB Layer Check` colour attribute. Blue-grey is under the outer garment, yellow to red
+     pokes out (red at Red At and further), light grey is where the outer garment doesn't cover it.
+3. **Click OK.** The status bar says how many vertices poke out, the furthest one (its garment, its
+   vertex number, how far in mm) and its frame. The same figures are stored on the outer garment, as
+   `mfb_layer_report`.
+
+To move them back:
+
+1. **Select the same garments**, the outer garment last, and **click Push In**.
+2. Choose the options:
+   - **Move**: **Inner Garments** (the default) moves the inner vertices that poke out back under the
+     outer garment. **Outer Garment** moves the outer garment out over them instead.
+   - **Rig**, **Frame Range**, **Gap (mm)**, **Falloff (mm)**, **Protect** and **Crossing Faces**: as
+     for [Push Out](#move-the-garment-back-above-the-skin-push-out). The gap is how far apart the two
+     garments end where they crossed.
+3. **Click OK.** The status bar says how many vertices moved and how many still poke out. The details
+   are in the **Info** editor.
+
+A garment is open: at its hem, its cuffs, its neck, the front of a jacket. Where the outer garment
+doesn't cover the inner one (a shirt below the jacket's hem, out of its cuffs), the inner vertices
+are **uncovered**: they are counted apart and never moved. A vertex just past the outer garment's edge
+still counts when it lies beside the cloth rather than past it (within 45 degrees of the cloth's
+normal there): a collar poking out just below the jacket's neckline is found.
+
+Layer Check reads the outer garment's faces as facing out, as Blender's **Face Orientation** overlay
+shows them (blue outside). If most of an inner garment lies outside the outer one, it refuses: the
+outer garment is inside out, or you selected them the wrong way round. A garment with a thickness
+(a lining modelled in, or a **Solidify** modifier) faces in on its inside: turn Solidify off in the
+viewport to check against the cloth itself.
+
+Both garments are read as they show at each frame: the rig's pose, their shape keys (fixes that the
+pose plays, such as Clothing Correctives, included) and their modifiers. Push In moves what Push Out can move: a garment bound to the rig with plain linear
+skinning and no shape keys (or not bound, at the current frame). The other garment can have
+anything. Push In changes only the vertices of what moves, in one undo step. It measures the layers
+again for the report, and refreshes the `MFB Layer Check` colours where a garment has them. It
+checks the layers against each other only, not against the skin: run the Penetration Report after a
+Push In that moved an inner garment far in.
+
 ### Hide the skin under an outfit: Find Covered Skin
 
 However well an outfit fits, some movement ends up pushing the skin through it. Unreal can remove the
@@ -657,6 +709,21 @@ found on the body for you. See [Nails and Palms](nails-and-palms.md).
 - **Push Out: "… other faces cross it now".** Pushing the faces out, or the cloth around them, made
   other faces cross the skin. They're counted apart from those that crossed before. Push again with
   Crossing Faces on, or subdivide them.
+- **Layer Check: "… of the vertices of … that … covers lie outside it".** Most of the inner garment
+  lies outside the outer one. Select the outer garment last, so that it is the active object. If you
+  did, its faces face in: turn on the **Face Orientation** overlay (blue is outside), and in Edit
+  Mode use **Mesh → Normals → Recalculate Outside**, or flip the red faces. A garment with a lining
+  modelled in faces in on its inside: check against a copy without the lining.
+- **Layer Check: "… has a Solidify modifier on in the viewport".** Turn Solidify off in the
+  viewport (its screen icon), check, then turn it on again.
+- **Layer Check counts vertices that don't poke out, at a cuff or a hem.** A vertex just past the
+  outer garment's edge counts when it lies beside the cloth rather than past it. Look at the colours:
+  what counts is where the inner garment shows through the outer one.
+- **Push In: "Left out: …" or "… has shape keys".** What moves must be a garment Push Out can push
+  (see Push Out above). Apply its shape keys, or choose **Move: Outer Garment** to move the other
+  one.
+- **Push In: "… still poke out".** Turn on **Crossing Faces**, or try **Move: Outer Garment**. Where
+  the outer garment's faces are much larger than the inner garment's, subdivide them.
 - **Push Out: some vertices stay under the skin, or are "short of the … mm gap".** The skin faces
   itself there (between the arm and the body at a bent elbow, between two fingers), or the pose folds
   the mesh so much that a move can't be carried back. Lower the gap, or fix those vertices by hand in

@@ -274,6 +274,10 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
             ob = src.copy()
             ob.data = src.data.copy()
             datas.append(ob.data)
+            from ..core.layers import owned_colours as layer_colours
+            layers = layer_colours(ob.data)                # Layer Check's colours stay in Blender
+            if layers is not None:
+                ob.data.color_attributes.remove(layers)
             report = penetration_colours(ob.data)          # the Penetration Report's colours stay in Blender
             if report is not None:
                 ob.data.color_attributes.remove(report)

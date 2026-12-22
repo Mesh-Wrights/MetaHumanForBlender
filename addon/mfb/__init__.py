@@ -21,6 +21,9 @@ _MODULES = (menu, updates, ui, look, bind, extra_bones, garment, garment_lod, re
 
 _MODULES += (fingers,)          # Finger Controls: its panel sits under Body Shape (body_ui), registered first
 
+from .blender import layers  # noqa: E402  (Layer Check and Push In: buttons in Bind to Body)
+_MODULES += (layers,)
+
 
 def register():
     for mod in _MODULES:
