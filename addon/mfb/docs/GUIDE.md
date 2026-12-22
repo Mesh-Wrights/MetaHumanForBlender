@@ -94,6 +94,14 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   thickness, roll, corner sharpness, push/pull, teeth, lip shift, lips towards teeth and the mouth
   corners. Each frame shows how far its knob can move.
 - **Eyes Look at Aim**, **Board/Aim Follows Head**, **Key Face**, **Reset Face**.
+- **Import Live Link Face**: keys a take of Epic's Live Link Face iPhone app (its `.csv` file) on the
+  character: the 52 ARKit values go on the face root's raw attributes, one key per frame at the
+  scene's frame rate, through our own mapping table (Save Mapping File writes it as JSON to edit and
+  choose as the Mapping File), and the face is set to Raw Attributes. The head turn goes on the
+  `neck_01`, `neck_02` and `head` bones (on a split skeleton, the body's). Options: Start Frame, Head
+  Turn, Eyes, Neutral (a frame at rest taken off the take), Smooth, a Strength per region, Mirror,
+  Set Frame Range, Timecode Rate. Dropped samples are filled in; keys within the take's frames are
+  replaced, the others kept; one undo takes it back.
 - **Bake Rig Animation**: keys what the face and body rigs give on every frame of the scene's range
   (driven bones, head shape keys, wrinkle values) in `MFB_bake_*` actions played by **MFB Bake** NLA
   tracks, so playback and rendering need no rig running. Your own keys stay. A baked character
