@@ -217,7 +217,9 @@ try:
     is_deep = layers["head_cm1_color"].image.is_float
     r = run(bpy.ops.mfb.wrinkle_bake)
     from_deep = pixels(layers["head_cm1_color"].image)[..., :3]
-    check("the same colours from a 16-bit colour map", is_deep and r == {"FINISHED"}
+    from_deep = np.where(from_deep <= 0.0031308, from_deep * 12.92, 1.055 * from_deep ** (1 / 2.4) - 0.055)
+    check("the same colours from a 16-bit colour map, in 16 bits", is_deep and r == {"FINISHED"}
+          and layers["head_cm1_color"].image.is_float
           and np.abs(from_deep - col).max() < 3 / 255, f"off by {np.abs(from_deep - col).max() * 255:.1f}/255")
 
     r = run(bpy.ops.mfb.wrinkle_restore)
@@ -231,6 +233,15 @@ try:
     same = np.abs(gl[..., 0][sel] - dx[..., 0][sel]).max()
     check("Unreal's green channel: the same detail with its green turned over",
           r == {"FINISHED"} and flip < -0.95 and same < 2 / 255, f"green correlation {flip:.3f}, red off {same * 255:.1f}")
+
+    # --- whatever axes the scene's own bakes use
+    bpy.context.scene.render.bake.normal_g = "NEG_Y"
+    r = run(bpy.ops.mfb.wrinkle_bake)
+    swizzled = pixels(layers["head_wm1_normal"].image)[..., :3]
+    check("the scene's bake Swizzle on -Y: the same normal map, and the setting stays", r == {"FINISHED"}
+          and np.abs(swizzled - dx).max() < 2 / 255 and bpy.context.scene.render.bake.normal_g == "NEG_Y",
+          f"off by {np.abs(swizzled - dx).max() * 255:.0f}/255")
+    bpy.context.scene.render.bake.normal_g = "POS_Y"
 
     # --- a later bake doesn't depend on the face's pose
     bpy.ops.mfb.expr_neutral()

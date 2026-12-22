@@ -53,7 +53,8 @@ you added yourself, such as clothes bound with **Bind to Body**, keep their mate
 A light setup puts its lights in the collection **MFB Unreal Look Lights** and gives the scene a
 world of its own. With **Unreal Colours** on (the default), it also sets **Color Management →
 View Transform** to ACES and **Exposure** to 0. **Scene** gives back the world, the view
-transform, the look and the exposure you had, and removes the setup's lights and world.
+transform, the look and the exposure you had, and removes the setup's lights and world. Lights and
+objects you put in that collection yourself stay: they move to the scene's own collection.
 
 ## How close it comes
 
@@ -97,9 +98,10 @@ the result. Cycles gives the better result for a still image.
   Cycles: Material Preview shows less of the scattering.
 - **"… kept the materials you changed since on …".** You put another material on those meshes
   while the look was on. They keep it; put the material you want back by hand.
-- **Transfer Texture changed the look, not my material.** Transfer Texture changes the material the
-  head shows. Click **Simple** before you transfer, then **Unreal** again: the look is built again
-  from the textures in the `Maps` folder, without the transferred paint.
+- **"… is Unreal Look's preview material…".** Transfer Texture, Neck Seam Match, the Wrinkle Map
+  Baker, Hand Detail and Nails and Palms change the character's own material, so they don't work while
+  the look is on. Click **Simple** first. The look itself is built from the textures in the `Maps`
+  folder: it doesn't show what those tools made.
 - **Export to Unreal writes the look's materials.** The exported meshes carry the materials they
   show. Click **Simple** before you export, so they carry the Character Assembler's materials.
 - **The colours look different from before.** The light setup changed the view transform. Choose

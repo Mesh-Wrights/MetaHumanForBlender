@@ -17,7 +17,8 @@ which the change is carried into so filtering doesn't show the islands' edges. T
 - the body's normal map (the image feeding the Normal Map node), over what it has (whiteout blend), by Strength;
 - its cavity map (Cavity), from the detail's creases and ridges (core.hand_detail.bake_cavity), three-channel or
   single-channel as the map is;
-- its base colour, when the copy was painted: the paint laid over it by its alpha.
+- its base colour, when the copy was painted: the paint laid over it by its alpha. Nails and Palms stays on top: the
+  paint goes into the texture under the nails, and they are painted again over it.
 
 Each result is a new image, saved next to the .blend (textures/), and takes the place of the texture in the body's
 material; the node remembers its first image (`mfb_hands_original`) for Restore. Baking the same copy again starts
@@ -37,6 +38,7 @@ from ..core import hand_detail as HD
 from ..core import texture as T
 from . import body_ui
 from . import meshio as MIO
+from . import nails as NA
 from . import penetration
 from . import texture_marks as TM
 from . import texture_transfer as TT
@@ -50,7 +52,7 @@ PROP_BODY = "mfb_hands_body"            # copy: the LOD 0 body it was made from
 PROP_REST = "mfb_hands_rest"            # copy: the recorded vertices' rest points, world space, flattened
 PROP_WEIGHT = "mfb_hands_weight"        # copy: the recorded vertices' hand weight
 PROP_BAKED = "mfb_hands_baked"          # copy: {role: [image it baked over, image it made]}
-PROP_ORIGINAL = TM.HANDS    # image node: the name of the image it had before the first bake
+PROP_ORIGINAL = TM.HANDS               # image node: the name of the image it had before the first bake
 PROP_ROLE = "mfb_hands_role"            # image node: "normal", "cavity" or "colour", once baked into
 PAINT = "MFB Hand Paint"                # the copy's colour attribute to paint on
 WEIGHT_ATTR = "MFB Hand Weight"         # the temporary target's: (hand weight, 1, 0, 1)
@@ -68,7 +70,8 @@ Refused = TT.Refused
 def texture_nodes(mat) -> dict:
     """{role: image node} of the body material's textures a bake can change, found by how materials.build_skin wires
     them: "normal" feeds the Normal Map node into the Principled BSDF's Normal, "colour" starts the Base Color chain,
-    "cavity" is multiplied into it (its image named *cavity*, or marked by an earlier bake)."""
+    "cavity" is multiplied into it (its image named *cavity*, or marked by an earlier bake). Under painted nails,
+    "colour" is the texture they are painted over."""
     out: dict = {}
     if mat is None or not mat.use_nodes or mat.node_tree is None:
         return out
@@ -87,6 +90,9 @@ def texture_nodes(mat) -> dict:
                     b.node.get(PROP_ROLE) == "cavity" or "cavity" in b.node.image.name.lower()):
                 out.setdefault("cavity", b.node)
         _, _, _, base = TT._chain(mat)
+        if base is not None and mat.get(TM.NAILS) is not None and TT._state(mat) == "valid" and TT._wired(
+                mat, TT._parts(mat)):
+            base = TT._parts(mat)["base"]
         if base is not None:
             out["colour"] = base
     except Refused:
@@ -298,6 +304,8 @@ def sculpt(context, arm) -> bpy.types.Object:
     MIO.set_colours(paint, np.zeros((len(copy.vertices), 4), np.float32))
     copy.color_attributes.active_color = paint
     colour = nodes.get("colour")
+    if colour is not None and TM.under_nails(body.active_material, colour):
+        colour = TT._parts(body.active_material)["owned"]["image"]      # with its nails
     copy.materials.append(_preview_material(colour.image if colour is not None else None))
     obj = bpy.data.objects.new(name, copy)
     (body.users_collection[0] if body.users_collection else context.scene.collection).objects.link(obj)
@@ -371,7 +379,8 @@ def _bake(state, target, source, size: int, kind: str, reach: float = 0.0, mater
         source.select_set(True)
     target.select_set(True)
     layer.objects.active = target
-    r = bpy.ops.object.bake(type=kind, normal_space="TANGENT", use_selected_to_active=source is not None,
+    r = bpy.ops.object.bake(type=kind, normal_space="TANGENT", **TT.SWIZZLE,
+                            use_selected_to_active=source is not None,
                             use_cage=False, cage_extrusion=reach, max_ray_distance=2.0 * reach, margin=0,
                             use_clear=False, target="IMAGE_TEXTURES", save_mode="INTERNAL")
     if r != {"FINISHED"}:
@@ -437,6 +446,8 @@ def bake(context, obj) -> list[str]:
     if TM.preview_problem(mat):
         raise Refused(TM.preview_problem(mat))
     nodes = texture_nodes(mat)
+    for node in nodes.values():
+        TM.settle(node)
     last = obj.get(PROP_BAKED, {}).get("colour")
     # painted, or painted before and its paint still showing: baking again replaces that bake (the paint was wiped)
     painted = _painted(obj) or bool(last and "colour" in nodes and nodes["colour"].image is not None
@@ -458,6 +469,9 @@ def bake(context, obj) -> list[str]:
     if not wanted:
         raise Refused(f"{mat.name if mat else body.name} has no normal map, cavity map or base colour texture to bake "
                       f"into: assemble the character with Materials on and its textures folder")
+    nails = "colour" in wanted and TM.under_nails(mat, wanted["colour"])
+    if nails:
+        NA.check_repaint(mat)
     if context.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
     size = (min(max(n.image.size[0] for n in wanted.values()), MAX_BAKE) if st.size == "TEXTURE" else int(st.size))
@@ -465,7 +479,7 @@ def bake(context, obj) -> list[str]:
     wm = context.window_manager
     steps = 4 + (2 if painted else 0)
     wm.progress_begin(0, steps)
-    made = []
+    made, painted_nails, show_nails = [], [], None
     state = TT._Scene(context)
     try:
         scene = context.scene
@@ -536,17 +550,18 @@ def bake(context, obj) -> list[str]:
                 if _srgb(img):                      # back to sRGB where it changed; elsewhere the stored values
                     rgb = np.where((rgb != base).any(axis=-1, keepdims=True), T.linear_to_srgb(rgb), px[..., :3])
                     moved = float(np.abs(rgb - px[..., :3]).max(initial=0.0))
-                elif img.colorspace_settings.name == "sRGB":    # 16-bit: read as linear, written as 8-bit sRGB
+                elif img.is_float:                  # 16-bit or more: read as linear
                     rgb = T.linear_to_srgb(rgb)
                 what = "base colour"
-            out = bpy.data.images.new(f"{Path(img.name).stem}_hands", w, h, alpha=True)
-            out.colorspace_settings.name = img.colorspace_settings.name
-            out.pixels.foreach_set(np.concatenate([rgb, px[..., 3:4]], axis=2).ravel())
-            where = TT._save(out)
+            space = img.colorspace_settings.name if not img.is_float else "sRGB" if role == "colour" else "Non-Color"
+            out, where = TT.new_texture(f"{Path(img.name).stem}_hands", np.concatenate([rgb, px[..., 3:4]], axis=2),
+                                        space, img.is_float)
             made.append((role, node, img, out, f"{what}: {100.0 * float((tw > 0).mean()):.1f}% of it may change, by "
                                                f"up to {moved * 255:.0f}/255, saved {where}"))
+        if nails:
+            show_nails = NA.repaint(mat, next(m[3] for m in made if m[0] == "colour"), painted_nails)
     except BaseException:
-        for *_, out, _ in made:
+        for out in [*(m[3] for m in made), *painted_nails]:
             bpy.data.images.remove(out)
         raise
     finally:
@@ -554,36 +569,46 @@ def bake(context, obj) -> list[str]:
         wm.progress_end()
     record = dict(obj.get(PROP_BAKED, {}))
     for role, node, base, out, _ in made:
-        if PROP_ORIGINAL not in node:
+        if not TM.bake_mark(node):          # the first bake, or the first since the user put another image there
             node[PROP_ORIGINAL] = node.image.name
+            TM.keep(node.image)
         node[PROP_ROLE] = role
-        base.use_fake_user = True           # no node uses it now: kept for Restore and the next bake of this copy
+        TM.keep(base)                       # no node uses it now: kept for Restore and the next bake of this copy
         node.image = out
         record[role] = [base.name, out.name]
     obj[PROP_BAKED] = record
+    if show_nails is not None:
+        show_nails()
     show_copy(context, obj, False)
     return [line for *_, line in made] + notes
 
 
 def restore(mat) -> int:
-    """Give every texture node of the body material a bake changed its image from before the first bake. How many.
-    Raises Refused, changing nothing, when another tool's result was made over a bake."""
+    """Give every texture node of the body material a bake changed its image from before the first bake; a neck match
+    stays, and so do painted nails, painted again over it. How many nodes. Raises Refused, changing nothing, when the
+    nails can't be."""
     count = 0
     if mat is None or not mat.use_nodes or mat.node_tree is None:
         return 0
-    for node in mat.node_tree.nodes:
-        if node.type != "TEX_IMAGE" or PROP_ORIGINAL not in node:
-            continue
-        over = "Neck Seam Match" if TM.match_over_bake(node, PROP_ORIGINAL) else \
-            "Nails and Palms" if TM.under_nails(mat, node) else ""
-        if over:
-            raise Refused(f"{mat.name}: {over} was made over the baked hands: restore it there first, then here")
-    for node in mat.node_tree.nodes:
-        name = node.get(PROP_ORIGINAL)
-        if node.type == "TEX_IMAGE" and name and name in bpy.data.images:
-            node.image = bpy.data.images[name]
-            del node[PROP_ORIGINAL]
-            count += 1
+    marked = [n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE" and n.get(PROP_ORIGINAL) is not None]
+    for node in marked:
+        TM.settle(node)
+    marked = [n for n in marked if n[PROP_ORIGINAL] in bpy.data.images]
+    made, show_nails = [], None
+    try:
+        for node in marked:
+            if TM.under_nails(mat, node):
+                show_nails = NA.repaint(mat, bpy.data.images[node[PROP_ORIGINAL]], made)
+    except BaseException:
+        for img in made:
+            bpy.data.images.remove(img)
+        raise
+    for node in marked:
+        node.image = bpy.data.images[node[PROP_ORIGINAL]]
+        del node[PROP_ORIGINAL]
+        count += 1
+    if show_nails is not None:
+        show_nails()
     return count
 
 

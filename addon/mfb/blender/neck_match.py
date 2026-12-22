@@ -17,6 +17,8 @@ per colour channel that makes them meet, and the band around the seam it fades o
   doesn't bring the old tone back. Match always starts from the original images, so matching again (another band,
   another side) replaces the earlier match.
 - Restore Neck Textures puts the original images back in the marked nodes. The matched images stay in the file.
+- What Hand Detail or the Wrinkle Map Baker baked into a texture, and the nails and palms painted on it, stay in both
+  cases: the bakes go over the new texture (texture_marks), the nails are painted again on it.
 
 Only the base colour changes. A normal map's colours are directions in each mesh's own tangent space, and the two
 UV layouts turn those spaces differently at the seam: the same colour on both sides is not the same normal, and a
@@ -32,6 +34,7 @@ import numpy as np
 from . import expression_ui as XU
 from . import fit_report as FR
 from . import meshio as MIO
+from . import nails as NA
 from . import texture_marks as TM
 from . import texture_transfer as TT
 from .look import own_material
@@ -128,7 +131,7 @@ def _wrinkle_nodes(end, base) -> list:
 def _image_nodes(obj) -> tuple:
     """(material, image node of its base colour, image nodes of its wrinkle colour maps) of a mesh object: the image
     its Base Color shows (Transfer Texture's when it has one: then the wrinkle maps are left, they show over the
-    original). Raises Refused when it can't tell."""
+    original), or the one under the painted nails. Raises Refused when it can't tell."""
     mat = obj.active_material
     if mat is None:
         raise Refused(f"{obj.name} has no material: assemble it with Materials on")
@@ -142,7 +145,7 @@ def _image_nodes(obj) -> tuple:
         if not TT._wired(mat, p):
             raise Refused(f"{mat.name}'s Base Color no longer comes from the nodes Transfer Texture added as they were "
                           f"wired: wire them again, or Restore Base Colour")
-        return mat, p["owned"]["image"], []
+        return mat, p["base"] if mat.get(TM.NAILS) is not None else p["owned"]["image"], []
     _bsdf, end, _to, base = TT._chain(mat)
     if base is None:
         raise Refused(f"{mat.name} has no base colour texture: assemble the character with its textures folder")
@@ -155,67 +158,118 @@ def _image_nodes(obj) -> tuple:
     return mat, base, _wrinkle_nodes(end, base)
 
 
-def _original(node):
-    """The image a node showed before Match changed it, while it shows the matched one; else its image."""
-    to, frm = node.get(PROP_TO), node.get(PROP_FROM)
-    if to is not None and node.image is not None and node.image.name == to:
-        img = bpy.data.images.get(frm) if isinstance(frm, str) else None
+def _before(mat, node):
+    """The image a node showed before Match."""
+    img = TM.before_match(mat, node)
+    if img is None:
+        raise Refused(f"{mat.name}: the image {node.name} showed before Neck Seam Match ({node.get(PROP_FROM)}) is "
+                      f"gone; pick the original in the node by hand")
+    return img
+
+
+def _original(mat, node):
+    """The image a node shows without what Neck Seam Match and the bakes made of it: what Match starts from."""
+    prop = TM.bake_mark(node)
+    if TM.is_matched(node) and not TM.match_on_top(node):
+        return _before(mat, node)
+    if prop:
+        img = bpy.data.images.get(node[prop])
         if img is None:
-            raise Refused(f"{node.name}: the image it showed before Neck Seam Match ({frm}) is gone; pick the "
-                          f"original in the node, then match again")
+            raise Refused(f"{mat.name}: the image {node.name} showed before {TM.BAKES[prop]} ({node[prop]}) is gone; "
+                          f"pick the original in the node by hand")
         return img
     return node.image
 
 
 def _unmark(node):
-    for key in (PROP_FROM, PROP_TO):
+    for key in (PROP_FROM, PROP_TO, TM.NECK_PATH):
         if key in node:
             del node[key]
 
 
 def _marked(mat) -> list:
-    """[(node, the original image to put back, or None when the node shows another image than Match's now)] for the
-    nodes of a material Match changed. Raises Refused, changing nothing, when an original to put back is gone."""
-    out = []
+    """The image nodes of a material Match changed."""
     if mat is None or mat.node_tree is None:
-        return out
-    for node in mat.node_tree.nodes:
-        if node.type != "TEX_IMAGE" or node.get(PROP_TO) is None:
-            continue
-        img = None
-        if node.image is not None and node.image.name == node[PROP_TO]:
-            img = bpy.data.images.get(node.get(PROP_FROM, "")) if isinstance(node.get(PROP_FROM), str) else None
-            if img is None:
-                raise Refused(f"{mat.name}: the image {node.name} showed before Neck Seam Match "
-                              f"({node.get(PROP_FROM)}) is gone; pick the original in the node by hand")
-        out.append((node, img))
-    return out
+        return []
+    return [n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE" and n.get(PROP_TO) is not None]
 
 
-def _check_last(mat) -> None:
-    """Raises Refused when another tool's result lies over a match in the material: putting the original back under
-    it would leave the match showing in that result."""
-    for node in mat.node_tree.nodes if mat is not None and mat.node_tree is not None else ():
-        if node.type != "TEX_IMAGE" or node.get(PROP_TO) is None:
-            continue
-        over = TM.BAKES.get(TM.baked_over_match(node)) or ("Nails and Palms" if TM.under_nails(mat, node) else "")
-        if over:
-            raise Refused(f"{mat.name}: {over} was made over the matched texture: restore it there first, then here")
+class _Change:
+    """The images to show in a material's nodes (`set`), worked out first (raising Refused, with nothing changed),
+    then shown at once (`show`)."""
+
+    def __init__(self):
+        self.made, self.steps, self.done = [], [], 0
+
+    def set(self, node, original, matched=None) -> None:
+        """Show `matched` in a node, or with none its original image, under its bakes when it has any. `original` None:
+        the user put another image in the node since, which stays, and the marks go."""
+        prop = TM.bake_mark(node)
+        new = matched or original
+        images = TM.over_new_base(node, prop, new, self.made) if prop and new is not None else {}
+        self.steps.append((node, original, matched, prop, images))
+
+    def restore(self, mat, but=()) -> None:
+        """Give the nodes Match changed (not those in `but`) their original images."""
+        for node in _marked(mat):
+            if node in but:
+                continue
+            self.done += TM.is_matched(node)
+            if TM.match_on_top(node):               # an older version's: the baked image under it is still there
+                self.steps.append((node, _before(mat, node), None, "", {}))
+            else:
+                self.set(node, _original(mat, node) if TM.is_matched(node) else None)
+
+    def nails(self, mat) -> None:
+        """Paint the nails of a material again, when the base colour under them changes."""
+        for node, original, matched, _, images in [s for s in self.steps if not callable(s)]:
+            new = images.get(node.image.name) or matched or original
+            if new is not None and TM.under_nails(mat, node):
+                self.steps.append(NA.repaint(mat, new, self.made))
+
+    def drop(self) -> None:
+        for img in self.made:
+            bpy.data.images.remove(img)
+
+    def show(self) -> None:
+        for step in self.steps:
+            if callable(step):
+                step()
+                continue
+            node, original, matched, prop, images = step
+            _unmark(node)
+            if original is None:
+                continue
+            if prop:
+                TM.put_over(node, prop, images)
+            else:
+                node.image = matched or original
+            if matched is not None:
+                if not prop:                        # the marks of bakes the user has put another image over
+                    for old in TM.BAKES:
+                        node.pop(old, None)
+                TM.keep(original)                   # no node shows it now: kept in the file for Restore
+                node[PROP_FROM], node[PROP_TO], node[TM.NECK_PATH] = original.name, matched.name, original.filepath
+        for step in self.steps:
+            if not callable(step) and step[1] is not None:
+                TM.release(step[1])
 
 
-def restore(mat, last: bool = True) -> int:
-    """Put back the original image in each node of the material Match changed (one the user has changed since keeps
-    theirs, and loses the mark only). How many nodes were given back. Raises Refused, changing nothing, when an
-    original is gone or, with `last`, another tool's result lies over a match."""
-    if last:
-        _check_last(mat)
-    done = 0
-    for node, img in _marked(mat):
-        if img is not None:
-            node.image = img
-            done += 1
-        _unmark(node)
-    return done
+def restore(*mats) -> int:
+    """Put back the original image in each node of the materials Match changed (one the user has changed since keeps
+    theirs, and loses the mark only), what was baked or painted over it kept. How many nodes were given back. Raises
+    Refused, changing nothing, when an original is gone."""
+    change = _Change()
+    try:
+        for mat in mats:
+            change.restore(mat)
+        for mat in mats:
+            change.nails(mat)
+    except BaseException:
+        change.drop()
+        raise
+    change.show()
+    return change.done
 
 
 def _pixels(img) -> np.ndarray:
@@ -288,7 +342,7 @@ class _Seam:
         if not len(self.edges["ends"]):
             raise Refused(f"The neck seam of {self.head.name} has no edge open on both meshes: their faces were "
                           f"changed. Assemble the character again")
-        self.himg, self.bimg = _original(self.hnode), _original(self.bnode)
+        self.himg, self.bimg = _original(self.hmat, self.hnode), _original(self.bmat, self.bnode)
         self.hpx, self.bpx = _pixels(self.himg), _pixels(self.bimg)
         lin = {True: T.srgb_to_linear, False: None}
         self.points, hc, bc = N.samples(self.edges, self.hm.pos[self.hv], self.hpx, self.bpx,
@@ -354,16 +408,17 @@ def match(context, arm, side: str, band_cm: float) -> dict:
         raise Refused("Set a band wider than 0 cm")
     wm = context.window_manager
     wm.progress_begin(0, 4)
-    made, saved = [], []
+    made, saved, change = [], [], _Change()
     try:
         s = _Seam(context, arm)
-        for mat in (s.hmat, s.bmat):                # the originals can be put back (matching again starts there)
-            _marked(mat)
+        for mat in (s.hmat, s.bmat):
+            for node in _marked(mat):
+                TM.settle(node)
         wm.progress_update(1)
         head_gain, body_gain = N.gains(s.head_colour, s.body_colour, side)
         jobs = []                                   # (mesh, seam vertices, gains, [(node, original image, pixels)])
         if side in ("HEAD", "BOTH"):
-            wrinkles = [(n, _original(n), None) for n in s.hwrinkles]
+            wrinkles = [(n, _original(s.hmat, n), None) for n in s.hwrinkles]
             jobs.append((s.hm, s.hv, head_gain, [(s.hnode, s.himg, s.hpx), *wrinkles]))
         if side in ("BODY", "BOTH"):
             jobs.append((s.bm, s.bv, body_gain, [(s.bnode, s.bimg, s.bpx)]))
@@ -388,25 +443,22 @@ def match(context, arm, side: str, band_cm: float) -> dict:
         for img in made:
             saved.append(TT._save(img, file_format="OPEN_EXR" if img.is_float else "PNG"))
         wm.progress_update(3)
+        for node, img, new in changed_nodes:
+            change.set(node, img, new)
+        for mat in (s.hmat, s.bmat):                # matching again starts from the originals
+            change.restore(mat, [node for node, _, _ in changed_nodes])
+            change.nails(mat)
     except Refused:
-        for img in made:
-            bpy.data.images.remove(img)
+        change.made += made
+        change.drop()
         raise
     except (OSError, RuntimeError) as exc:
-        for img in made:
-            bpy.data.images.remove(img)
+        change.made += made
+        change.drop()
         raise Refused(f"Couldn't save the matched texture: {exc}") from exc
     finally:
         wm.progress_end()
-    for mat in (s.hmat, s.bmat):                    # matching again starts from the originals
-        for node in mat.node_tree.nodes:
-            if node.type == "TEX_IMAGE":
-                TM.fold(node)
-        restore(mat, last=False)
-    for node, img, new in changed_nodes:
-        img.use_fake_user = True                    # no node shows it now: kept in the file for Restore
-        node.image = new
-        node[PROP_FROM], node[PROP_TO] = img.name, new.name
+    change.show()
     for o in (s.head, s.body):
         _unpaint(o)
     return {"side": side, "images": [i.name for i in made], "where": saved, "summary": s.summary(),
@@ -485,13 +537,8 @@ class MFB_OT_neck_restore(bpy.types.Operator):
         owner = XU._body_owner(arm)
         if owner is not None:
             mats += [own_material(o) for o in owner.children if o.type == "MESH" and o.get("mfb_role") == "body"]
-        done = 0
         try:
-            mats = list(dict.fromkeys(m for m in mats if m is not None))
-            for mat in mats:
-                _check_last(mat)
-            for mat in mats:
-                done += restore(mat)
+            done = restore(*dict.fromkeys(m for m in mats if m is not None))
         except Refused as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}

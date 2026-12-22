@@ -7,7 +7,11 @@ stores them, in linear colour unless a function says otherwise.
 
 from __future__ import annotations
 
+import struct
+import zlib
+
 import numpy as np
+
 
 def feather(weights, edges, rings: int) -> np.ndarray:
     """Soften a per-vertex weight across the mesh: `rings` rounds, each giving every vertex the mean of its own
@@ -57,6 +61,33 @@ def resample(img, height: int, width: int) -> np.ndarray:
     top = img[y0][:, x0] * (1 - fx) + img[y0][:, x1] * fx
     bot = img[y1][:, x0] * (1 - fx) + img[y1][:, x1] * fx
     return (top * (1 - fy[:, None, None]) + bot * fy[:, None, None]).astype(np.float32)
+
+
+def rebase(over, old, new) -> np.ndarray:
+    """What `over` would be had it been made from `new` rather than from `old`: three images of one size, linear
+    colour. Where the two bases agree, and where `over` left its base alone, that is exact. Elsewhere the change is
+    taken as a factor per channel, as Neck Seam Match and the creases of a wrinkle bake make it."""
+    over, old, new = (np.asarray(a, np.float32) for a in (over, old, new))
+    out = over.copy()
+    where = (old != new).any(axis=-1)
+    o, a, b = over[where], old[where], new[where]
+    factor = b * (o / np.maximum(a, 1e-4))
+    out[where] = np.where(o == a, b, np.where(a > 1e-4, factor, np.clip(o + b - a, 0.0, None)))
+    return out
+
+
+def png16(pixels) -> bytes:
+    """A 16-bit PNG file of an image's values (height, width, 3 or 4 channels, 0 to 1), rows from the bottom up."""
+    px = np.asarray(pixels, np.float32)[::-1]
+    h, w, channels = px.shape
+    rows = np.zeros((h, 1 + 2 * w * channels), np.uint8)           # each row starts with its filter: 0, none
+    rows[:, 1:] = np.round(np.clip(px, 0.0, 1.0) * 65535.0).astype(">u2").reshape(h, -1).view(np.uint8)
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    head = struct.pack(">IIBBBBB", w, h, 16, {3: 2, 4: 6}[channels], 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(rows, 1))
+            + chunk(b"IEND", b""))
 
 
 def compose(transferred, base, coverage, region, island) -> tuple[np.ndarray, dict]:

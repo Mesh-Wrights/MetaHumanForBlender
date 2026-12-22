@@ -55,7 +55,9 @@ class TextureFinder:
         if path is None:
             return None
         img = bpy.data.images.load(str(path), check_existing=True)
-        img.colorspace_settings.name = "sRGB" if color else "Non-Color"
+        space = "sRGB" if color else "Non-Color"
+        if img.colorspace_settings.name != space:       # setting it, even to what it is, drops paint not saved yet
+            img.colorspace_settings.name = space
         return img
 
 

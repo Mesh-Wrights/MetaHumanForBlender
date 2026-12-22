@@ -168,6 +168,9 @@ def main():
                 c, k = divmod(i, 4)
                 pos[i].vector = (t.x + 0.005 * (c - 10), t.y - 0.1, t.z + 0.01 * k)
     before = {p: slots(o) for p, o in parts.items()}
+    spaces = {i.name: i.colorspace_settings.name for i in bpy.data.images}
+    lash = next(n.image for n in parts["eyelashes"].active_material.node_tree.nodes if n.type == "TEX_IMAGE")
+    lash.pixels[0] = 0.25                           # painted in Blender, not saved to its file yet
 
     # --- refused: not a character
     r = run(bpy.ops.mfb.unreal_look, character="Nobody", enable=True)
@@ -178,6 +181,8 @@ def main():
     bpy.ops.ed.undo_push(message="Before")
     r = bpy.ops.mfb.unreal_look(character=root.name, enable=True)
     look_slots = {p: slots(o) for p, o in parts.items()}
+    check("paint on a texture that isn't saved yet stays", lash.is_dirty and abs(lash.pixels[0] - 0.25) < 0.01,
+          lash.pixels[0])
     check("turned on", r == {"FINISHED"} and LK.is_on(root))
     kinds = {p: (o.material_slots[0].material.get(LK.PROP_KIND) if o.material_slots and
                  o.material_slots[0].material else None) for p, o in parts.items()}
@@ -263,6 +268,9 @@ def main():
     check("off: no record left, and the preview materials are gone",
           not LK.is_on(root) and not any(LK.PROP_SLOTS in o for o in bpy.data.objects)
           and not [m.name for m in bpy.data.materials if m.get(LK.PROP_KIND)])
+    now = {i.name: i.colorspace_settings.name for i in bpy.data.images}
+    check("off: every texture is read in the colour space it was before", spaces["Eyelashes_Color.png"] == "sRGB"
+          and all(now[n] == s for n, s in spaces.items()), {n: (s, now[n]) for n, s in spaces.items() if now[n] != s})
     body.material_slots[0].material = bpy.data.materials[simple["body"][0]]
 
     # --- light setups
@@ -290,6 +298,33 @@ def main():
           len(ours) == 1 and ours[0].data.type == "SUN"
           and len([c for c in bpy.data.collections if c.name.startswith(LK.LIGHTS_NAME)]) == 1)
     check("Outdoor: the studio's world removed", len([w for w in bpy.data.worlds if w.get(LK.PROP_KIND)]) == 1)
+
+    # --- the user's own objects in the lights collection
+    for older in (False, True):
+        bpy.ops.mfb.unreal_look_lights(preset="STUDIO", character=root.name)
+        coll = scene[LK.PROP_SCENE]["collection"]
+        copied = next(o for o in coll.objects if o.name.startswith("MFB Look Key")).copy()
+        copied.data = copied.data.copy()            # as Shift D leaves it
+        ball = bpy.data.objects.new("Ball", bpy.data.meshes.new("Ball"))
+        lamp = bpy.data.objects.new("Lamp", bpy.data.lights.new("Lamp", "POINT"))
+        inner = bpy.data.collections.new("Props")
+        coll.children.link(inner)
+        cube = bpy.data.objects.new("Cube", None)
+        inner.objects.link(cube)
+        for o in (copied, ball, lamp):
+            coll.objects.link(o)
+        if older:                                   # which lights are the setup's wasn't recorded
+            del scene[LK.PROP_SCENE]["lights"]
+        for preset in ("OUTDOOR", "SCENE"):
+            r = run(bpy.ops.mfb.unreal_look_lights, preset=preset, character=root.name)
+            left = {o.name for o in scene.objects if o.type == "LIGHT" or o in (ball, cube)}
+            want = {copied.name, "Ball", "Lamp", "Cube"} | ({"MFB Look Sun"} if preset == "OUTDOOR" else set())
+            check(f"{preset}{' after an older version' if older else ''}: the user's lights and objects stay in the "
+                  f"scene, the setup's go", r == {"FINISHED"} and left == want, (r, sorted(left ^ want)))
+        for o in (copied, ball, lamp, cube):
+            bpy.data.objects.remove(o)
+        bpy.data.collections.remove(inner)
+    bpy.ops.mfb.unreal_look_lights(preset="OUTDOOR", character=root.name)
     bpy.ops.mfb.unreal_look(character=root.name, enable=True)
     camera_on_face(tgt)
     try:

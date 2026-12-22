@@ -45,6 +45,8 @@ REGION_GROUP = "MFB Texture Region"
 PROP = "mfb_texture_transfer"   # on the head material: what the transfer relinked; on its nodes: the record's token
 OUT_NODE = "MFB Transferred Base Color"  # the image node holding the transferred texture
 REGION_ATTR = "MFB Texture Region"      # on the temporary target mesh only
+# the axes of a normal bake: with none given, it takes those of Render Properties > Bake > Swizzle
+SWIZZLE = {"normal_r": "POS_X", "normal_g": "POS_Y", "normal_b": "POS_Z"}
 
 
 class Refused(Exception):
@@ -659,6 +661,49 @@ def region_weights(head, mesh) -> tuple[np.ndarray, str]:
     return w, f"vertex group {REGION_GROUP}"
 
 
+def _free_path(name, ext) -> str:
+    """A file for an image next to the .blend, in textures/ (made when it isn't there), that doesn't exist yet."""
+    folder = bpy.path.abspath("//textures")
+    os.makedirs(folder, exist_ok=True)
+    stem = bpy.path.clean_name(name)
+    path, n = os.path.join(folder, f"{stem}{ext}"), 2
+    while os.path.exists(path):
+        path, n = os.path.join(folder, f"{stem}_{n}{ext}"), n + 1
+    return path
+
+
+def new_texture(name, values, space: str, deep: bool) -> tuple[bpy.types.Image, str]:
+    """(a new image, where it was saved: see _save) of `values` (h, w, 4) as its file stores them, read in the colour
+    space `space`. `deep`: 16 bits a channel, for what was made from a texture with more than 8: a normal map in 8
+    bits shows bands on smooth skin. (Blender's own Image.save writes 8.)"""
+    h, w = values.shape[:2]
+    if not deep:
+        img = bpy.data.images.new(name, w, h, alpha=True)
+        img.colorspace_settings.name = space
+        img.pixels.foreach_set(np.asarray(values, np.float32).ravel())
+        try:
+            return img, _save(img)
+        except BaseException:
+            bpy.data.images.remove(img)
+            raise
+    data = T.png16(values)
+    if bpy.data.filepath:
+        path = _free_path(name, ".png")
+        with open(path, "wb") as f:
+            f.write(data)
+        img = bpy.data.images.load(path)
+        img.name = name
+        img.filepath = where = bpy.path.relpath(path)
+    else:
+        img = bpy.data.images.new(name, w, h, alpha=True, float_buffer=True)
+        img.pack(data=data, data_len=len(data))
+        img.source = "FILE"
+        img.use_fake_user = True
+        where = "packed into the .blend (Image > Save As to write it out)"
+    img.colorspace_settings.name = space
+    return img, where
+
+
 def _save(img, blend=None, file_format="PNG") -> str:
     """Save the new image next to the .blend (textures/, a file name not taken yet), or pack it into an unsaved
     .blend (`blend`: the .blend's path, bpy.data.filepath by default). Where it went. A packed image gets a fake
@@ -668,13 +713,7 @@ def _save(img, blend=None, file_format="PNG") -> str:
         img.pack()
         img.use_fake_user = True
         return "packed into the .blend (Image > Save As to write it out)"
-    folder = bpy.path.abspath("//textures")
-    os.makedirs(folder, exist_ok=True)
-    stem = bpy.path.clean_name(img.name)
-    ext = ".exr" if file_format == "OPEN_EXR" else ".png"
-    path, n = os.path.join(folder, f"{stem}{ext}"), 2
-    while os.path.exists(path):
-        path, n = os.path.join(folder, f"{stem}_{n}{ext}"), n + 1
+    path = _free_path(img.name, ".exr" if file_format == "OPEN_EXR" else ".png")
     img.filepath_raw = path
     img.file_format = file_format
     img.save()
