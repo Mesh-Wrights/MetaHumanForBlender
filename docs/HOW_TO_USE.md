@@ -10,7 +10,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    - [**Nails and Palms**](nails-and-palms.md): paint nail polish, and tint the palms and soles, on
      the body's texture.
 2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves,
-   [import an iPhone Live Link Face recording](face-rig.md#import-a-live-link-face-recording), and
+   [import an iPhone Live Link Face recording](face-rig.md#import-a-live-link-face-recording) or
+   [lip sync](face-rig.md#import-lip-sync) from a free lip sync tool, and
    [add natural blinks and eye movement](face-rig.md#add-blinks-and-eye-life).
 3. **Expression Editor**, one page per tab:
    - [**Neutral Pose**](neutral-pose.md): reshape the face at rest; joints and lower LODs follow.

@@ -472,6 +472,7 @@ class MFB_PT_face(bpy.types.Panel):
                 op = row.operator("mfb.live_link_face_import", icon="IMPORT")
                 op.armature = arm.name
                 row.operator("mfb.live_link_face_mapping", text="", icon="PRESET")
+                row.operator("mfb.lip_sync_import", icon="SPEAKER").armature = arm.name
             row = box.row(align=True)
             row.enabled = bake.in_scene(arm, context.scene)     # a bake plays this scene's frames
             op = row.operator("mfb.bake_rig", icon="REC")

@@ -125,6 +125,9 @@ jobs:
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: Lip Sync maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/lipsync_core_test.py
       - name: Blink and Eye Life maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/eye_life_core_test.py

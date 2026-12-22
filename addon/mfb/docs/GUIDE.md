@@ -143,6 +143,16 @@ Unreal (Copy Pose From Mesh from the body).
   keys stay, and the track mutes or is removed in one click. Blinks you keyed yourself are kept clear;
   **Blink on Head Turns** adds one as the head starts a fast turn. Add again replaces the keys inside
   the range only. Export to Unreal's face curves and Bake Rig Animation carry them.
+- **Import Lip Sync**: keys the mouth shapes of a lip sync tool's file on the character: Rhubarb Lip
+  Sync's TSV, JSON or XML, or a Moho switch file (`.dat`) from Rhubarb or Papagayo. The add-on ships
+  no tool and runs none: the user runs one and imports its file. Each mouth shape is a face board pose
+  from the mouth shapes table (the built-in `data/lip_sync_shapes.json`, or the user's **Shapes
+  File**), keyed on the board's knobs in Face Board mode or the raw attributes in Raw Attributes mode;
+  only the controls the shapes use are keyed. Shapes cross-fade over **Smooth** frames, scaled by
+  **Strength**, from the **Start Frame**; keys go where the curve bends, with auto clamped handles.
+  **Add Sound** puts the recording in the Video Sequencer. **Lip Sync Shapes** (under the Face Rig
+  panel): **Show Shape**, **Store Shape** (the board's mouth into the Shapes File), **Save Shapes
+  File**.
 - **Bake Rig Animation**: keys what the face and body rigs give on every frame of the scene's range
   (driven bones, head shape keys, wrinkle values) in `MFB_bake_*` actions played by **MFB Bake** NLA
   tracks, so playback and rendering need no rig running. Your own keys stay. A baked character
