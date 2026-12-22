@@ -174,6 +174,10 @@ Run-Suite "Groom Binding Kit (Blender)" { & $blender -b --factory-startup --pyth
 Run-Suite "Unreal Check rules" { & $py tests\unreal_check_core_test.py }
 Run-Suite "Send to Unreal link and Unreal script" { & $py tests\unreal_sync_core_test.py }
 Run-Suite "Unreal Check (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_check_test.py -- $arch "$out\unreal_check" $tmpl }
+Run-Suite "Contact Sheet layout" { & $py tests\contact_sheet_core_test.py }
+Run-Suite "Contact Sheet (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_contact_sheet_test.py -- $tmpl "$out\contact_sheet" }
+# opens a Blender window of its own (a display is needed, so not in CI)
+Run-Suite "Contact Sheet (window)" { & $blender --factory-startup --enable-event-simulate --python tests\blender_contact_sheet_window_test.py -- $tmpl "$out\contact_sheet_window" }
 Run-Suite "Unreal Look maths" { & $py tests\look_core_test.py }
 Run-Suite "Unreal Look (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_look_test.py -- $arch "$out\look" }
 Run-Suite "Attach Hair maths" { & $py tests\hair_attach_core_test.py }

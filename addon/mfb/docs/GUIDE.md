@@ -329,6 +329,11 @@ gives the old materials, slots, faces' slots and UV maps back, also after saving
 - Branch selection, isolate, colours, previews of downstream shapes, bookmarks (with eye and
   full-face presets), range-of-motion animation, settings files, **Save MetaHuman DNA**,
   **Export FBX** (Y-up or Z-up).
+- **Contact Sheet**: renders the bookmarks, the changed expressions or all of them into one labelled
+  image next to the .blend file, through a camera you pick, in EEVEE or Workbench: the edited face
+  only, or the original DNA's next to it (the DNA the head was assembled from, or another DNA file
+  of the head). The original tiles run that DNA's rig with its shapes in the head's shape keys;
+  the face, the shape keys and the render settings are given back afterwards. Esc stops it.
 
 ### Landmarks (Neutral From Mesh, Any Topology)
 Place Landmarks needs clicks in a 3D Viewport. From a script or in background mode, set them with
