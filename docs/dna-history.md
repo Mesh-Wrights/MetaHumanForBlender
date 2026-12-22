@@ -37,9 +37,12 @@ and LOD that was built:
 - the rest position of the bones. On one skeleton, a joint the head and the body share follows the body,
   as when the character is assembled. [Extra bones](character-assembler.md#add-ears-horns-or-a-tail-extra-bones)
   move with the joint they hang from;
-- the edit layers: each has the strength it had in the version. One made since is switched off, as its edit
-  isn't in the DNA any more; switch it on and click **Apply Layers** to put it back. A version saved by an older
-  add-on doesn't hold them: the layers made after it are then switched off;
+- the [edit layers](expression-poses.md#switch-off-fade-or-remove-a-sculpt-later-edit-layers): each is as it was
+  in the version, one you removed since included. One made since is switched off, as its edit isn't in the DNA any
+  more; switch it on and click **Apply Layers** to put it back. Layers merged since are separate again. A version
+  saved by an older add-on doesn't have the list: layers made after it are switched off, and an older layer whose
+  strength changed since leaves the list, while the face keeps what the version has of it. The status line says how
+  many;
 - the [Hand Shape](hand-shape.md) sliders, which start from the restored hands.
 
 The live rig and the editors' lists are then refreshed. The character's DNA files become byte copies of

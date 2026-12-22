@@ -5,17 +5,23 @@ blender -b --factory-startup --python tests/blender_dna_fixes_test.py -- <templa
 
 Restoring a version gives everything that belongs to it back: the edit layers, the hand sliders, the extra bones on
 the joints, and it is refused while the Body Animation Controls hold the body; a body never edited isn't marked as
-edited; removing a transfer's layer takes its joint movement out too; Mirror works on the last pose of the DNA.
+edited; removing a transfer's layer takes its joint movement out too; Mirror works on the last pose of the DNA; a
+vertex without joint weights gets the movement asked of it. A shape key belongs to one expression, whatever number
+its shape has in the version.
 """
+import json
+import os
+import stat
 import sys
 from pathlib import Path
+from unittest import mock
 
 import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _character import MIO, arguments, bind, character, check, fresh, op, rig, run, select, temp  # noqa: E402
-from mfb.blender import (body_controls as BC, dna_history, expression_transfer as XT,  # noqa: E402
+from mfb.blender import (body_controls as BC, dna_history, edit_layers as L, expression_transfer as XT,  # noqa: E402
                          expression_ui as XU, keep_edits_ui as KE, pose_ui)
 from mfb.blender.assemble import AssembleOptions, assemble  # noqa: E402
 from mfb.core import dna_edit as E, expression as X  # noqa: E402
@@ -57,7 +63,16 @@ def control(arm, name="jawOpen") -> int:
 def shape(arm, name="jawOpen") -> np.ndarray:
     dna = pose_ui.working_dna(arm, "head")
     mesh = int(XU._head_mesh(arm)["mfb_mesh_index"])
-    return X.target_delta(dna, mesh, X.channels_for(dna, control(arm, name))[0]).copy()
+    channels = X.channels_for(dna, control(arm, name))
+    return X.target_delta(dna, mesh, channels[0] if channels else -1).copy()
+
+
+def with_correctives(arm, name="jawOpen") -> list:
+    """The shapes of an expression and of the correctives built on it."""
+    dna = pose_ui.working_dna(arm, "head")
+    mesh, graph = int(XU._head_mesh(arm)["mfb_mesh_index"]), X.expression_graph(dna)
+    c = control(arm, name)
+    return [X.target_delta(dna, mesh, ch) for k in (c, *X.downstream(graph, c)) for ch in X.channels_for(dna, k)]
 
 
 def joints(arm) -> dict:
@@ -84,18 +99,42 @@ def sculpt(st, name="jawOpen", mm=-3.0) -> None:
         bpy.data.objects.remove(o)
 
 
-def save(arm) -> None:
+def save(arm, note="start") -> None:
     ctx.scene.mfb_history.armature = arm
     dna_history.refresh(ctx)
-    done, why = op("history_save", note="start")
+    done, why = op("history_save", note=note)
     check("a version is saved", done, why)
 
 
-def restore(arm) -> tuple[bool, str]:
+def forget_layers(arm, note, **changes) -> None:
+    """Make a version one of an older add-on, which didn't save the edit layers with it."""
+    v = next(v for v in dna_history.versions(dna_history.character(arm)) if v.note == note)
+    path = v.path / "version.json"
+    os.chmod(path, stat.S_IWRITE)
+    data = {**json.loads(path.read_text(encoding="utf-8")), **changes}
+    del data["layers"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def listed(arm) -> list:
+    return [(la.name, la.use, round(la.strength, 3), round(la.applied, 3)) for la in arm.mfb_layers]
+
+
+def off(a, b) -> float:
+    return float(np.abs(a - b).max())
+
+
+def remove_layer(arm, name) -> None:
+    arm.mfb_layer_index = [la.name for la in arm.mfb_layers].index(name)
+    done, why = op("layers_delete")
+    check(f"the layer {name} is removed", done, why)
+
+
+def restore(arm, note="start") -> tuple[bool, str]:
     st = ctx.scene.mfb_history
     st.armature = arm
     dna_history.refresh(ctx)
-    st.index = next(i for i, v in enumerate(st.versions) if v.note == "start")
+    st.index = next(i for i, v in enumerate(st.versions) if v.note == note)
     return op("history_restore", save_first=False)
 
 
@@ -134,6 +173,212 @@ def restore_and_layers():
           f"{np.abs(shape(arm) - before).max():.4f} cm")
 
 
+def restore_a_removed_layer():
+    start()
+    arm = face("L")
+    st = expressions(arm)
+    jaw0, brow0, all0 = shape(arm), shape(arm, "browDownL"), with_correctives(arm)
+    sculpt(st)
+    jaw1 = shape(arm)
+    save(arm)
+    arm.mfb_layers[0].strength = 0.5
+    op("layers_apply")
+    sculpt(st, "browDownL", -2.0)
+    brow1 = shape(arm, "browDownL")
+    save(arm, "later")
+    remove_layer(arm, "jawOpen")
+    done, why = restore(arm)
+    check("Restore brings back a layer removed since, as it was, and switches off the one made since", done
+          and listed(arm) == [("jawOpen", True, 1.0, 1.0), ("browDownL", False, 1.0, 0.0)], why or listed(arm))
+    check("... and says so", "1 edit layer is back" in ctx.scene.mfb_history.status
+          and "1 edit layer it doesn't have is off now" in ctx.scene.mfb_history.status, ctx.scene.mfb_history.status)
+    check("... the face the version's", off(shape(arm), jaw1) < 1e-4 and off(shape(arm, "browDownL"), brow0) < 1e-4)
+    arm.mfb_layers[1].use = True
+    op("layers_apply")
+    check("the layer made since can be put back", off(shape(arm, "browDownL"), brow1) < 1e-4)
+    remove_layer(arm, "jawOpen")
+    left = max(off(a, b) for a, b in zip(with_correctives(arm), all0))
+    check("removing the layer that came back gives the expression and its correctives from before its sculpt",
+          left < 1e-4 and len(all0) > 5, left)
+    done, why = restore(arm, "later")
+    check("the later version has its layers, at the strength they had", done
+          and listed(arm) == [("jawOpen", True, 0.5, 0.5), ("browDownL", True, 1.0, 1.0)], why or listed(arm))
+    remove_layer(arm, "jawOpen")
+    check("... and its layer comes out whole", off(shape(arm), jaw0) < 1e-4, off(shape(arm), jaw0))
+
+    first = arm.mfb_layers[0]
+    first.uid = ""
+    uid, first.uid = L._uid(first), ""
+    check("a layer of an older add-on is known by what it adds, also after an undo", uid and L._uid(first) == uid)
+    # it fails while the list is given back: nothing changed
+    was, path, texts, jaw = listed(arm), arm["mfb_head_dna"], len(bpy.data.texts), shape(arm)
+    with mock.patch.object(L, "_put", side_effect=RuntimeError("staged failure")):
+        done, why = restore(arm)
+    check("a failure in the layers gives everything back", not done and "staged failure" in why and listed(arm) == was
+          and arm["mfb_head_dna"] == path and len(bpy.data.texts) == texts and off(shape(arm), jaw) == 0
+          and off(L.entries(arm.mfb_layers[0])[0]["d"], 0) > 0, why)
+
+
+def restore_and_merged_layers():
+    start()
+    arm = face("L")
+    st = expressions(arm)
+    jaw0, brow0 = shape(arm), shape(arm, "browDownL")
+    sculpt(st)
+    save(arm, "jaw")
+    jaw1 = shape(arm)
+    sculpt(st, "browDownL", -2.0)
+    save(arm, "both")
+    arm.mfb_layer_index = 0
+    op("layers_merge")
+    save(arm, "merged")
+    check("the two layers are merged", len(arm.mfb_layers) == 1, listed(arm))
+    done, why = restore(arm, "both")
+    check("Restore gives the layers from before the merge, not the merged one with them", done
+          and [x[0] for x in listed(arm)] == ["jawOpen", "browDownL"] and all(x[3] == 1 for x in listed(arm)),
+          why or listed(arm))
+    done, why = restore(arm, "merged")
+    check("... and the merged one, not the ones in it", done
+          and listed(arm) == [("jawOpen + browDownL", True, 1.0, 1.0)], why or listed(arm))
+    done, why = restore(arm, "jaw")
+    check("a version with one of the two: the rest of the merge is a layer, off", done
+          and listed(arm) == [("jawOpen", True, 1.0, 1.0), ("jawOpen + browDownL without jawOpen", False, 1.0, 0.0)],
+          why or listed(arm))
+    arm.mfb_layers[1].use = True
+    op("layers_apply")
+    check("... that adds the brow and leaves the jaw", off(shape(arm), jaw1) < 1e-4
+          and off(shape(arm, "browDownL"), brow0) > 0.05)
+    for name in [x[0] for x in listed(arm)]:
+        remove_layer(arm, name)
+    check("removing them all gives the face from before the sculpts", off(shape(arm), jaw0) < 1e-4
+          and off(shape(arm, "browDownL"), brow0) < 1e-4)
+
+
+def restore_an_older_version():
+    """A version saved before the layers were saved with it."""
+    start()
+    arm = face("L")
+    st = expressions(arm)
+    jaw0 = shape(arm)
+    save(arm, "none")
+    forget_layers(arm, "none")
+    sculpt(st)
+    jaw1 = shape(arm)
+    done, why = restore(arm, "none")
+    check("a version without a list: no layer is left as applied",
+          done and listed(arm) == [("jawOpen", False, 1.0, 0.0)],
+          why or listed(arm))
+    arm.mfb_layers[0].use = True
+    op("layers_apply")
+    save(arm, "jaw")
+    forget_layers(arm, "jaw", time="2999-01-01 00:00:00")           # the layer is from before it
+    sculpt(st, "browDownL", -2.0)
+    arm.mfb_layers[1].date = "3000-01-01 00:00"
+    done, why = restore(arm, "jaw")
+    check("... one it holds as it is now stays on, one made since is off", done
+          and listed(arm) == [("jawOpen", True, 1.0, 1.0), ("browDownL", False, 1.0, 0.0)], why or listed(arm))
+    remove_layer(arm, "jawOpen")
+    check("... and comes out whole", off(shape(arm), jaw0) < 1e-4, off(shape(arm), jaw0))
+    done, why = restore(arm, "jaw")
+    check("... one removed since can't come back, the face has its sculpt", done and off(shape(arm), jaw1) < 1e-4
+          and [x[0] for x in listed(arm)] == ["browDownL"], why or listed(arm))
+    sculpt(st, "jawOpen", -1.0)
+    arm.mfb_layers[-1].strength = 0.5
+    op("layers_apply")
+    save(arm, "half")
+    forget_layers(arm, "half", time="2999-01-02 00:00:00")
+    arm.mfb_layers[-1].strength = 1.0
+    op("layers_apply")
+    done, why = restore(arm, "half")
+    check("one whose strength in it isn't known leaves the list, and the status says so", done
+          and "jawOpen" not in [x[0] for x in listed(arm)] and "left the list" in ctx.scene.mfb_history.status,
+          why or (listed(arm), ctx.scene.mfb_history.status))
+
+
+def restore_and_new_shapes():
+    """Two expressions without a shape get the same number for theirs in two histories of one head."""
+    start()
+    arm = face("N")
+    st = expressions(arm)
+    left, right = "eyeLidPressL", "eyeLidPressR"
+    head = XU._head_mesh(arm)
+    mesh = int(head["mfb_mesh_index"])
+
+    def keys_as_dna() -> str:
+        """What is wrong between the head's shape keys and its DNA's shapes, or ""."""
+        dna = pose_ui.working_dna(arm, "head")
+        names, blocks = dna.definition.blend_shape_channel_names, head.data.shape_keys.key_blocks
+        space = XU._space(arm, dna)
+        of = {ch: n for n, ch in head["mfb_shape_channels"].items()}
+        for name in (left, right):
+            if name not in names:
+                if name in blocks:
+                    return f"a key {name} for no shape"
+                continue
+            ch = names.index(name)
+            if of.get(ch) != name:
+                return f"the shape {name} has the key {of.get(ch)}"
+            moved = XU._to_dna(space, MIO.key_positions(blocks[name]) - MIO.key_positions(blocks[0]))
+            if off(moved, X.target_delta(dna, mesh, ch)) > 1e-3:
+                return f"the key {name} isn't its shape"
+        return "" if len(of) == len(head["mfb_shape_channels"]) else "two keys for one shape"
+
+    save(arm)
+    sculpt(st, left)
+    lid = shape(arm, left)
+    save(arm, "left")
+    restore(arm)
+    check("the shape and its key are gone again", left not in head.data.shape_keys.key_blocks and off(lid, 0) > 0.05)
+    arm.mfb_layers[0].use = True
+    done, why = op("layers_apply")
+    check("the layer of an expression that had no shape can be put back", done and off(shape(arm, left), lid) < 1e-4
+          and not keys_as_dna(), why or keys_as_dna() or ctx.scene.mfb_expr.status)
+    restore(arm)
+    sculpt(st, right, 2.0)
+    check("the other expression's shape has its key", not keys_as_dna(), keys_as_dna())
+    save(arm, "right")
+    done, why = restore(arm, "left")
+    check("Restore: a shape key is the expression's it is named after",
+          done and not keys_as_dna(), why or keys_as_dna())
+    sculpt(st, right, 2.0)
+    check("... and so is one sculpted after", off(shape(arm, right), 0) > 0.05 and not keys_as_dna(), keys_as_dna())
+    done, why = restore(arm, "right")
+    check("a shape under another number in the version keeps its key", done and not keys_as_dna(), why or keys_as_dna())
+
+
+def no_joint_weights():
+    """A vertex whose joint weights are all gone, in the DNA and on the mesh."""
+    start()
+    arm = face("W")
+    st = expressions(arm)
+    head = XU._head_mesh(arm)
+    dna = pose_ui.working_dna(arm, "head")
+    mesh = int(head["mfb_mesh_index"])
+    v = int(np.linalg.norm(shape(arm, "mouthCornerPullL"), axis=1).argmax())
+    other = int(XU._mirror_table(dna, mesh)[v])
+    for i in (v, other):
+        dna.meshes[mesh].skin_weights[i] = np.zeros(0, np.float32)
+        dna.meshes[mesh].skin_joints[i] = np.zeros(0, np.uint16)
+    for group in head.vertex_groups:
+        group.remove([v, other])
+    pose_ui._write_working_copies([(arm, "head")])
+    rig.forget(arm, "head")
+    before = shape(arm, "mouthCornerPullL")[v]
+    st.expr_index = [e.name for e in st.expressions].index("mouthCornerPullL")
+    op("expr_sculpt")
+    copy = next(o for o in ctx.scene.objects if "mfb_sculpt_for" in o)
+    copy.data.vertices[v].co.y -= 0.002
+    done, why = op("expr_apply_sculpt")
+    now = shape(arm, "mouthCornerPullL")[v]
+    check("Apply Sculpt moves a vertex without joint weights by what was sculpted, 2 mm", done
+          and abs(np.linalg.norm(now - before) - 0.2) < 1e-3, why or np.linalg.norm(now - before))
+    st.mirror_direction, st.mirror_strength = "L_TO_R", 1.0
+    done, why = op("expr_mirror")
+    there = shape(arm, "mouthCornerPullR")[other]
+    check("Mirror moves its partner as far", done and abs(np.linalg.norm(there) - np.linalg.norm(now)) < 1e-3
+          and other != v, why or (np.linalg.norm(there), np.linalg.norm(now)))
+
+
 def restore_and_hand_sliders():
     start()
     arm = body()
@@ -168,6 +413,28 @@ def restore_and_extra_bones():
     moved = np.linalg.norm(np.array(arm.data.bones["hand_l"].head_local) - hand) * 100
     check("Restore moves an extra bone with the joint it hangs from", done and moved > 0.5
           and np.linalg.norm(from_hand() - offset) < 1e-3, f"the hand moved {moved:.2f} cm {why}")
+
+
+def restore_fails_with_a_chain():
+    start()
+    arm = body()
+    op("add_extra_bones", armature=arm.name, preset="CUSTOM", chain_name="ring", parent="hand_l", count=3)
+    save(arm)
+
+    def chain():
+        return {b.name: np.append(np.array(b.matrix_local).ravel(), b.length) for b in arm.data.bones
+                if b.get(rig.PROP_EXTRA)}
+    first = chain()
+    widen(arm)
+    wide = chain()
+    with mock.patch.object(dna_history, "_restore_layers", side_effect=RuntimeError("staged failure")):
+        done, why = restore(arm)
+    check("a restore that fails gives a chain of extra bones back as it was", not done and "staged" in why
+          and len(wide) == 3 and max(off(wide[n], b) for n, b in chain().items()) < 1e-5,
+          max(off(wide[n], b) for n, b in chain().items()))
+    done, why = restore(arm)
+    check("one that goes through puts the whole chain where it was", done
+          and max(off(first[n], b) for n, b in chain().items()) < 1e-4 < off(first["ring_01"], wide["ring_01"]), why)
 
 
 def restore_under_controls():
@@ -277,6 +544,7 @@ def contact_sheet_and_render_settings():
           why or (im.file_format, im.color_mode, im.color_depth))
 
 
-run((restore_and_layers, restore_and_hand_sliders, restore_and_extra_bones, restore_under_controls,
-     body_never_edited, transfer_and_its_layer, mirror_the_last_pose, skin_weights_on_extra_bones,
-     contact_sheet_and_render_settings), only)
+run((restore_and_layers, restore_a_removed_layer, restore_and_merged_layers, restore_an_older_version,
+     restore_and_new_shapes, no_joint_weights, restore_and_hand_sliders, restore_and_extra_bones,
+     restore_fails_with_a_chain, restore_under_controls, body_never_edited, transfer_and_its_layer,
+     mirror_the_last_pose, skin_weights_on_extra_bones, contact_sheet_and_render_settings), only)

@@ -144,6 +144,14 @@ def _last(arm, dna) -> F.Report | None:
     return hit[1]
 
 
+def _outdated(arm) -> str:
+    """Why the list may not show the head as it is now, or "". For drawing the panel: it reads no file, which takes a
+    moment and may have moved."""
+    if not pose_ui.has_working_dna(arm, "head") or _owner_key(arm) not in _reports:
+        return "From before the file was opened: check again"
+    return "" if _last(arm, XU._dna(arm)) is not None else "The DNA changed since the check: check again"
+
+
 # --------------------------------------------------------------------------- showing a line
 
 
@@ -207,7 +215,7 @@ def _on_pick(self, context) -> None:
         return
     try:
         self.status = show(context, self.results[self.index])
-    except XU._Refused as exc:
+    except (XU._Refused, OSError, ValueError) as exc:       # the DNA file may be gone
         self.status = str(exc)
 
 
@@ -260,7 +268,7 @@ class MFB_OT_eye_mouth_check(bpy.types.Operator):
             report = run_check(context, arm)
             head, mi = _head(arm)
             off = unapplied_mm(arm, XU._dna(arm), head, mi)
-        except XU._Refused as exc:
+        except (XU._Refused, OSError) as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
         remove_colours(head.data)
@@ -305,7 +313,7 @@ class MFB_OT_eye_mouth_fit_lids(XU._ExprOp):
                 raise XU._Refused(f"{head.name} isn't a MetaHuman head's LOD 0: {exc}") from exc
             except ValueError as exc:
                 raise XU._Refused(f"Can't fit the lids of {head.name} to {os.path.basename(path)}: {exc}") from exc
-        except XU._Refused as exc:
+        except (XU._Refused, OSError) as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
         moved = max(fitted.moved_mm.values(), default=0.0)
@@ -401,8 +409,9 @@ class MFB_PT_eye_mouth_fit(bpy.types.Panel):
         arm = XU._arm(context)
         if st.results and st.armature == arm:
             layout.template_list("MFB_UL_eye_mouth", "", st, "results", st, "index", rows=6)
-            if _last(arm, XU._dna(arm)) is None:
-                layout.label(text="The DNA changed since the check: check again", icon="ERROR")
+            why = _outdated(arm)
+            if why:
+                layout.label(text=why, icon="ERROR")
         if st.status:
             layout.label(text=st.status, icon="INFO")
         row = layout.row(align=True)

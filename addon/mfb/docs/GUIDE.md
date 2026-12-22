@@ -310,7 +310,7 @@ Editor settings and the list of Edit Layers aren't carried; the list says so.
   another MetaHuman of the same version picked under **From**, fitted to this face: each vertex's
   movement turned with the skin and scaled to the size of the face around it (**Fit**), **Strength**
   times, with the source's joint movement or this face's own (**Copy Joints**).
-- **Edit Layers**: each Apply Sculpt, Apply From Mesh, Mirror and Apply Collection adds a layer
+- **Edit Layers**: each Apply Sculpt, Apply From Mesh, Mirror, Apply Collection and Transfer adds a layer
   (the expression's name and the date). Tick a layer off, or set its **Strength** (0 to 2), then
   click **Apply Layers**: the face is what it was before the layers plus each layer that is on.
   **Revert** undoes changes not applied, **Merge Down** joins the selected layer with the next one
@@ -571,7 +571,8 @@ properties name the DNA files it uses: `mfb_head_dna`, `mfb_body_dna`, `mfb_dna_
 - **Restore** puts the chosen version back on the character in the scene, offering to save the current
   state first (on by default): the neutral and the normals, the DNA's shape keys (changed, added or
   removed by an edit), the skin weights of the DNA's joints and the bones' rest positions (on one skeleton,
-  a joint the head and body share follows the body). Your own shape keys keep their offset from the
+  a joint the head and body share follows the body) and the Edit Layers list as it was then; a layer made
+  since stays in it, off. Your own shape keys keep their offset from the
   neutral; your vertex groups, animation and clothes stay. All or nothing; <kbd>Ctrl+Z</kbd> takes it
   back. A Basis not applied yet isn't in a version, and a restore replaces it: Save Version and Restore
   say so.
