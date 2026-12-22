@@ -87,6 +87,8 @@ Run-Suite "Bind to Garment (Blender)" { & $blender -b --factory-startup --python
 Run-Suite "Left-handed DNA (Blender)" { & $blender -b --factory-startup --python tests\blender_handedness_test.py -- $arch "$out\handedness" @leftFiles }
 Run-Suite "Penetration maths" { & $py tests\penetration_core_test.py }
 Run-Suite "Penetration Report (Blender)" { & $blender -b --factory-startup --python tests\blender_penetration_test.py -- $arch "$out\penetration" }
+Run-Suite "Hand ROM maths" { & $py tests\hand_rom_core_test.py }
+Run-Suite "Hand Range of Motion (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_hand_rom_test.py -- $arch "$out\hand_rom" }
 Run-Suite "Push Out maths" { & $py tests\pushout_core_test.py }
 Run-Suite "Push Out (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_pushout_test.py -- $arch "$out\pushout" }
 Run-Suite "Hidden Skin maths" { & $py tests\hidden_skin_core_test.py }

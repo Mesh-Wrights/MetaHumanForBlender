@@ -12,6 +12,9 @@ from .blender import (bake, batch_export, bind, body_ui, export_ue, expression_u
 _MODULES = (menu, updates, ui, bind, garment, refit, penetration, pushout, hidden_skin, rig, bake, pose_ui,
             expression_ui, body_ui, fit_report, wrap, texture_transfer, unreal_check, export_ue, batch_export, groom)
 
+from .blender import hand_rom  # noqa: E402  (a sub-panel of Body Shape: registers after body_ui)
+_MODULES += (hand_rom,)
+
 
 def register():
     for mod in _MODULES:
