@@ -10,7 +10,7 @@ from contextlib import contextmanager
 
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 from . import meshio as MIO
 from ..core.riglogic import RigLogic
@@ -36,6 +36,7 @@ PROP_BODY_RIG = "mfb_body_rig"      # armature: True to run the body RigLogic
 PROP_MUTED = "mfb_muted_solvers"    # armature: list of muted RBF solver names
 PROP_METRES = "mfb_metres"          # armature: True if assembled at 1 unit = 1 m, False at 1 unit = 1 cm
 PROP_BOUND = "mfb_bound"            # mesh object bound to the rig by Bind to Body: not a face mesh
+PROP_CORRECTIVES = "mfb_correctives"  # bound mesh: the shape keys (named after body poses) the body pose plays
 PROP_BAKE = "mfb_bake"              # armature: its bake (bake.py); its rigs don't run while it plays the bake
 PROP_UNITS = "mfb_units_version"    # armature: 2 once a metre DNA in centimetres is built at 100 units per metre
 UNITS_VERSION = 2
@@ -43,10 +44,16 @@ PROP_SEEDS_DONE = "mfb_seed_keys_done"  # armature: True once drop_seed_keys has
                                         # 1.1.1, or it ran): keys on its face root are the user's
 PROP_AIM_SWITCH = "look_at"         # aim control: 0 = board drives eyes, 1 = aim target drives eyes
 PROP_FOLLOW = "follow_head"         # board / aim control: 0 = stay in world, 1 = follow head
+PROP_EXTRA = "mfb_extra"            # bone: the chain of extra bones (extra_bones.py) it belongs to; never in the DNA
 FACE_ROOT = "FACIAL_C_FacialRoot"
 EYE_BONES = ("FACIAL_L_Eye", "FACIAL_R_Eye")
 EYE_GUI = (("CTRL_L_eye.tx", "CTRL_L_eye.ty"), ("CTRL_R_eye.tx", "CTRL_R_eye.ty"))
 EYE_YAW, EYE_PITCH = 40.0, 30.0     # degrees for a full (1.0) eye control
+
+
+def extra_bones(arm) -> list[str]:
+    """The bones added with Extra Bones (not the DNA's), in the rig's order."""
+    return [b.name for b in arm.data.bones if b.get(PROP_EXTRA)]
 
 
 def head_dna_path(arm) -> str:
@@ -368,13 +375,41 @@ def _release_bones(arm, old: _Runtime, new: _Runtime) -> None:
         pbs[i].scale = (1.0, 1.0, 1.0)
 
 
+TURN_PREFIX = "MFB Finger "        # name of the Transformation constraints Finger Controls (fingers.py) turn joints with
+
+
+def added_turn(pb):
+    """The rotation (a 3x3 Matrix) that the add-on's turn constraints (Finger Controls: Transformation constraints
+    named TURN_PREFIX..., in local space, after the joint's own rotation) add to a joint, or None without one. Their
+    angle is the driven value Blender left on the constraint at its last evaluation."""
+    out = None
+    for con in pb.constraints:
+        if (con.type != "TRANSFORM" or not con.name.startswith(TURN_PREFIX) or con.mute or con.influence <= 0.0
+                or con.map_to != "ROTATION" or con.mix_mode_rot != "AFTER" or con.owner_space != "LOCAL"):
+            continue
+        order = con.to_euler_order if con.to_euler_order != "AUTO" else "XYZ"
+        r = Euler((con.to_min_x_rot, con.to_min_y_rot, con.to_min_z_rot), order).to_matrix()
+        if con.influence < 1.0:
+            r = Quaternion().slerp(r.to_quaternion(), con.influence).to_matrix()
+        out = r if out is None else out @ r
+    return out
+
+
+def joint_rotation(pb) -> Quaternion:
+    """A joint's rotation relative to its rest frame, as RigLogic reads it: the pose bone's own, and the turns of its
+    Finger Controls after it (added_turn), so the hand's helper joints follow the sliders too."""
+    q = pb.matrix_basis.to_quaternion()
+    turn = added_turn(pb)
+    return q if turn is None else (q.to_matrix() @ turn).to_quaternion()
+
+
 def read_quats(arm, rt: _Runtime) -> np.ndarray:
-    """Driver joint rotations relative to their neutral (rest) frame, as (x, y, z, w)."""
+    """Driver joint rotations relative to their neutral (rest) frame, as (x, y, z, w) (joint_rotation)."""
     out = np.tile(np.float32([0, 0, 0, 1]), (len(rt.quat_bones), 1))
     pbs = arm.pose.bones
     for i, b in enumerate(rt.quat_bones):
         if b >= 0:
-            q = pbs[b].matrix_basis.to_quaternion()
+            q = joint_rotation(pbs[b])
             out[i] = (q.x, q.y, q.z, q.w)
     return out
 
@@ -552,7 +587,43 @@ def update_body(arm: bpy.types.Object, force: bool = False) -> bool:
         return False
     rt.last_key = key
     _write_outputs(arm, rt, rt.rig.evaluate_raw(np.zeros(rt.rig.raw_count, np.float32), quats), write_raw=False)
+    drive_correctives(arm, rt)
     return True
+
+
+def pose_weights(rt) -> dict[str, float]:
+    """{pose name: weight} of the body's RBF poses as its rig last ran (muted solvers' at 0). A pose in several
+    solvers counts its highest weight."""
+    rbf, poses = rt.rig.rbf, rt.dna.rbf.poses if rt.dna.rbf is not None else []
+    out: dict[str, float] = {}
+    for si in rbf.active:
+        s = rbf.solvers[si]
+        w = rbf.last_weights.get(si) if si not in rt.rig.muted_solvers else None
+        for i, p in enumerate(s.poses):
+            name = poses[p].name
+            out[name] = max(out.get(name, 0.0), float(w[i]) if w is not None and i < len(w) else 0.0)
+    return out
+
+
+def corrected_meshes(arm) -> list:
+    """Meshes with clothing correctives (clothing_correctives.py) an Armature modifier on `arm` deforms."""
+    return [o for o in bpy.data.objects if o.type == "MESH" and o.get(PROP_CORRECTIVES) and o.data.shape_keys
+            and any(m.type == "ARMATURE" and m.object == arm and m.show_viewport for m in o.modifiers)]
+
+
+def drive_correctives(arm, rt) -> None:
+    """Give each clothing corrective of the meshes `arm` deforms its pose's weight: the fix plays as the body bends."""
+    meshes = corrected_meshes(arm)
+    if not meshes:
+        return
+    weights = pose_weights(rt)
+    for o in meshes:
+        blocks = o.data.shape_keys.key_blocks
+        for name in o[PROP_CORRECTIVES]:
+            kb = blocks.get(name)
+            w = weights.get(name, 0.0)
+            if kb is not None and abs(kb.value - w) > 1e-7:
+                kb.value = w
 
 
 def update_face(arm: bpy.types.Object, force: bool = False) -> bool:
