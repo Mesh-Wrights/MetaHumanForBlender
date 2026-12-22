@@ -352,8 +352,101 @@ group removes the mark. The export finds the mark by that name, so don't give it
 own: it would be used as the mark. When the group isn't as the tool left it, the export says so beside
 the mask's name.
 
+### Fix how clothes bend: Clothing Correctives
+
+Skin weights alone make a garment fold flat or poke through where the body bends: a sleeve on a bent
+elbow, trousers on a bent knee. **Clothing Correctives** (its own panel under the Character Assembler)
+lets you sculpt how the garment should look in a pose. The fix then plays by itself as the body moves
+into that pose, in Blender and, as a morph target, in Unreal.
+
+The fix follows one of the body's own poses: the MetaHuman body knows how far each joint is into poses
+such as `lowerarm_l_in_90` (the left elbow bent 90° inwards) or `calf_r_back_120`. The same poses drive
+the body's own corrective joints. The character needs its body, assembled with the live rig.
+
+1. **Bind the garment** with [Bind to Body](#dress-the-character-bind-to-body).
+2. **Pose the body** so the garment looks wrong, for example bend the left elbow.
+3. **Select the garment.** The panel lists the poses the body is in now, with how far (1 is all the
+   way). Click one to pick it, or leave **Pose** empty to take the strongest.
+4. **Click Sculpt Garment.** You get a copy of the garment as it shows in that pose,
+   `CORRECTIVE_<garment>`, selected; the garment is hidden.
+5. **Sculpt the fix** on the copy (Sculpt Mode, or Edit Mode). Don't add or remove vertices.
+6. **Click Apply.** The fix becomes a shape key on the garment, named after the pose, and the copy is
+   deleted (**Keep Copy** keeps it, hidden).
+
+The body's rig now gives that shape key its pose's weight whenever the body moves: the fix shows fully
+in the pose, fades as the joint goes back, and plays nothing at rest. Animation and the Pose Editor
+play it too.
+
+- **Sculpt more:** pose the body again, click **Sculpt Garment**: the copy shows the fix as it is, and
+  **Apply** adds what you change. Several poses can each have their own fix.
+- **Remove a fix:** the panel lists the garment's correctives with the weight each plays at now; the X
+  removes one (its shape key).
+- The fix is sculpted at the pose's weight then: Sculpt Garment refuses a pose the body is in by less
+  than 0.1, where the fix would be scaled up more than ten times. Bend the joint further.
+- The garment must show as its shape keys and its Armature modifier put it. Turn other modifiers
+  (Subdivision, Solidify, Displace) off while you click Sculpt Garment, then on again.
+
+**In Unreal:** [Export to Unreal](export-to-unreal.md) writes each fix as a morph target of the garment,
+named after its pose (`lowerarm_l_in_90`). A morph target plays when a curve of its name is set. The
+MetaHuman body's rig doesn't make that curve for your garment, so drive it in the garment's
+Animation Blueprint: for example with a **Pose Driver** node on the pose's joint (`lowerarm_l`), with
+**Drive Output** set to **Drive Curves** and a target named after the morph target at the joint's
+rotation in the pose. To put the joint at that rotation, select the pose in the
+[Pose Editor](pose-editor.md) and click **Edit Selected** (then **Finish Editing**). That is also an
+easy way to pose the body exactly for step 2.
+
+## Add ears, horns or a tail: Extra Bones
+
+MetaHumans have a fixed skeleton. **Extra Bones** adds bones of your own to an assembled character,
+for fantasy characters, animals and accessories that move: ears, horns, a tail, a ponytail. They
+stay out of the DNA files, so MetaHuman Creator still gets the joints it expects, and Export to Unreal
+writes them with the meshes bound to them. Open **Extra Bones** under **Character Assembler**.
+
+1. **Click Add Bones** and pick a preset: **Ears**, **Horns**, **Tail**, **Ponytail**, or **Custom**.
+   A dialog shows what the preset sets, to change before the bones are made:
+   - **Name:** the bones are named `<name>_01`, `<name>_02`…, with `_l` and `_r` for a pair.
+   - **Attach To:** the joint the chain hangs from (the head, the pelvis…).
+   - **Bones** and **Length (m):** how many bones, and how long the chain is.
+   - **Start (m):** where the chain starts, from that joint (X: the character's left, Y: back,
+     Z: up). Or tick **Start at 3D Cursor** and place the cursor first.
+   - **Direction**, **Curl (°)** and **Bend Toward:** where the chain points, how far it bends
+     over its length, and toward where.
+   - **Pair:** a chain on each side, the right one mirroring the left.
+
+   Click **OK**. The bones are in the rig's **Extra Bones** bone collection; move or turn them in
+   Edit Mode as you like.
+2. **Bind the mesh.** Select the tail (or ears, or horns) in Object Mode and click **Bind Selected**
+   under the chain's name. Each vertex takes its weights by how far along the chain it is, fading
+   from bone to bone; the part before the chain's start follows the joint it hangs from. For a pair,
+   the vertices on the character's left follow the left chain. **Blend** sets how smoothly the
+   weight passes on: at 0 each vertex follows one bone, for rigid pieces such as horns. The mesh's
+   other weights on the rig's bones are replaced. Paint the weights further in Weight Paint if you
+   like.
+3. **Animate the bones** in Pose Mode as any other bone: the face and body rigs leave them alone.
+4. **Let an expression move a bone (optional).** Click **Drive** under the chain, and pick the
+   **Bone**, the **Expression** (`browDownL`, `jawOpen`…: the face's raw attributes), the **Axis**
+   and the **Turn (°)** at the expression's full value. Ears that drop when the character frowns:
+   an ear's first bone, `browDownL`, X, -40°. The bone follows the face as the Face Board or the
+   raw attributes set it. The drives are listed under the chain; **X** removes one.
+
+**Remove Bones** (the **X** beside the chain's name) takes the chain off: the meshes bound to it
+follow its joint from then on, their weights on the chain moving there, and its drives and keys go.
+
+When **Body Shape** moves the body's joints, bones you added under a joint move with it.
+
+In Unreal, see [Extra bones in Unreal](export-to-unreal.md#extra-bones-in-unreal).
+
 ## If something doesn't work
 
+- **"... isn't bound to a body rig that runs"** (Sculpt Garment). Bind the garment with Bind to Body to
+  a character assembled with its body.
+- **"The body of ... is in none of its poses"** or **"barely in"**. Bend a joint further, or pick a pose
+  from the list.
+- **"... isn't shown as its shape keys and its Armature modifier put it"**. Turn the garment's other
+  modifiers off (and the Armature modifier's Preserve Volume and Multi Modifier), then try again.
+- **"... no longer has the vertices it had"** (Apply). The copy or the garment gained or lost vertices.
+  Sculpt without Dyntopo or Remesh, apply a Multires modifier on the copy first, or click Sculpt
+  Garment again.
 - **Assemble is greyed out.** Switch to Object Mode, and make sure **Head** or **Body** is ticked
   with a DNA file found for it. The tick boxes stay greyed out while their file is missing.
 - **"No MetaHumans in this folder".** The directory must hold the character folders directly
@@ -390,6 +483,13 @@ the mask's name.
   - *shape keys … are masked by vertex groups named after joints*: rename those groups, since
     binding replaces the groups named after joints;
   - *has a scale of zero*: fix the mesh's or the rig's scale.
+- **Add Bones refuses.** Nothing is added. *has a chain named … already* or *has a bone named …
+  already*: choose another **Name**, or remove that chain first. *can't name bones*: use letters,
+  digits and `_`, starting with a letter; names starting with `FACIAL_` or `CTRL_` are the face
+  rig's. *has no joint …*: pick a joint of the rig in **Attach To**. *Playing baked animation*:
+  un-bake first.
+- **Drive Bone refuses.** Only bones made with Add Bones can be driven, by an expression of the
+  character's face: assemble the character with its head.
 - **Bind to Garment is greyed out.** Select the pieces, then the garment last, in Object Mode.
   **Update** needs a piece, or a garment that has pieces, in the selection.
 - **Refit to Character refuses.** Nothing is made. Fix what the status bar names, then refit again:
