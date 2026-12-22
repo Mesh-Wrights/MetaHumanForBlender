@@ -178,13 +178,19 @@ def ensure_channel(dna: DNA, control: int, name: str) -> int:
 
 
 def skinning_linear(weights: list[np.ndarray], joints: list[np.ndarray], joint_linear: np.ndarray) -> np.ndarray:
-    """(P, 3, 3): per-vertex blend of joint 3x3 pose-from-rest matrices (joint_linear[j])."""
+    """(P, 3, 3): per-vertex blend of joint 3x3 pose-from-rest matrices (joint_linear[j]), by each vertex's share of
+    its total weight, as an Armature modifier does. The identity for a vertex with no weight: no joint moves it."""
     P = len(weights)
     k = max((len(w) for w in weights), default=0)
     W = np.zeros((P, k), np.float64); J = np.zeros((P, k), np.intp)
     for v, (w, j) in enumerate(zip(weights, joints)):
         W[v, :len(w)] = w; J[v, :len(j)] = j
-    return np.einsum("pk,pkij->pij", W, joint_linear[J])
+    total = W.sum(axis=1)
+    skinned = total > 1e-9
+    W[skinned] /= total[skinned, None]
+    out = np.einsum("pk,pkij->pij", W, joint_linear[J])
+    out[~skinned] = np.eye(3)
+    return out
 
 
 def corrective_delta(posed_delta: np.ndarray, skin_linear: np.ndarray) -> np.ndarray:
