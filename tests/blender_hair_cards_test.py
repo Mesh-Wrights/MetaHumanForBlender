@@ -287,8 +287,7 @@ check("a card whose textures were deleted: export refused, saying to make the ca
 if ARCH:
     from mfb.blender import bind
     from mfb.blender.assemble import AssembleOptions, assemble, scan_folder
-    reset_scene()
-    mfb.register()
+    reset_scene()                              # the add-on stays registered through file loads
     scan = scan_folder(ARCH)
     res = assemble(AssembleOptions(head_dna=scan.head, body_dna=scan.body, name="C", blend_shapes=False,
                                    materials=False))
@@ -308,10 +307,10 @@ if ARCH:
     card = HB.cards_of(hair2)[0]
     check("cards made on an assembled head", ran == {"FINISHED"} and info(card)["cards"] == 40)
     count, _cap, notes = bind.bind_meshes(arm, [card], hair="MESH")
-    names = {g.index: g.name for g in card.vertex_groups}
-    on_head = [max(((names[g.group], g.weight) for g in v.groups), key=lambda x: x[1], default=("", 0.0))
-               for v in card.data.vertices]
-    frac = np.mean([n == "head" and w > 0.99 for n, w in on_head])
+    head_group = card.vertex_groups.get("head")
+    hi = head_group.index if head_group else -1
+    on_head = [sum(g.weight for g in v.groups if g.group == hi) for v in card.data.vertices]
+    frac = float(np.mean(np.array(on_head) > 0.99))
     check("Bind to Body (Hair: Whole Meshes) hands the cards on top of the head to the head joint", frac > 0.9,
           f"{frac:.2f} of the vertices; {notes}")
 else:
