@@ -94,6 +94,14 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   thickness, roll, corner sharpness, push/pull, teeth, lip shift, lips towards teeth and the mouth
   corners. Each frame shows how far its knob can move.
 - **Eyes Look at Aim**, **Board/Aim Follows Head**, **Key Face**, **Reset Face**.
+- **Import Live Link Face**: keys a take of Epic's Live Link Face iPhone app (its `.csv` file) on the
+  character: the 52 ARKit values go on the face root's raw attributes, one key per frame at the
+  scene's frame rate, through our own mapping table (Save Mapping File writes it as JSON to edit and
+  choose as the Mapping File), and the face is set to Raw Attributes. The head turn goes on the
+  `neck_01`, `neck_02` and `head` bones (on a split skeleton, the body's). Options: Start Frame, Head
+  Turn, Eyes, Neutral (a frame at rest taken off the take), Smooth, a Strength per region, Mirror,
+  Set Frame Range, Timecode Rate. Dropped samples are filled in; keys within the take's frames are
+  replaced, the others kept; one undo takes it back.
 - **Bake Rig Animation**: keys what the face and body rigs give on every frame of the scene's range
   (driven bones, head shape keys, wrinkle values) in `MFB_bake_*` actions played by **MFB Bake** NLA
   tracks, so playback and rendering need no rig running. Your own keys stay. A baked character
@@ -306,6 +314,14 @@ Guides must share a group ID with the hair they guide: Unreal does not import a 
 on their own, so the exporter refuses that.
 
 ## Export to Unreal
+**Import Animation** (Animation Round Trip) brings animation from Unreal onto the character: a face
+curves file (`mfb_export_face_curves.py` writes one from an Animation Sequence in Unreal; **Save Unreal
+Scripts** saves it) becomes keys on the face root's raw attributes, in Raw Attributes mode, resampled to
+the scene's frame rate; a body FBX exported from Unreal (with Export Preview Mesh) is fitted onto the rig
+by the joints' rest positions (units and axes) and each bone of the same name is keyed with its turn
+from rest, every frame; joints the rigs drive aren't keyed. Refused, with nothing changed: a file it
+can't use, a skeleton not at the character's rest. **Body Animation** in Export to Unreal writes the
+rig's own bone animation as `<name>_body_anim.fbx` (the skeleton, in cm, Start to End).
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and
 `mfb_import_face_curves.py`. In Unreal, select the Animation Sequence (only that one: the script changes and
 saves every selected one) and, in the Output Log set to Cmd, run `py "<folder>/mfb_import_face_curves.py" "<folder>/<name>_face_curves.json"`

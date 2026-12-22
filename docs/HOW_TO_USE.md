@@ -5,7 +5,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 
 1. [**Character Assembler**](character-assembler.md): bring a MetaHuman into Blender, with a live
    face and body rig.
-2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves.
+2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves, or
+   [import an iPhone Live Link Face recording](face-rig.md#import-a-live-link-face-recording).
 3. **Expression Editor**, one page per tab:
    - [**Neutral Pose**](neutral-pose.md): reshape the face at rest; joints and lower LODs follow.
    - [**Expression Poses**](expression-poses.md): change how each expression moves the face.

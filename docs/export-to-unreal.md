@@ -49,6 +49,10 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
      `mfb_import_face_curves.py`. **Start** and **End** set the frames; -1 uses the scene's range.
      The curves come from the face rig run on each frame: a baked character must be un-baked first
      ([Bake](face-rig.md#bake-the-animation-for-playback-and-rendering)).
+   - **Body Animation** (off by default): `<name>_body_anim.fbx`, the rig's own bone animation from
+     **Start** to **End**, the skeleton only, in centimetres. Import it in Unreal as an Animation
+     Sequence of the character's skeleton. Joints the rigs drive (twist and corrective joints, the
+     face's joints) are written at rest: Unreal's RigLogic works them out from the others.
 3. **Pick the output folder and click Export to Unreal** at the bottom right. The status bar says
    *Wrote … to …*. The export runs the [Ready for Unreal Check](#ready-for-unreal-check) too, with the
    settings you chose: if it finds a problem, it says so, and writes the files all the same.
@@ -290,6 +294,54 @@ raises `ValueError` when the rig has no body DNA, or when its bones don't match 
 
 With the head's DNA on the skeletal mesh and the MetaHuman face post-process anim blueprint on it,
 Unreal's RigLogic turns those curves into the same face as in Blender.
+
+## Bring animation back from Unreal (Import Animation)
+
+Performance capture and most animation work happen in Unreal. To fix a blink, a lip or an elbow in
+Blender, bring the animation onto the character, fix it, and export it back.
+
+1. **In Unreal, export the animation:**
+   - **Face:** click the script button next to **Import Animation** in the panel (**Save Unreal
+     Scripts**) and choose a folder: it saves `mfb_export_face_curves.py` (and
+     `mfb_import_face_curves.py`). In Unreal, select the Animation Sequence in the Content Browser
+     and, in the Output Log set to **Cmd**, run:
+
+     ```
+     py "<folder>/mfb_export_face_curves.py" "<folder to write to>"
+     ```
+
+     It writes `<sequence>_face_curves.json` with the sequence's `CTRL_expressions_*` curves, one value
+     per frame.
+   - **Body:** right-click the Animation Sequence → **Asset Actions** → **Export**, as FBX, with
+     **Export Preview Mesh** on, so the file holds the skeleton's rest pose.
+2. **In Blender, click Import Animation** (in the Export to Unreal panel) and choose:
+   - **Rig:** the character's armature.
+   - **Face Curves** and **Body FBX:** either or both.
+   - **Start Frame**, and **Set Frame Range** to set the scene's frames to the animation.
+3. **Click OK.** The status bar says how many bones and face curves were keyed.
+   - **Face:** each curve becomes keys on the face's raw attribute of that control, one per frame,
+     and the face rig switches to **Raw Attributes**, as Unreal's RigLogic reads them. A file at another
+     frame rate is resampled to the scene's frames.
+   - **Body:** each bone with a bone of the same name in the file gets location and rotation keys on
+     every frame. The file can be in other units and axes: it is fitted onto the rig by the joints'
+     rest positions. Joints the rigs drive (twist and corrective joints, the face's joints) aren't
+     keyed: the rigs work them out from the others.
+   - The keys of the channels it keys are replaced; other keys stay.
+4. **Fix the animation:** change the keys in the Graph Editor or the Dope Sheet. For the face, the
+   raw attributes are on the `FACIAL_C_FacialRoot` bone.
+5. **Send it back** with Export to Unreal: **Face Animation Curves** for the face (added to the
+   sequence with `mfb_import_face_curves.py`, as in [In Unreal](#in-unreal)), **Body Animation** for
+   the body.
+
+What it refuses, with nothing changed:
+
+- a file that isn't a face curves file, or holds no curve of this character's face;
+- an FBX with no animation, or whose skeleton shares few joint names with the rig;
+- an FBX whose skeleton isn't the character's at rest: another character's skeleton, or a file
+  exported without the rest pose (turn **Export Preview Mesh** on).
+
+The face is keyed in Raw Attributes, not on the Face Board: not every combination of curves matches
+a position of the board's knobs.
 
 ## Level of detail
 
