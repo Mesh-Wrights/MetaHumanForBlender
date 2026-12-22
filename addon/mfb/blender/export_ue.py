@@ -18,7 +18,9 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 
 from ..core.fit import owned_colours as fit_colours
+from ..core.neck_match import owned_colours as seam_colours
 from ..core.penetration import owned_colours as penetration_colours
+from ..core.stress import owned_colours as stress_colours
 from ..dna.reader import read_dna
 from ..dna.writer import write_dna
 from . import game_lod, rig
@@ -278,6 +280,12 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
             fit = fit_colours(ob.data)
             if fit is not None:                       # the Fit Report's display, not the character's
                 ob.data.color_attributes.remove(fit)
+            stress = stress_colours(ob.data)
+            if stress is not None:                    # the Pose Stress Test's display too
+                ob.data.color_attributes.remove(stress)
+            seam = seam_colours(ob.data)
+            if seam is not None:                      # Neck Seam Match's Check, the same
+                ob.data.color_attributes.remove(seam)
             ob.animation_data_clear()
             if ob.data.shape_keys:
                 ob.data.shape_keys.animation_data_clear()
@@ -336,6 +344,119 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
         if taken is not None:
             taken.name = "Armature"
     return lost
+
+
+def _rest_action(channels) -> bpy.types.Action:
+    """An action holding each of these pose bone channels (data path, index) at its rest value, keyed once."""
+    act = bpy.data.actions.new("MFB Rest (temporary)")
+    if hasattr(act, "slots"):
+        slot = act.slots.new(id_type="OBJECT", name="Armature")
+        fcurves = act.layers.new("Rest").strips.new(type="KEYFRAME").channelbag(slot, ensure=True).fcurves
+    else:
+        fcurves = act.fcurves
+    for path, index in channels:
+        value = 1.0 if (path.endswith(".rotation_quaternion") and index == 0) or path.endswith(".scale") or \
+            (path.endswith(".rotation_axis_angle") and index == 2) else 0.0
+        fc = fcurves.new(path, index=index)
+        fc.keyframe_points.insert(0.0, value)
+    return act
+
+
+def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int) -> int:
+    """Write the rig's own body animation (its action's bone keys) as an FBX Unreal imports as an Animation
+    Sequence: the skeleton only, in centimetres as export_character_fbx writes it, every frame from frame_start to
+    frame_end baked. Joints the rigs drive (twist, correctives, the face) are at rest: Unreal's RigLogic works them
+    out from the others. Works on a copy; the scene is left as it was. Returns the number of frames."""
+    from mathutils import Matrix
+
+    from .ctx import window_override
+    path = Path(path)
+    src = armature.animation_data.action if armature.animation_data else None
+    if src is None:
+        raise Refused(f"{armature.name} has no animation of its own (an action): nothing was exported")
+    scene = bpy.context.scene
+    unit_keep = scene.unit_settings.scale_length
+    range_keep = scene.frame_start, scene.frame_end, scene.frame_current
+    cm_per_unit = 100.0 * unit_keep
+    coll = bpy.data.collections.new("_mfb_unreal_export")
+    scene.collection.children.link(coll)
+    taken = bpy.data.objects.get("Armature")
+    if taken is not None:
+        taken.name = "Armature_mfb_hold"
+    arm = act = None
+    made_actions = []
+    data = armature.data.copy()
+    try:
+        arm = bpy.data.objects.new("Armature", data)
+        arm.name = "Armature"
+        coll.objects.link(arm)
+        bpy.context.view_layer.update()            # an armature has its pose once it is in the scene
+        for pb in arm.pose.bones:
+            src_pb = armature.pose.bones[pb.name]
+            pb.rotation_mode = src_pb.rotation_mode
+            pb.matrix_basis = Matrix()
+        data.transform(Matrix.Scale(cm_per_unit, 4))
+        arm.matrix_world = Matrix.LocRotScale(armature.matrix_world.translation * cm_per_unit,
+                                              armature.matrix_world.to_quaternion(), None)
+        act = src.copy()
+        slot = getattr(armature.animation_data, "action_slot", None)
+        own = next((s for s in act.slots if s.identifier == slot.identifier), None) \
+            if hasattr(act, "slots") and slot is not None else None
+        channels = []
+        for fc in rig.slot_fcurves(act, own) or []:
+            if fc.data_path.endswith(".location"):     # bone locations go to centimetres with the rest
+                for kp in fc.keyframe_points:
+                    kp.co.y *= cm_per_unit
+                    kp.handle_left.y *= cm_per_unit
+                    kp.handle_right.y *= cm_per_unit
+                fc.update()
+            if fc.data_path.startswith("pose.bones[") and not fc.data_path.endswith('"]'):
+                channels.append((fc.data_path, fc.array_index))
+        # The FBX exporter writes each bone's default transform (what an importer takes for the rest) as the pose
+        # shows on the current frame. The animation plays from an NLA strip that covers Start to End only, over a
+        # track that holds the rest pose, and the frame before Start is current while the file is written.
+        rest_act = _rest_action(channels)
+        made_actions.append(rest_act)
+        ad = arm.animation_data_create()
+        for a, s, first, last, extrapolation in ((rest_act, None, frame_start, frame_start, "HOLD"),
+                                                 (act, own, frame_start, frame_end, "NOTHING")):
+            track = ad.nla_tracks.new()
+            strip = track.strips.new(a.name, frame_start, a)
+            if s is not None and getattr(strip, "action_slot", s) != s:
+                strip.action_slot = s
+            elif s is None and hasattr(a, "slots") and len(a.slots):
+                strip.action_slot = a.slots[0]
+            strip.action_frame_start, strip.action_frame_end = first, max(last, first + 1)
+            strip.frame_end = frame_start + (max(last, first + 1) - first)
+            strip.extrapolation = extrapolation
+        scene.unit_settings.scale_length = 0.01
+        scene.frame_start, scene.frame_end = frame_start, frame_end
+        scene.frame_set(frame_start - 1)
+        with rig.handlers_paused(), bpy.context.temp_override(**window_override(), selected_objects=[arm],
+                                                               active_object=arm):
+            done = bpy.ops.export_scene.fbx(filepath=str(path), use_selection=True, object_types={"ARMATURE"},
+                                            apply_unit_scale=True, global_scale=1.0,
+                                            apply_scale_options="FBX_SCALE_NONE", add_leaf_bones=False,
+                                            primary_bone_axis="Y", secondary_bone_axis="X", bake_anim=True,
+                                            bake_anim_use_all_bones=True, bake_anim_use_nla_strips=False,
+                                            bake_anim_use_all_actions=False, bake_anim_force_startend_keying=True,
+                                            bake_anim_step=1.0, bake_anim_simplify_factor=0.0)
+        if "FINISHED" not in done or not path.is_file():
+            raise RuntimeError(f"Blender's FBX exporter didn't write {path.name} ({', '.join(sorted(done))})")
+    finally:
+        scene.unit_settings.scale_length = unit_keep
+        scene.frame_start, scene.frame_end = range_keep[:2]
+        scene.frame_set(range_keep[2])
+        if arm is not None:
+            bpy.data.objects.remove(arm)
+        bpy.data.armatures.remove(data)
+        for a in [act, *made_actions]:
+            if a is not None:
+                bpy.data.actions.remove(a)
+        bpy.data.collections.remove(coll)
+        if taken is not None:
+            taken.name = "Armature"
+    return frame_end - frame_start + 1
 
 
 FACE_CURVES_FORMAT = "mfb_face_curves"   # ue/mfb_import_face_curves.py FORMAT
@@ -417,15 +538,32 @@ def _readable(path, what: str, full: bool = False):
         raise Refused(f"Can't read {what} {path} ({type(exc).__name__}: {exc}): nothing was exported") from exc
 
 
+def extra_part_meshes(arm, meshes) -> list:
+    """The meshes of `meshes` the FBX skins to the rig's extra bones (extra_bones.py): the extra part's."""
+    extra = set(rig.extra_bones(arm))
+    out = []
+    for m in meshes:
+        if not extra or not skinned(m, arm, strict=True):
+            continue
+        groups = {vg.index for vg in m.vertex_groups if vg.name in extra}
+        if groups and any(g.group in groups and g.weight > 0 for v in m.data.vertices for g in v.groups):
+            out.append(m)
+    return out
+
+
 def export_unreal(context, arm, directory, *, character: bool = True, animation: bool = True, dna: bool = True,
-                  selected=None, skeleton: str = "FULL", frame_start: int = -1, frame_end: int = -1) -> Exported:
+                  selected=None, skeleton: str = "FULL", frame_start: int = -1, frame_end: int = -1,
+                  extra_part: bool = True, body_animation: bool = False) -> Exported:
     """Export to Unreal for one rig, without the status bar: what the operator writes, and its warnings.
 
     Every check comes before the first file is written, so a refused export (Refused) writes nothing: the frames,
     a baked character, and every DNA file the export reads (the head and body DNA, and the DNA that names each
     mesh's morph targets). selected: None writes every mesh the rig deforms; a list of objects, only those of them
     (Selected Meshes Only). frame_start and frame_end: -1 for the scene's. Batch Export (batch_export.py) runs it
-    in a background Blender, for each file.
+    in a background Blender, for each file. extra_part: the meshes bound to the rig's extra bones (extra_bones.py) go
+    in <name>_extra_part.fbx, with the skeleton and the extra bones, and the character FBX leaves them and the extra
+    bones out; without it (or with no such mesh) the character FBX holds them, Body Only keeping the extra bones.
+    body_animation: also write the rig's own bone animation as <name>_body_anim.fbx (export_animation_fbx).
     """
     from .build import PROP_DNA_PATH, PROP_ROLE, SHAPE_CHANNELS
     warnings = []
@@ -439,17 +577,37 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
                 joints = body_joints(arm)
             except ValueError as exc:
                 raise Refused(f"{exc}: nothing was exported") from exc
+    extras = rig.extra_bones(arm)
+    part = extra_part_meshes(arm, meshes) if character and extra_part else []
+    part_joints = None
+    if part:                       # the extra part: its meshes with the skeleton and the extra bones
+        part_joints = (joints if joints is not None else [b.name for b in arm.data.bones if b.name not in extras]) \
+            + extras
+        meshes = [m for m in meshes if m not in part]
+        joints = joints if joints is not None else [b.name for b in arm.data.bones if b.name not in extras]
+    elif joints is not None:
+        joints = joints + extras   # Body Only keeps the bones added to the body
     # without a head mesh in the FBX, the head DNA and the face curves have nothing to drive
     head = not character or any(m.get(PROP_ROLE) == "head" for m in meshes)
     has_head = bool(arm.get("mfb_head_dna"))
     curves = animation and has_head and head
-    if curves:
+    if head and has_head and (dna or character):
+        from .edit_layers import export_warning      # the list says one thing, the working copy another
+        waiting = export_warning(arm)
+        if waiting:
+            warnings.append(waiting)
+    if body_animation:
+        if not (arm.animation_data and arm.animation_data.action):
+            raise Refused(f"Body Animation: {arm.name} has no animation of its own (an action): nothing was exported")
+        if rig.baked(arm):
+            raise Refused(f"{rig.baked_message(arm)}, or turn Body Animation off: nothing was exported")
+    if curves or body_animation:
         scene = context.scene
         fs = frame_start if frame_start >= 0 else scene.frame_start
         fe = frame_end if frame_end >= 0 else scene.frame_end
         if fe < fs:
             raise Refused(f"End frame {fe} is before Start frame {fs}: nothing was exported")
-        if rig.baked(arm):   # the curves are the face controls run through the rig, which a bake holds
+        if curves and rig.baked(arm):   # the curves are the face controls run through the rig, which a bake holds
             raise Refused(f"{rig.baked_message(arm)}, or turn Face Animation Curves off: nothing was exported")
     # every DNA file the export reads is read before anything is written
     dnas = {}
@@ -488,6 +646,11 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
         lost = export_character_fbx(p, arm, meshes, joints, strict=True)
         written.append(p.name)
         files.append(p.name)
+        if part:
+            p = out / f"{name}_extra_part.fbx"
+            lost.update(export_character_fbx(p, arm, part, part_joints, strict=True))
+            written.append(f"{p.name} ({', '.join(m.name for m in part)})")
+            files.append(p.name)
         from . import hidden_skin
         mask = out / f"{name}{hidden_skin.SUFFIX}"
         masked, why = hidden_skin.export_mask(arm, meshes, joints, mask, hidden_skin.PB.mm_per_unit(context))
@@ -500,6 +663,12 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
             warnings.append(f"No body mask written: {why or 'no skin is marked as covered'}"
                             + (f". {mask.name} there is from an earlier export: don't use it with this one"
                                if mask.exists() else ""))
+        from . import nails
+        painted, why = nails.export_textures(arm, meshes, out, name)
+        written += painted
+        files += painted
+        if why:
+            warnings.append(why)
     if curves:
         data = bake_face_curves(arm, fs, fe)
         p = out / f"{name}_face_curves.json"
@@ -507,6 +676,11 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
         shutil.copy(UE_SCRIPT, out / UE_SCRIPT.name)
         written += [p.name, UE_SCRIPT.name]
         files += [p.name, UE_SCRIPT.name]
+    if body_animation:
+        p = out / f"{name}_body_anim.fbx"
+        export_animation_fbx(p, arm, fs, fe)
+        written.append(p.name)
+        files.append(p.name)
     left = [what for what, on in (("the head DNA", dna), ("the face curves", animation)) if on]
     if has_head and not head and left:
         warnings.append(f"No head mesh in the FBX: {' and '.join(left)} left out, with nothing to drive")
@@ -541,11 +715,19 @@ class MFB_OT_export_unreal(bpy.types.Operator):
         description="Bake the face animation to <name>_face_curves.json, and copy mfb_import_face_curves.py, "
                     "the Unreal Editor script that adds it to an Animation Sequence")
     dna: BoolProperty(name="DNA Files", default=True)
+    body_animation: BoolProperty(
+        name="Body Animation",
+        description="Write the rig's own bone animation as <name>_body_anim.fbx, to import in Unreal as an "
+                    "Animation Sequence of the character's skeleton (the Start to End frames)")
     selected_only: BoolProperty(
         name="Selected Meshes Only",
         description="Write only the selected meshes the rig deforms in the character FBX. With no head mesh "
                     "among them, the head DNA and the face curves are left out")
     skeleton: EnumProperty(name="Skeleton", items=SKELETONS, default="FULL")
+    extra_part: BoolProperty(
+        name="Extra Bones Part", default=True,
+        description="Write the meshes bound to extra bones (Extra Bones) as <name>_extra_part.fbx, with the skeleton "
+                    "and those bones, for a component of its own in Unreal; the character FBX leaves them out")
     # -1: the scene's start or end; the minimum, so no other negative value stands for it
     frame_start: IntProperty(name="Start", default=-1, min=-1)
     frame_end: IntProperty(name="End", default=-1, min=-1)
@@ -583,7 +765,8 @@ class MFB_OT_export_unreal(bpy.types.Operator):
         try:
             done = export_unreal(context, arm, bpy.path.abspath(self.directory), character=self.character,
                                  animation=self.animation, dna=self.dna, selected=selected, skeleton=self.skeleton,
-                                 frame_start=self.frame_start, frame_end=self.frame_end)
+                                 frame_start=self.frame_start, frame_end=self.frame_end, extra_part=self.extra_part,
+                                 body_animation=self.body_animation)
         except Refused as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
@@ -619,6 +802,9 @@ class MFB_PT_export(bpy.types.Panel):
         from . import unreal_check
         layout.prop(context.scene.mfb_unreal_check, "armature")
         layout.operator("mfb.export_unreal", icon="EXPORT").armature = ""     # the rig as _rig finds it
+        row = layout.row(align=True)
+        row.operator("mfb.import_animation", icon="IMPORT")
+        row.operator("mfb.save_unreal_scripts", text="", icon="SCRIPT")
         unreal_check.draw(layout, context)
 
 

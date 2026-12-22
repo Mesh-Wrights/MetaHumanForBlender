@@ -59,6 +59,48 @@ such as `Melanie_rig_faceboard`. Each yellow knob is one of its bones, so you mo
 The wrinkle maps switch on by themselves as the expression changes (in Material Preview or
 Rendered view).
 
+## Import a Live Link Face recording
+
+Epic's **Live Link Face** app for iPhone records your face with the phone's front camera. With each
+take it saves a `.csv` file of the 52 ARKit face values, plus the head and eye angles, for every
+sample. **Import Live Link Face** keys that take on your character's face: the expressions, where
+the eyes look and the head turn.
+
+1. **Copy the take to your computer.** On the iPhone, open **Files > Browse > Live Link Face >
+   takes**, open the take's folder and share its `.csv` file (AirDrop, a cloud drive or a cable).
+2. **Click Import Live Link Face** on the character's row in the Face Rig panel, and choose the
+   `.csv` file.
+3. **Choose the options** on the right of the file browser, then click **Import Live Link Face**:
+   - **Start Frame:** the frame the take begins on (the scene's start, at first).
+   - **Head Turn:** keys the head turn on the `neck_01`, `neck_02` and `head` bones, a share on each.
+   - **Eyes:** keys where the eyes look. Off, the eyes look ahead (or at the eye aim).
+   - **Neutral:** a frame of the take where the face is at rest. Its values are taken off the
+     whole take, so a face that rests slightly open doesn't stay open. Import once, find that frame
+     on the timeline, then import again with **Neutral** on.
+   - **Smooth:** averages each frame with this many frames on each side, to take out jitter. 0 is off.
+   - **Strength:** tones down (below 1) or boosts (above 1) the brows, the eyes (the lids and
+     cheeks, not where the eyes look), the mouth (lips, cheeks, nose and tongue) and the jaw.
+   - **Mirror:** swaps left and right, for a take that comes out mirrored.
+   - **Set Frame Range:** sets the scene's Start and End to the take's frames.
+   - **Timecode Rate:** **Auto** reads it from the file. Set it if the take plays too fast or too slow.
+   - **Mapping File:** a table of your own (see below). Empty uses the built-in one.
+4. **Play the timeline.** The face is set to **Raw Attributes**, and the take plays from keys on
+   `FACIAL_C_FacialRoot`, one per frame at the scene's frame rate (a take recorded at 30 or 60
+   samples a second fits any scene rate). Samples the phone dropped are filled in straight. The
+   status bar says how many there were.
+
+Importing again replaces the keys within the take's frames and keeps your keys outside them.
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> takes the whole import back. Clean it up like any Raw Attributes
+animation, in the Graph Editor or the Dope Sheet. [Export to Unreal](export-to-unreal.md) sends it
+as face curves, and **Bake Rig Animation** bakes it for rendering.
+
+**The mapping.** Each ARKit value moves one or more MetaHuman controls: `EyeBlinkLeft` moves
+`eyeBlinkL`, and a smile (`MouthSmileLeft`) is a corner pull and a little cheek raise. Epic's
+own table lives in an Unreal asset the add-on can't ship, so the add-on has its own, a first
+version that will be tuned. To change it, click the button next to **Import Live Link Face**
+(**Save Mapping File**), edit the JSON file it writes (each ARKit name lists its controls and a
+weight; the weights add up and stay between 0 and 1), and choose it as the **Mapping File**.
+
 ## Bake the animation for playback and rendering
 
 The face rig runs while you work: it reads the board (and the body pose) and moves the face. **Bake
@@ -243,6 +285,20 @@ away, click the **X**. **Ctrl+Z** undoes **Add** and the **X**.
 - **"Finish editing the pose in the Pose Editor first"** or **"End the Game LOD preview first".**
   The bake keys the rig as it runs for your character: click **Finish Editing** in the Pose Editor,
   or **Preview** again in the Expression Editor to end the game LOD preview.
+- **"Not a Live Link Face recording …".** The file isn't the `.csv` of a take, or was changed by
+  a spreadsheet program. Copy the take's `.csv` from the phone again.
+- **The imported take plays too fast or too slow.** The file doesn't say its timecode rate, and
+  **Auto** guessed it from the highest frame number in the file, which can go wrong for a take
+  shorter than a second. Import again with the **Timecode Rate** set (60 in the takes we have seen,
+  or 30).
+- **The head turns, or the eyes look, the wrong way after an import.** Turn on **Mirror** and import
+  again. If only the head is wrong, import with **Head Turn** off and tell us, with the take if you
+  can: the head turn's directions are read from the eye angles of recorded takes, and the roll is
+  our best guess so far.
+- **"Neutral Frame … is outside the take".** The Neutral frame is a scene frame inside the take:
+  between its first frame (Start Frame) and its last.
+- **An imported expression looks too strong or too weak.** Lower or raise that region's
+  **Strength**, or change the control's weight in a mapping file of your own.
 - **Blink and Eye Life: the eyes don't blink.** Check that the track isn't muted (the eye icon on
   the character's row), and that no other NLA track of the rig is soloed. A baked character plays
   its bake: Un-bake, Add, then bake again. The Expression Editor holds the blinks off while it shows

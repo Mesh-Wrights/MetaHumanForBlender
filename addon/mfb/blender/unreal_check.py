@@ -128,7 +128,7 @@ def kept_bones(arm, skeleton: str) -> set | None:
     if skeleton != "BODY":
         return None
     try:
-        return export_ue._with_parents(arm, export_ue.body_joints(arm))
+        return export_ue._with_parents(arm, export_ue.body_joints(arm) + rig.extra_bones(arm))
     except ValueError:
         return None
 
