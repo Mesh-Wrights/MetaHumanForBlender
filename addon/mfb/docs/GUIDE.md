@@ -590,6 +590,17 @@ Shape's Apply Body with Match Joints; the Pose Editor's Edit Selected refuses dr
 Lists hair Curves objects. Set group IDs, names and guides, then **Export** Alembic with
 Unreal's groom attributes (cm, Y-up by default). Every strand carries its group's name
 (`groom_group_name`; the group ID when it has no name), which Unreal shows as the group's name. Presets save and load the settings.
+
+**Strand Look** (inside the Groom Exporter) sets the active hair's look on the selected hair:
+width tapering from **Root Width** to **Tip Width** after **Taper Start**, colour from **Colour** to
+**Tip Colour** with a per-strand **Variation** and a share of **Greys**, roughness from root to tip with
+a per-strand variation, and clump IDs from the **Nearest Guide** root, Blender's clump node
+(`guide_curve_index`) or a **Count** of clumps. It writes the attributes `radius`, `color`, `roughness`
+and `clump_id`, which Export writes as widths, `groom_color`, `groom_roughness` (per point) and
+`groom_clumpid` (per strand). Colour and roughness are always written per point: Unreal ignores them per
+strand. MetaHuman's hair material takes colour and roughness from its own settings, so they show with a
+material that reads the Hair Attributes node.
+
 Guides must share a group ID with the hair they guide: Unreal does not import a group of guides
 on their own, so the exporter refuses that.
 **Attach Hair** ties the selected hair to the selected character's LOD 0 head or body (Auto: the

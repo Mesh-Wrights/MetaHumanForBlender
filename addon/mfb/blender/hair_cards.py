@@ -139,9 +139,7 @@ def read_strands(obj, depsgraph, clump_attribute: str = "") -> tuple[HC.HairStra
         raise Refused(f"{obj.name} has no strands")
     notes = [w for w in rep.warnings if "root UVs" not in w]
     starts = np.concatenate(([0], np.cumsum(hair.sizes)[:-1])).astype(np.int64)
-    color = hair.color
-    if color is not None and hair.color_domain == "CURVE":
-        color = np.repeat(color, hair.sizes, axis=0)
+    color = hair.color                      # per point (P, 3): read_hair spreads a per-strand colour over its points
     clumps = None
     if clump_attribute:
         a = obj.evaluated_get(depsgraph).data.attributes.get(clump_attribute)

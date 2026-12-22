@@ -13,6 +13,9 @@ Old particle-system hair and other curve types aren't listed: convert them to Cu
 To start new hair on a MetaHuman head from a ready-made scalp, brow or beard region, use
 [**Grow Hair**](grow-hair.md) at the bottom of the panel.
 
+To set the strands' width, colour, roughness and clumps before you export, use
+[**Strand Look**](strand-look.md), inside the Groom Exporter.
+
 ![The Groom Exporter with numbered steps: 1 the list of hair objects (two layers of long hair and the eyebrows), 2 Group ID and Group Name, 3 Set Group ID and Toggle Guides, 4 File, 5 Export Groom](images/howto/steps/groom.jpg)
 
 ## Export hair, step by step

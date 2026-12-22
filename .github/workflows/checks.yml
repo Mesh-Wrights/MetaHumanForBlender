@@ -113,6 +113,9 @@ jobs:
       - name: Body Shape maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/body_core_test.py
+      - name: Strand Look maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/strand_look_core_test.py
       - name: Hand Shape maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/hand_shape_core_test.py
@@ -311,6 +314,9 @@ jobs:
       - name: Preferences
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_prefs_test.py
+      - name: Strand Look
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_strand_look_test.py -- "$env:OUT\strand_look"
       - name: Bind to Garment
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_garment_test.py

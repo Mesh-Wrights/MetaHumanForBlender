@@ -127,6 +127,8 @@ Run-Suite "Groom Check (Blender)" { & $blender -b --factory-startup --python-exi
 Run-Suite "Grow Hair maths" { & $py tests\hair_regions_core_test.py }
 Run-Suite "Grow Hair (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_grow_hair_test.py -- $arch "$out\grow_hair" }
 Run-Suite "Preferences (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_prefs_test.py }
+Run-Suite "Strand Look maths" { & $py tests\strand_look_core_test.py }
+Run-Suite "Strand Look (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_strand_look_test.py -- "$out\strand_look" }
 Run-Suite "Bake keys (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_bake_keys_test.py -- "$out\bake_keys" }
 Run-Suite "Bake Rig Animation (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_bake_test.py -- $arch "$out\bake" }
 Run-Suite "Lip Sync maths" { & $py tests\lipsync_core_test.py }

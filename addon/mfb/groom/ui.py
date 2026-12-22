@@ -13,6 +13,7 @@ from . import check as gcheck
 from . import export as gexport
 from . import presets
 from . import binding as gbinding   # the Binding sub-panel and Export Groom's kit
+from . import strand_look as glook
 
 
 SKINS = (("AUTO", "Auto", "The head or the body: whichever most of the hair's roots are nearest"),
@@ -55,6 +56,10 @@ class MFB_GroomSettings(bpy.types.PropertyGroup):
     export_color: BoolProperty(name="Colour", default=True,
                                description="groom_color from a 'color' attribute on the hair, if present")
     export_ids: BoolProperty(name="Strand IDs", default=True, description="groom_id per strand")
+    export_roughness: BoolProperty(name="Roughness", default=True,
+                                   description="groom_roughness from a 'roughness' attribute on the hair, if present")
+    export_clumps: BoolProperty(name="Clump IDs", default=True,
+                                description="groom_clumpid from a 'clump_id' attribute on the hair, if present")
     default_radius_mm: FloatProperty(name="Default Width (mm)", default=0.1, min=0.0,
                                      description="Strand width when the hair has no radius attribute")
     attach_skin: EnumProperty(
@@ -155,7 +160,8 @@ def entries_from_settings(s: MFB_GroomSettings) -> list[gexport.GroomEntry]:
 
 def options_from_settings(s: MFB_GroomSettings) -> gexport.ExportOptions:
     return gexport.ExportOptions(up_axis=s.up_axis, scale=s.unit_scale, root_uv=s.export_root_uv,
-                                 color=s.export_color, strand_ids=s.export_ids,
+                                 color=s.export_color, strand_ids=s.export_ids, roughness=s.export_roughness,
+                                 clump_ids=s.export_clumps,
                                  default_radius=s.default_radius_mm / 1000.0)
 
 
@@ -333,6 +339,8 @@ class MFB_PT_groom(bpy.types.Panel):
         col.prop(s, "export_root_uv")
         col.prop(s, "export_color")
         col.prop(s, "export_ids")
+        col.prop(s, "export_roughness")
+        col.prop(s, "export_clumps")
         col.prop(s, "default_radius_mm")
         layout.prop(s, "up_axis", expand=True)
         layout.prop(s, "unit_scale")
@@ -351,9 +359,11 @@ def register():
         bpy.utils.register_class(cls)
     bpy.types.Scene.mfb_groom = PointerProperty(type=MFB_GroomSettings)
     gbinding.register()                 # after MFB_PT_groom, its sub-panel's parent
+    glook.register()                    # Strand Look: a panel inside this one
 
 
 def unregister():
+    glook.unregister()
     gbinding.unregister()
     del bpy.types.Scene.mfb_groom
     for cls in reversed(CLASSES):
