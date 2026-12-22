@@ -439,14 +439,9 @@ def stress_test_keeps_keys():
     before = shown(arm, "lowerarm_l")
     st = ctx.scene.mfb_stress
     st.armature = arm
-    raw = rig.runtime(arm, "body").dna.definition.raw_control_names
     row = st.results.add()
     row.name, row.part, row.kind = "lowerarm_l", "body", stress.JOINT_POSE
-    row.raw = json.dumps([[raw.index(f"lowerarm_l.{q}"), v] for q, v in zip(("qx", "qy", "qz", "qw"),
-                                                                           (0.0, 0.0, 0.7071, 0.7071))
-                          if f"lowerarm_l.{q}" in raw] or
-                         [[i, v] for i, v in zip([k for k, n in enumerate(raw) if n.startswith("lowerarm_l.")],
-                                                 (0.0, 0.0, 0.7071, 0.7071))])
+    row.raw = json.dumps([[f"lowerarm_l.{q}", v] for q, v in zip(("qx", "qy", "qz", "qw"), (0.0, 0.0, 0.7071, 0.7071))])
     st.index = len(st.results) - 1
     ctx.view_layer.update()
     posed = np.abs(shown(arm, "lowerarm_l") - before).max()
