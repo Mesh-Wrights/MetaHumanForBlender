@@ -70,12 +70,6 @@ empty to bind to the whole mesh.
 - **"No grooms chosen for export".** Tick at least one row in the list.
 - **"Group ID … has only guide curves".** Give the guides the same group ID as the hair they
   guide.
-- **"&lt;object&gt;: no radius attribute, using 0.10 mm".** The hair has no width of its own; set
-  **Default Width (mm)** to the width you want.
-- **"… no surface with UVs, root UVs set to 0".** Give the hair a surface mesh with UVs (the hair
-  tools' *Surface* setting) if you need root UVs in Unreal.
-- **"Not in this scene: …" after Open.** The preset names hair objects this scene doesn't have;
-  the rest of the preset is still applied.
 - **"… strand roots are more than 5 mm from …".** The roots don't sit on the mesh in Made On.
   Pick the mesh the hair grows on, or bring the roots back to the skin. Unreal ties each root to
   the nearest triangle, so these may float.
@@ -87,3 +81,9 @@ empty to bind to the whole mesh.
   Roots far from the mesh: tick **Made on Another Head** if the character's face differs from the
   one the hair was made on. With a source mesh, the face's first material must be the skin: Unreal
   matches the two meshes through the UVs of that section.
+- **"&lt;object&gt;: no radius attribute, using 0.10 mm".** The hair has no width of its own; set
+  **Default Width (mm)** to the width you want.
+- **"… no surface with UVs, root UVs set to 0".** Give the hair a surface mesh with UVs (the hair
+  tools' *Surface* setting) if you need root UVs in Unreal.
+- **"Not in this scene: …" after Open.** The preset names hair objects this scene doesn't have;
+  the rest of the preset is still applied.

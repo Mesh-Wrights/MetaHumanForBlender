@@ -8,9 +8,9 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
                        PointerProperty, StringProperty)
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-from . import binding as gbinding
 from . import export as gexport
 from . import presets
+from . import binding as gbinding   # the Binding sub-panel and Export Groom's kit
 
 
 def _is_hair(_self, obj):
@@ -269,9 +269,11 @@ def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.mfb_groom = PointerProperty(type=MFB_GroomSettings)
+    gbinding.register()                 # after MFB_PT_groom, its sub-panel's parent
 
 
 def unregister():
+    gbinding.unregister()
     del bpy.types.Scene.mfb_groom
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

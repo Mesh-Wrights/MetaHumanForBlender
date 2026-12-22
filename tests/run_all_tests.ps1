@@ -77,8 +77,6 @@ Run-Suite "Face board units (Blender)" { & $blender -b --factory-startup --pytho
 Run-Suite "LOD reach" { & $py tests\lod_reach_test.py $tmpl }
 Run-Suite "Game LOD preview (Blender)" { & $blender -b --factory-startup --python tests\blender_game_lod_test.py -- $tmpl "$out\game_lod" }
 Run-Suite "Groom Exporter (Blender)" { & $blender -b --factory-startup --python tests\blender_groom_test.py -- "$out\groom" }
-Run-Suite "Groom Binding Kit" { & $py tests\groom_binding_core_test.py }
-Run-Suite "Groom Binding Kit (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_groom_binding_test.py -- $arch "$out\groom_binding" }
 Run-Suite "Preferences (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_prefs_test.py }
 Run-Suite "Bake keys (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_bake_keys_test.py -- "$out\bake_keys" }
 Run-Suite "Bake Rig Animation (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_bake_test.py -- $arch "$out\bake" }
@@ -100,5 +98,7 @@ Run-Suite "Batch Export (Blender)" { & $blender -b --factory-startup --python-ex
 # opens Blender windows of its own (a display is needed, so not in CI)
 Run-Suite "Batch Export (window)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_batch_export_window_test.py -- "$out\batch_window" }
 Run-Suite "Unreal face curves script" { & $py tests\face_curves_script_test.py }
+Run-Suite "Groom Binding Kit" { & $py tests\groom_binding_core_test.py }
+Run-Suite "Groom Binding Kit (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_groom_binding_test.py -- $arch "$out\groom_binding" }
 Run-Suite "Unreal Check rules" { & $py tests\unreal_check_core_test.py }
 Run-Suite "Unreal Check (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_check_test.py -- $arch "$out\unreal_check" $tmpl }
