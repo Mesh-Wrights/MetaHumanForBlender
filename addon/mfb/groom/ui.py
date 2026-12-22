@@ -10,6 +10,7 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper
 
 from . import export as gexport
 from . import presets
+from . import strand_look as glook
 
 
 def _is_hair(_self, obj):
@@ -274,9 +275,11 @@ def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.mfb_groom = PointerProperty(type=MFB_GroomSettings)
+    glook.register()                    # Strand Look: a panel inside this one
 
 
 def unregister():
+    glook.unregister()
     del bpy.types.Scene.mfb_groom
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
