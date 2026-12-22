@@ -59,6 +59,62 @@ such as `Melanie_rig_faceboard`. Each yellow knob is one of its bones, so you mo
 The wrinkle maps switch on by themselves as the expression changes (in Material Preview or
 Rendered view).
 
+## Import lip sync
+
+Free lip sync tools listen to a line of dialogue and write down which mouth shape goes where.
+**Import Lip Sync** reads that file and keys the mouth shapes on your character's face, with a short
+blend from one to the next. The add-on doesn't run the tools: run one yourself and save its file.
+
+| Tool | Where to get it | Save as |
+|:---|:---|:---|
+| **Rhubarb Lip Sync** | its GitHub page, DanielSWolf/rhubarb-lip-sync (Releases) | TSV (the default), JSON, XML, or a Moho `.dat` |
+| **Papagayo-NG** | its GitHub page, morevnaproject-org/papagayo-ng (Releases) | **Export** > MOHO (`.dat`) |
+
+For Rhubarb, a command such as `rhubarb -f json -o line.json line.wav` writes the file. The
+original Papagayo and other tools that write a Moho switch file (`.dat`, first line `MohoSwitch1`)
+work too.
+
+1. **Save the lip sync file** next to its sound file, with the same name (`line.wav` and
+   `line.json`), so the add-on finds the sound.
+2. **Click Import Lip Sync** on the character's row in the Face Rig panel, and choose the file.
+3. **Choose the options** on the right of the file browser, then click **Import Lip Sync**:
+   - **Start Frame:** the frame the recording starts on (the scene's start, at first).
+   - **Strength:** below 1 tones the mouth down, above 1 opens it further.
+   - **Smooth:** how many frames each mouth shape takes to blend into the next. 1 changes on the
+     frame. A shape shorter than this doesn't open all the way, as a quick sound doesn't.
+   - **Shape Names:** **Auto** reads them from the file. Choose the set if Auto picks the wrong one.
+   - **Switch File Rate:** the frames per second of a `.dat` file, which the file doesn't say.
+     Rhubarb's `--datFrameRate` or Papagayo's FPS, 24 unless you changed it.
+   - **Add Sound:** puts the recording in the Video Sequencer at the Start Frame, so you hear it as
+     the timeline plays.
+   - **Extend Frame Range:** makes the scene's Start and End take in every keyed frame.
+4. **Play the timeline.** In the Timeline's **Playback** menu, set **Sync** to **Sync to Audio**,
+   so the sound and the mouth stay together.
+
+The keys go where the face takes them now: on the board's mouth knobs in **Face Board** mode, on
+the raw attributes of `FACIAL_C_FacialRoot` in **Raw Attributes** mode. Only the mouth, jaw and
+tongue controls the mouth shapes use are keyed: the brows, eyes and the rest keep their own keys.
+Importing again replaces the mouth keys within the take's frames and keeps the ones outside them.
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> takes the whole import back. To make the mouth lead the sound a
+little, as animators often do, set the Start Frame a frame or two early.
+
+**The mouth shapes.** Each mouth shape is a face board pose: closed (M, B, P), slightly open with
+the teeth together, open, wide open, rounded, puckered, tightly puckered, F and V, L, and rest.
+Each tool's names are matched to them: Rhubarb's letters A to H and X, Preston Blair's (AI, E, O,
+U, etc, L, WQ, MBP, FV, rest), Fleming-Dobbs' and the CMU phonemes of Papagayo-NG. To change a
+shape, open **Lip Sync Shapes** under the Face Rig panel:
+
+1. **Click Save Shapes File** and choose where to save it. It becomes the **Shapes File**, used by
+   every import from now on.
+2. **Choose a shape** in the list and click **Show Shape**: the board takes that shape.
+3. **Move the mouth, jaw and tongue knobs** until you like it, then click **Store Shape**. It is
+   saved in the Shapes File.
+4. **Import the lip sync again** to see the change.
+
+The Shapes File is a JSON file you can also edit by hand: each shape lists its face board controls
+and their values, and each set lists its names and the shape each one gets. Empty the Shapes File
+field to go back to the built-in shapes.
+
 ## Bake the animation for playback and rendering
 
 The face rig runs while you work: it reads the board (and the body pose) and moves the face. **Bake
@@ -138,6 +194,20 @@ character as it is.
 
 ## If something doesn't work
 
+- **"… not Rhubarb Lip Sync's JSON output", "… doesn't start with MohoSwitch1" and the like.**
+  The file isn't a lip sync tool's output, or was saved in another format. Save it again from the
+  tool as TSV, JSON, XML or Moho (`.dat`).
+- **The imported mouth runs ahead of or behind the sound.** For a `.dat` file, set **Switch File
+  Rate** to the frame rate the file was made at. Otherwise check **Start Frame**: it is where the
+  recording's first moment goes, and **Add Sound** puts the sound there too.
+- **The status bar says some names were keyed as rest.** The file uses names the shape set doesn't
+  have. Choose the tool's set in **Shape Names**, or add the names to your Shapes File.
+- **The mouth barely moves, or flutters.** Raise **Strength**, or lower **Smooth** so short shapes
+  open fully. If it flutters, raise **Smooth**.
+- **"Choose a Shapes File to store into".** Click **Save Shapes File** first: Store Shape saves into
+  that file, not into the add-on.
+- **"… is in Raw Attributes mode" on Store Shape.** Store Shape reads the face board. Click **Face
+  Board** in the Face Rig panel, pose the mouth, then store it.
 - **Dragging a knob draws a box instead.** The *Select Box* tool is active: pick the **Tweak**
   tool (step 3) or use <kbd>G</kbd>.
 - **Clicking a knob selects the whole board, and it moves as one piece.** You are in Object Mode:

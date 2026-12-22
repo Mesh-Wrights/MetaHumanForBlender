@@ -87,6 +87,16 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   thickness, roll, corner sharpness, push/pull, teeth, lip shift, lips towards teeth and the mouth
   corners. Each frame shows how far its knob can move.
 - **Eyes Look at Aim**, **Board/Aim Follows Head**, **Key Face**, **Reset Face**.
+- **Import Lip Sync**: keys the mouth shapes of a lip sync tool's file on the character: Rhubarb Lip
+  Sync's TSV, JSON or XML, or a Moho switch file (`.dat`) from Rhubarb or Papagayo. The add-on ships
+  no tool and runs none: the user runs one and imports its file. Each mouth shape is a face board pose
+  from the mouth shapes table (the built-in `data/lip_sync_shapes.json`, or the user's **Shapes
+  File**), keyed on the board's knobs in Face Board mode or the raw attributes in Raw Attributes mode;
+  only the controls the shapes use are keyed. Shapes cross-fade over **Smooth** frames, scaled by
+  **Strength**, from the **Start Frame**; keys go where the curve bends, with auto clamped handles.
+  **Add Sound** puts the recording in the Video Sequencer. **Lip Sync Shapes** (under the Face Rig
+  panel): **Show Shape**, **Store Shape** (the board's mouth into the Shapes File), **Save Shapes
+  File**.
 - **Bake Rig Animation**: keys what the face and body rigs give on every frame of the scene's range
   (driven bones, head shape keys, wrinkle values) in `MFB_bake_*` actions played by **MFB Bake** NLA
   tracks, so playback and rendering need no rig running. Your own keys stay. A baked character
