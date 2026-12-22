@@ -446,7 +446,8 @@ Each copy is named `<garment>_LOD<n>` and goes into the character's collection f
 (`<name>_LOD<n>`, made and hidden if the character has none, as the Character Assembler hides the
 levels it doesn't show). It is bound to the rig as the garment is:
 
-- **Fewer faces.** Blender's Decimate reduces a copy of the garment, as its shape keys put it.
+- **Fewer faces.** Blender's Decimate reduces a copy of the garment, as its shape keys put it. A
+  [clothing corrective](#fix-how-clothes-bend-clothing-correctives) isn't in it, whatever the pose.
 - **The garment's weights.** Each vertex takes the weights of the full garment at its nearest point.
   A joint that the body drops at that level (the body DNA lists the joints each level keeps) gives
   its weight to the nearest joint above it that stays, as Unreal does when a level removes bones.
@@ -534,7 +535,11 @@ same point of its surface, so a garment keeps its look; a normal map turns with 
 images are saved next to the .blend file, in `textures/` (or packed into a file that isn't saved
 yet), and one new material, **MFB Garment Atlas**, shows them on every garment. The garments stay
 separate objects. **Export to Unreal** writes MFB Atlas as the first UV map, the one Unreal's
-materials read; the meshes in Blender keep their UV maps in their order.
+materials read, in the garment's LODs too; the meshes in Blender keep their UV maps in their order.
+
+Pack before you [make the garment's LODs](#lower-levels-of-detail-for-clothes-make-garment-lods): the
+LODs keep the materials they were made with. The status bar says when a garment you pack or restore
+has LODs to make again.
 
 **Restore** (beside Garment Atlas) gives the selected garments their old materials back: the slots,
 those linked to the object, each face's slot and the active UV maps, and removes MFB Atlas. It works

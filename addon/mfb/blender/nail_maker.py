@@ -17,7 +17,7 @@ import numpy as np
 from bpy.props import EnumProperty, FloatProperty, StringProperty
 
 from ..core import nail_maker as NM
-from . import bind, export_ue
+from . import bind, export_ue, garment_atlas
 from . import meshio as MIO
 from . import penetration as PB
 
@@ -162,6 +162,7 @@ def build(context, arm, made: dict, settings: NM.Settings) -> list:
             next(iter(arm.users_collection), context.scene.collection).objects.link(obj)
             obj.matrix_world = arm.matrix_world
         else:
+            garment_atlas.unpack_slots(obj)
             old = obj.data
             me = _mesh(old.name, nails, np.array(obj.matrix_world.inverted(), np.float64))
             for mat in old.materials:
@@ -252,14 +253,21 @@ class MFB_OT_make_nails(bpy.types.Operator):
         except Refused as e:
             self.report({"ERROR"}, f"{e}. Nothing was changed")
             return {"CANCELLED"}
+        packed = [o.name for o in (nails_of(arm, k) for k, v in made.items() if v)
+                  if o is not None and garment_atlas.record(o) is not None]
         objs = build(context, arm, made, s)
         what = " and ".join(_count(len(v), "fingernail" if k == "FINGERS" else "toenail") for k, v in made.items()
                             if v)
         label = dict((k, n) for k, n, _ in NM.SHAPES)[s.shape]
         msg = (f"Made {what} ({label}, {s.length_mm:g} mm past the tips) on {arm.name}: "
                f"{', '.join(o.name for o in objs)}")
+        notes = []
         if lost:
-            self.report({"WARNING"}, f"{msg}. No nail bed found for {', '.join(lost)}: no nail there")
+            notes.append(f"No nail bed found for {', '.join(lost)}: no nail there")
+        if packed:
+            notes.append(f"{', '.join(packed)} had a Garment Atlas: the old materials are back, pack them again")
+        if notes:
+            self.report({"WARNING"}, f"{msg}. {'. '.join(notes)}")
         else:
             self.report({"INFO"}, msg)
         return {"FINISHED"}

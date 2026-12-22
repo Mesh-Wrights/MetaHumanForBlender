@@ -113,11 +113,12 @@ def _shaped_points(obj, correctives: bool = False) -> np.ndarray:
     keys = me.shape_keys
     if keys is None or not len(keys.key_blocks):
         return MIO.positions(me, np.float64)
-    if obj.show_only_shape_key:
-        return _key_points(obj.active_shape_key or keys.reference_key)
     ref = keys.reference_key
-    co = _key_points(ref)
     posed = () if correctives else tuple(obj.get(rig.PROP_CORRECTIVES) or ())
+    if obj.show_only_shape_key:
+        alone = obj.active_shape_key
+        return _key_points(ref if alone is None or alone.name in posed else alone)
+    co = _key_points(ref)
     for kb in keys.key_blocks:
         if kb == ref or kb.mute or kb.value == 0.0 or kb.name in posed:
             continue
@@ -480,9 +481,9 @@ class MFB_OT_bind_to_body(bpy.types.Operator):
                         if self.armature else "Pick the character's rig: make it the active object, or set Rig")
             return {"CANCELLED"}
         targets, skipped = _targets(context.selected_objects)
-        no_head = self.from_head and character_mesh(arm, "head") is None
         skipped += [why for why in map(_on_a_joint, targets) if why]
         targets = [o for o in targets if not _on_a_joint(o)]
+        no_head = self.from_head and character_mesh(arm, "head") is None
         if not targets and not no_head:                  # without the head, bind_meshes says so first
             self.report({"ERROR"}, "Select the meshes to bind" + (f" ({'; '.join(skipped)})" if skipped else ""))
             return {"CANCELLED"}

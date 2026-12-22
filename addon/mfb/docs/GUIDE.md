@@ -177,7 +177,7 @@ Opacity, see-through garments are left out and named. **Keep Stacked Islands** k
 garment on the same texels. The status bar names a garment that keeps less than half its texels per metre.
 Modifiers other than deforming ones, shared meshes and the character's own meshes are refused. **Restore**
 gives the old materials, slots, faces' slots and UV maps back, also after saving. Export to Unreal writes
-`MFB Atlas` as the first UV map.
+`MFB Atlas` as the first UV map, in the garment's LODs too; make those again after packing or restoring.
 
 **Keep My Edits** (under the Character Assembler): puts your Blender edits on a newer export of the same
 character from MetaHuman Creator. Pick the **Character** and the **New Export** folder, click **Find Edits**

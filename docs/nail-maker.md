@@ -54,7 +54,9 @@ You get one object for the fingernails, `<rig> Fingernails`, and one for the toe
   is a strip along the bottom. One texture paints all the nails.
 
 Making the fingernails or the toenails again replaces those nails in the same object. Its material,
-its modifiers and the other object stay as they are. Make the fingernails and the toenails with
+its modifiers and the other object stay as they are. Nails packed with
+[Garment Atlas](character-assembler.md#one-material-for-the-outfit-garment-atlas) get their own
+material back: pack them again. Make the fingernails and the toenails with
 different options by making them one after the other.
 
 ## Send the nails to Unreal

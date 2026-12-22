@@ -241,6 +241,15 @@ try:
         reach.append(float(np.linalg.norm(short[idx] - joint, axis=1).max()) * mm_unit)
     check("shorter nails reach less far", max(reach) < max(near), f"{max(reach):.1f} mm, were {max(near):.1f} mm")
 
+    # packed nails made again: the old material, on the new nails' own UV map, not the atlas without its UV map
+    from mfb.blender import garment_atlas as GA
+    GA.pack(bpy.context, [again], size=256, maps=("base",))
+    check("the fingernails are packed", GA.record(again) is not None and again.data.materials[0] != mine)
+    r, msg = run(arm, armature=arm.name, digits="FINGERS", shape="SQUARE", length_mm=2.0)
+    check("Make Nails on packed nails gives back their own material, one UV map and no atlas record",
+          r == {"FINISHED"} and again.data.materials[:] == [mine] and len(again.data.uv_layers) == 1
+          and GA.record(again) is None, f"{[m.name for m in again.data.materials]}, {msg}")
+
     # Export to Unreal: Selected Meshes Only and Body Only
     exported = export_ue.export_unreal(bpy.context, arm, out / "export", animation=False, dna=False,
                                        selected=[fingers, toes], skeleton="BODY")
