@@ -20,6 +20,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 7. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
 8. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
    animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).
+9. [**Clean Up DNA Copies**](clean-up-dna-copies.md): find the DNA working copies no .blend file
+   uses any more, and move them out of the way.
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
 picture, and ends with what to do if something doesn't work. On the [website](https://mesh-wrights.github.io/MetaHumanForBlenderSite/docs/), click a picture or an
@@ -47,12 +49,12 @@ with the scene, and a .blend file saved with **Save Copy**, or its backup (`.ble
 was saved with.
 
 The copies add up: each takes 50 to 65 MB for a MetaHuman Creator head with its blend shapes, 4 MB for
-a body, and the add-on doesn't delete any. An armature names the DNA files it still uses in its custom
+a body, and the add-on doesn't delete any. [**Clean Up DNA Copies**](clean-up-dna-copies.md) lists the
+copies in a folder with the .blend files and backups that still use them, and moves the unused ones to
+an `Unused DNA` folder, ready to delete. An armature names the DNA files it uses in its custom
 properties (Object Properties → Custom Properties): `mfb_head_dna` and `mfb_body_dna` for the DNA in
 use, `mfb_dna_path` and those ending in `_original` for the DNA it was assembled from, and
-`mfb_wrap_from` for the one the next **Neutral From Mesh** with **Any Topology** starts from. With
-Blender closed, you can delete a copy that no armature names in any of your .blend files or their
-backups (`.blend1`). If you are not sure, keep it.
+`mfb_wrap_from` for the one the next **Neutral From Mesh** with **Any Topology** starts from.
 
 ## Install
 
@@ -92,9 +94,9 @@ and it tells you about the ones after it.
 
 - **Sidebar:** in the 3D Viewport press <kbd>N</kbd> and open the **MetaHuman** tab. It has a
   panel for each tool: Character Assembler, Face Rig, Pose Editor, Expression Editor, DNA History,
-  Export to Unreal and Groom Exporter. Click a panel's title to expand it.
+  Export to Unreal, Groom Exporter and Clean Up DNA Copies. Click a panel's title to expand it.
 - **Top-bar menu:** the **MetaHuman** menu opens the Character Assembler, Expression Editor, Body
-  Shape, Pose Editor, DNA History and Groom Exporter as floating panels. **Face Rig** and **Export to Unreal** are in the
+  Shape, Pose Editor, DNA History, Groom Exporter and Clean Up DNA Copies as floating panels. **Face Rig** and **Export to Unreal** are in the
   sidebar only. The menu also has the built-in guide (**Documentation**), the add-on's licence,
   **Check for Updates** and **About**.
 - **Preferences:** **Edit → Preferences → Add-ons → MetaHuman for Blender** holds the

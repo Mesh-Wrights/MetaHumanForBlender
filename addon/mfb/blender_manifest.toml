@@ -11,5 +11,5 @@ blender_version_min = "4.2.0"
 tags = ["Rigging", "Import-Export"]
 
 [permissions]
-files = "Read DNA files and textures, write exported files"
+files = "Read DNA, textures, .blend files; write exports; move unused DNA"
 network = "Check for Updates on GitHub; Send to Unreal on this computer"
