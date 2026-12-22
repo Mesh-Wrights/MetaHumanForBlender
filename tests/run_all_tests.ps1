@@ -54,6 +54,9 @@ Run-Suite "Pose Editor (Blender)" { & $blender -b --factory-startup --python tes
 Run-Suite "Expression Ed. (Blender)" { & $blender -b --factory-startup --python tests\blender_expression_test.py -- $tmpl "$out\expr" }
 Run-Suite "Mirror maths" { & $py tests\mirror_core_test.py $tmpl }
 Run-Suite "Mirror Expression (Blender)" { & $blender -b --factory-startup --python tests\blender_mirror_test.py -- $tmpl "$out\mirror" }
+Run-Suite "Transfer maths" { & $py tests\transfer_core_test.py $tmpl }
+Run-Suite "Expression Transfer (Blender)" { & $blender -b --factory-startup --python tests\blender_transfer_test.py -- $tmpl "$out\transfer" }
+Run-Suite "Edit Layers (Blender)" { & $blender -b --factory-startup --python tests\blender_edit_layers_test.py -- $tmpl "$out\edit_layers" }
 Run-Suite "Sculpt owner (Blender)" { & $blender -b --factory-startup --python tests\blender_sculpt_owner_test.py -- $tmpl "$out\sculpt_owner" }
 Run-Suite "Apply from mesh (Blender)" { & $blender -b --factory-startup --python tests\blender_apply_mesh_test.py -- $tmpl "$out\apply_mesh" "$arch\SKM_Body.dna" }
 Run-Suite "Vertex order" { & $py tests\topology_core_test.py $tmpl "$arch\SKM_Face.dna" }
@@ -102,3 +105,5 @@ Run-Suite "Batch Export (window)" { & $blender -b --factory-startup --python-exi
 Run-Suite "Unreal face curves script" { & $py tests\face_curves_script_test.py }
 Run-Suite "Unreal Check rules" { & $py tests\unreal_check_core_test.py }
 Run-Suite "Unreal Check (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_check_test.py -- $arch "$out\unreal_check" $tmpl }
+Run-Suite "Pose Stress Test maths" { & $py tests\stress_core_test.py $tmpl "$arch\SKM_Body.dna" }
+Run-Suite "Pose Stress Test (Blender)" { & $blender -b --factory-startup --python tests\blender_stress_test.py -- $tmpl "$arch\SKM_Body.dna" "$out\stress" }

@@ -144,12 +144,28 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   which must still be at its path. The left/right vertex pairs follow the head's faces, not its
   shape. Sculpting, applying and mirroring need the head's Armature modifier on, alone and as
   the DNA skins it. Mirror turns the head's other modifiers and its Shape Key Lock off while it
-  works, and refuses a pose where the head still doesn't move as its DNA does.
+  works, and refuses a pose where the head still doesn't move as its DNA does. **Expression
+  Transfer** (a sub-panel) copies the selected expression, or every one sculpted on it, from
+  another MetaHuman of the same version picked under **From**, fitted to this face: each vertex's
+  movement turned with the skin and scaled to the size of the face around it (**Fit**), **Strength**
+  times, with the source's joint movement or this face's own (**Copy Joints**).
+- **Edit Layers**: each Apply Sculpt, Apply From Mesh, Mirror and Apply Collection adds a layer
+  (the expression's name and the date). Tick a layer off, or set its **Strength** (0 to 2), then
+  click **Apply Layers**: the face is what it was before the layers plus each layer that is on.
+  **Revert** undoes changes not applied, **Merge Down** joins the selected layer with the next one
+  (the face doesn't change; both must be on, with a strength above 0), **X** removes a layer and what
+  it adds. Double-click to rename. Saved in the .blend file; Export to Unreal warns about changes not
+  applied. A sculpt made on top of a layer keeps only what it changed.
 - **Skin Weights**: weight-paint, then **Apply Skin Weights**.
 - **Joints Matching**: fit joints to the current neutral; copy joint motion between expressions.
 - **Game LOD**: see what each expression still moves (shapes, joints, wrinkle maps) at the level
   of detail the game shows, and **Preview** the face at that level. Sculpting, and changing the
   head's DNA or exporting geometry in the Pose Editor, end the preview.
+- **Pose Stress Test** (a sub-panel): runs the face's expressions, combinations and neck poses,
+  and the body's joint poses, against the DNA from before your edits (or a DNA picked under
+  **Compare With**), and lists the poses where the skin stretches, is crushed or turns inside out
+  at least **Limit** times worse, the worst first. Click a line to see the pose, coloured on the
+  head or body (`MFB Stress`, left out of Export to Unreal); **Rest Pose** puts it back.
 - Branch selection, isolate, colours, previews of downstream shapes, bookmarks (with eye and
   full-face presets), range-of-motion animation, settings files, **Save MetaHuman DNA**,
   **Export FBX** (Y-up or Z-up).
