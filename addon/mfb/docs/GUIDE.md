@@ -24,6 +24,18 @@ preferences).
    collection), meshes, shape keys, skin weights, materials with wrinkle maps, the face board,
    eye aim controls, and live RigLogic for face and body (correctives and twist joints).
 
+**Unreal Look** (under Character Assembler): **Simple** / **Unreal** per character swaps in preview materials
+close to Unreal's and back: skin with light scattering at the size of skin, two specular lobes, a light sheen
+and the cavity map on specular and roughness (base colour, normal and wrinkle maps as before); eyes with a
+clear coat at the cornea's IOR and the iris sunk with a bump; wet teeth; lashes cut out by their strand mask;
+hair curves on the character with Principled Hair BSDF (Cycles) in their material's colour and a stand-in for
+EEVEE; eye shell, eye edge and cartilage hidden. Each slot's own material comes back on Simple, unless it was
+changed meanwhile (then it stays, named). **Light Setup**: Studio, Outdoor or Dark lights (collection `MFB
+Unreal Look Lights`) and a world of their own, with the ACES view transform (Unreal's tonemapper matches ACES)
+and exposure 0; **Scene** gives back the world and colour settings and removes them. Also as **Unreal Look**
+under Advanced → Build. It approximates: the export has no specular, roughness, fuzz or scatter maps, so those
+are fixed values; Unreal's eye refraction is a coat and a bump here. Slower than the simple look in EEVEE: use
+Simple while sculpting.
 **Bind to Body** (under Character Assembler): skins the selected meshes (clothes, hair,
 jewellery) to the rig with the body's weights, from the nearest point on the body. Options:
 **Copy From Head Too** (face joints; Combine Skeletons), **Hair** (none, a vertex group, or whole
