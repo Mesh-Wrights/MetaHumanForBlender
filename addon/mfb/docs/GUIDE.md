@@ -258,6 +258,18 @@ Unreal's groom attributes (cm, Y-up by default). Every strand carries its group'
 Guides must share a group ID with the hair they guide: Unreal does not import a group of guides
 on their own, so the exporter refuses that.
 
+**Binding** (a sub-panel; tick its header) makes Export Groom also write what Unreal's Groom Binding needs:
+`<name>_binding.json` and `mfb_make_groom_binding.py`. Select the groom and the face (or body) Skeletal Mesh in
+Unreal and run `py "<folder>/mfb_make_groom_binding.py" "<folder>/<name>_binding.json"` in the Output Log (Cmd): it
+makes or updates `<groom>_<mesh>_Binding` and reports when it is built. **Made on Another Head** (or Body), for a
+character whose shape differs from the mesh the hair was made on, writes that mesh (**Made On**; empty: the hair's
+surface mesh, else the character's head or body) as `<name>_binding_source.fbx`, in centimetres and skinned to one
+bone; the script imports it and sets it as the binding's source mesh, which Unreal matches to the target through UV
+channel 0 of the first material section. Leave it off for hair made on this character: a source only helps when the
+shapes differ. The export warns when strand roots are more than 5 mm from Made On. **Binding Attribute** sets the
+binding's Target Binding Attribute: a vertex attribute (Enabled for Render) of the skeletal mesh in Unreal, above 0
+where the groom may bind. A kit that can't be written is reported; the groom is still exported.
+
 ## Export to Unreal
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and
 `mfb_import_face_curves.py`. In Unreal, select the Animation Sequence (only that one: the script changes and

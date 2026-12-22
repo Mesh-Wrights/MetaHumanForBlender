@@ -8,6 +8,7 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
                        PointerProperty, StringProperty)
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
+from . import binding as gbinding
 from . import export as gexport
 from . import presets
 
@@ -170,6 +171,7 @@ class MFB_OT_groom_export(bpy.types.Operator, ExportHelper):
         except (ValueError, RuntimeError) as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        gbinding.after_export(self, context, entries_from_settings(s), self.filepath)
         for w in rep.warnings:
             self.report({"WARNING"}, w)
         self.report({"INFO"}, f"Exported {rep.strands} strands in {len(rep.grooms)} grooms to "
