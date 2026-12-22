@@ -5,6 +5,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 
 1. [**Character Assembler**](character-assembler.md): bring a MetaHuman into Blender, with a live
    face and body rig.
+   - [**Nails and Palms**](nails-and-palms.md): paint nail polish, and tint the palms and soles, on
+     the body's texture.
 2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves.
 3. **Expression Editor**, one page per tab:
    - [**Neutral Pose**](neutral-pose.md): reshape the face at rest; joints and lower LODs follow.

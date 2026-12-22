@@ -494,6 +494,12 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
             warnings.append(f"No body mask written: {why or 'no skin is marked as covered'}"
                             + (f". {mask.name} there is from an earlier export: don't use it with this one"
                                if mask.exists() else ""))
+        from . import nails
+        painted, why = nails.export_textures(arm, meshes, out, name)
+        written += painted
+        files += painted
+        if why:
+            warnings.append(why)
     if curves:
         data = bake_face_curves(arm, fs, fe)
         p = out / f"{name}_face_curves.json"

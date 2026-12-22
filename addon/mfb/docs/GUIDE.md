@@ -75,6 +75,15 @@ removes it with. Select the whole outfit but its see-through garments, in the re
 Weight Paint, and check cuffs, neckline, waist and see-through parts in other poses. Run it again after
 you reshape a garment: the earlier mark's group stays beside the new one (`MFB Hidden Skin.001`) unless
 **Replace** is ticked.
+**Nails and Palms** (under the Character Assembler): paints nail polish (**Plain**, **French**, **Two Colour**,
+**Chipped**, **Natural**) on the **Fingernails** and **Toenails**, and tints the **Palms** and **Soles**, on a copy of
+the body's base colour texture: `<material>_nails_basecolor.png` in `textures/` next to the .blend, which the body
+material shows through an added node. The nails are found on the character's own LOD 0 body at each Apply, from its
+finger and toe joints, skin weights and UVs; nothing comes from Epic's textures. **Coverage**, **Tip** and **Accent
+Nails** shape the polish; **Gloss** sets its roughness in Blender through the nail mask
+(`<material>_nails_mask.png`). Each Apply paints from the original texture. **Restore** removes the added nodes;
+`Body_Basecolor` is never overwritten. Export to Unreal writes the painted texture and the mask beside the FBX:
+the colour reaches Unreal, the gloss doesn't.
 
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on
@@ -288,7 +297,9 @@ DNA's joints and hierarchy, without the face joints, for clothes that follow the
 (`metahuman_base_skel`); vertices left without weights are reported. With skin marked by Find Covered
 Skin, the mask `<name>_body_hidden_faces.png` is written too, when every garment it was made with is exported
 with its skinning: in Unreal, turn the texture's sRGB off and set it as the clothing item's Body Hidden Face Map
-Texture (MetaHuman clothing items only, not a garment added by hand to a Blueprint). The export works on
+Texture (MetaHuman clothing items only, not a garment added by hand to a Blueprint). When the body shows a
+texture painted by Nails and Palms, `<name>_body_basecolor.png` and `<name>_body_nail_mask.png` are written too.
+The export works on
 copies: the scene is left unchanged. Every DNA file it reads, the one that names each mesh's morph
 targets included, is read before the first file is written: one that can't be read stops the export with
 nothing written. With Face Animation Curves on, a character without a head gets the warning *No face curves

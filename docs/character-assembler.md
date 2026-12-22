@@ -350,6 +350,12 @@ group removes the mark. The export finds the mark by that name, so don't give it
 own: it would be used as the mark. When the group isn't as the tool left it, the export says so beside
 the mask's name.
 
+## Paint the nails: Nails and Palms
+
+**Nails and Palms** (under the Character Assembler) paints nail polish on the fingernails and
+toenails, and tints the palms and soles, on a copy of the body's base colour texture. Each nail is
+found on the body for you. See [Nails and Palms](nails-and-palms.md).
+
 ## If something doesn't work
 
 - **Assemble is greyed out.** Switch to Object Mode, and make sure **Head** or **Body** is ticked
