@@ -3,7 +3,7 @@
     blender -b --factory-startup --python-exit-code 1 --python tests/blender_prefs_test.py
 
 Registers and unregisters the add-on twice and checks, each time: the top-bar MetaHuman menu and what it offers
-(the five tools as floating panels, Documentation, the licence, Check for Updates, About and the version; #43
+(its tools, menu.TOOLS, as floating panels, Documentation, the licence, Check for Updates, About and the version; #43
 brought them back after #23 removed them for the extensions platform), the six tool panels in the sidebar tab, the
 four environment checks (no conflicting add-ons check), what Copy Details copies, what the preferences draw (the
 daily update check on by default), and that unregistering leaves nothing behind. Then the manifest's permissions.
@@ -67,8 +67,9 @@ for cycle in (1, 2):
           "operators registered", MENU_OPS <= ops, sorted(MENU_OPS - ops))
     drawn, labels = [], []
     menu.MFB_MT_main.draw(type("M", (), {"layout": Recorder(drawn, labels)})(), bpy.context)
-    check(f"#{cycle} the menu opens the five tools, then Documentation, the licence, Check for Updates and About",
-          drawn == ["mfb.open_tool"] * 5 + ["mfb.open_doc", "wm.url_open", "mfb.check_updates", "mfb.about"]
+    check(f"#{cycle} the menu opens the {len(menu.TOOLS)} tools, then Documentation, the licence, Check for Updates "
+          "and About", len(menu.TOOLS) >= 6 and drawn == ["mfb.open_tool"] * len(menu.TOOLS)
+          + ["mfb.open_doc", "wm.url_open", "mfb.check_updates", "mfb.about"]
           and labels == [f"Version {menu.addon_version()}"], (drawn, labels))
     panels = [getattr(bpy.types, p, None) for p in PANELS]
     check(f"#{cycle} the seven tool panels are in the 3D Viewport sidebar, tab MetaHuman",
