@@ -86,7 +86,8 @@ def pick(context):
         raise Refused("Select the character (its armature or its body) and the prop: "
                       + ("several characters are selected" if rigs else "no character is selected"))
     arm = rigs.pop()
-    props = [o for o in sel if o.type == "MESH" and not _is_character_mesh(o)]
+    from .hand_contact import is_working_copy
+    props = [o for o in sel if o.type == "MESH" and not _is_character_mesh(o) and not is_working_copy(o)]
     if active in props:
         props = [active]
     if len(props) != 1:

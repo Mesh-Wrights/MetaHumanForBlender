@@ -21,6 +21,7 @@ from mathutils import Quaternion, Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _character import (arguments, character, check, fresh, key_turn, op, pose_joint, run, select,  # noqa: E402
                         shirt, shown, temp, turn)
+from mfb.blender import anim_round_trip as ART, grip as GR, hand_detail as HD  # noqa: E402
 from mfb.blender import body_controls as BC, export_ue, faceboard, rig  # noqa: E402
 from mfb.core import livelink as LL, stress  # noqa: E402
 from mfb.core.riglogic import RigLogic  # noqa: E402
@@ -510,7 +511,45 @@ def blink_left_out_of_raw_attributes():
               and abs(left) < 1e-4, why or left)
 
 
+def import_over_object_movement():
+    arm = build(head=False)["body"]
+    for frame, x in ((1, 0.0), (10, 2.0)):
+        arm.location.x = x
+        arm.keyframe_insert("location", frame=frame)
+    path = body_animation(arm)
+    said = []
+    for label, moving in (("the armature still moves in Object Mode", True), ("its own keys are cleared", False)):
+        if not moving:
+            arm.animation_data_clear()
+            arm.location.x = 0.0
+        ctx.scene.frame_set(1)
+        select(arm)
+        done = ART.import_body(ctx, arm, path, 1)
+        x = []
+        for frame in (1, 10):
+            ctx.scene.frame_set(frame)
+            x.append((arm.matrix_world @ arm.pose.bones["pelvis"].matrix).translation.x)
+        said.append((done["twice"], x[1] - x[0]))
+        check(f"Import Animation when {label}: {'warns that both add up' if moving else 'no warning, 2 m as exported'}",
+              done["twice"] == moving and abs(said[-1][1] - (4.0 if moving else 2.0)) < 0.01, said[-1])
+
+
+def grip_passes_over_sculpt_copies():
+    arm = build(head=False)["body"]
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.03)
+    prop = ctx.object
+    bpy.ops.mesh.primitive_cube_add(size=0.1)
+    copy = ctx.object
+    copy[HD.PROP_SCULPT] = "{}"
+    select(copy, arm, prop)
+    try:
+        picked = GR.pick(ctx)[1]
+    except GR.Refused as exc:
+        picked = exc
+    check("Grip a Prop takes the prop, not a tool's sculpt copy that is selected too", picked == prop, picked)
+
+
 run((refused_on_an_action_that_cant_be_keyed, controls_bake_over_hip_keys, bake_with_correctives_and_driven_bones,
      neck_on_separate_skeletons, import_at_lower_lod, import_at_another_rate, import_on_separate_skeletons,
      board_pose_left_out_of_a_take, keys_under_controls, import_over_hand_rom, stress_test_keeps_keys, second_prop,
-     blink_left_out_of_raw_attributes), only)
+     blink_left_out_of_raw_attributes, import_over_object_movement, grip_passes_over_sculpt_copies), only)

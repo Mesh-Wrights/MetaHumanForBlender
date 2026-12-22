@@ -25,7 +25,7 @@ from bpy.props import BoolProperty, IntProperty, StringProperty
 
 from . import keying, rig
 from .ctx import set_mode
-from .export_ue import ue_curve_name
+from .export_ue import _placements, ue_curve_name
 from .expression_ui import _body_owner
 from ..core import anim_import as A
 
@@ -267,7 +267,11 @@ def import_body(context, arm, path: str, start: int) -> dict:
             _key(fcurves, f'pose.bones["{n}"].location', k, at, loc[n][:, k], n)
         for k in range(4):
             _key(fcurves, f'pose.bones["{n}"].rotation_quaternion', k, at, q[:, k], n)
-    return {"bones": len(keyed), "frames": len(frames), "fps": rate, "scene_fps": fps,
+    roots = [b.name for b in order if b.parent is None and b.name in loc]
+    walks = any(np.ptp(loc[n], axis=0).max() > 1e-3 * tall for n in roots)
+    twice = walks and len(_placements(arm, start, start + len(frames) - 1)) > 1
+    scene.frame_set(keep)                           # _placements leaves another one
+    return {"bones": len(keyed), "frames": len(frames), "fps": rate, "scene_fps": fps, "twice": twice,
             "skipped": len([n for n in names if n in skip])}
 
 
@@ -345,7 +349,7 @@ class MFB_OT_import_animation(bpy.types.Operator):
         if why:
             self.report({"ERROR"}, why)
             return {"CANCELLED"}
-        lines, frames = [], 0
+        lines, frames, twice = [], 0, ""
         try:
             plan = face_plan(head_arm, face) if self.face_path else None    # checked before anything is keyed
             if self.body_path:      # first: the FBX import may refuse, and then nothing is keyed
@@ -355,6 +359,9 @@ class MFB_OT_import_animation(bpy.types.Operator):
                              + (f" ({b['fps']:g} fps in the file, {b['scene_fps']:g} in the scene)"
                                 if abs(b["fps"] - b["scene_fps"]) > 1e-3 else "")
                              + (f" ({b['skipped']} the rigs drive left out)" if b["skipped"] else ""))
+                if b["twice"]:
+                    twice = (f". {body_arm.name} also moves in Object Mode, and both movements add up: clear the "
+                             f"object's own keys if the file holds them already")
             if self.face_path:
                 f = import_face(context, head_arm, plan, self.start)
                 frames = max(frames, f["frames"])
@@ -369,7 +376,8 @@ class MFB_OT_import_animation(bpy.types.Operator):
         for a in dict.fromkeys((body_arm, head_arm)):       # the body first: the head's joints follow it
             rig.update_rig(a, force=True)
             context.view_layer.update()
-        self.report({"INFO"}, f"{' and '.join(dict.fromkeys(a.name for a in rigs))}: " + "; ".join(lines))
+        self.report({"WARNING"} if twice else {"INFO"},
+                    f"{' and '.join(dict.fromkeys(a.name for a in rigs))}: " + "; ".join(lines) + twice)
         return {"FINISHED"}
 
 

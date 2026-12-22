@@ -388,7 +388,9 @@ Blender, bring the animation onto the character, fix it, and export it back.
      plays at the same speed, and the scene keeps its own rate.
    - On a character with two skeletons (assembled with **Combine Skeletons** off), the face goes on the
      head's and the body on the body's, whichever you pick as **Rig**.
-   - The keys of the channels it keys are replaced; other keys stay.
+   - The keys of the channels it keys are replaced; other keys stay. If the armature is also moved in
+     Object Mode, that movement and the file's add up: a warning says so. Clear the object's own keys if the
+     file holds the movement, as one exported from this character does.
 4. **Fix the animation:** change the keys in the Graph Editor or the Dope Sheet. For the face, the
    raw attributes are on the `FACIAL_C_FacialRoot` bone.
 5. **Send it back** with Export to Unreal: **Face Animation Curves** for the face (added to the

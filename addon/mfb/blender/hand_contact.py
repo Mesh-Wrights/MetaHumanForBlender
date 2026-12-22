@@ -65,7 +65,7 @@ def hands_of(arm, body) -> H.Hands:
     return hands
 
 
-def _is_working_copy(obj) -> bool:
+def is_working_copy(obj) -> bool:
     """A copy of the character or its clothes that a tool made to sculpt or export: it lies on the hands, and is no
     prop."""
     from . import clothing_correctives, game_lod, hand_correctives_ui, hand_detail, wrinkle_baker
@@ -76,7 +76,7 @@ def _is_working_copy(obj) -> bool:
 def props_of(context, arm, skins) -> list:
     """The selected meshes that aren't the character's, nor the copies its tools work on: the props."""
     return [o for o in context.selected_objects if o.type == "MESH" and o not in skins and len(o.data.vertices)
-            and not bind._is_character_mesh(o) and not _is_working_copy(o)]
+            and not bind._is_character_mesh(o) and not is_working_copy(o)]
 
 
 # ---------------------------------------------------------------- measuring
