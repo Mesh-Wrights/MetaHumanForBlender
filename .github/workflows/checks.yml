@@ -62,42 +62,168 @@ jobs:
       - name: Bind maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/bind_core_test.py
+      - name: Garment LODs maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/garment_lod_core_test.py
       - name: Penetration maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/penetration_core_test.py
       - name: Push Out maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/pushout_core_test.py
+      - name: Hand Contact maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hand_contact_core_test.py
+      - name: Layer Check maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/layers_core_test.py
       - name: Hidden Skin maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/hidden_skin_core_test.py
+      - name: Nail Maker maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/nail_maker_core_test.py
+      - name: Physics Guides maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/groom_guides_core_test.py
       - name: Unreal face curves script
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/face_curves_script_test.py
+      - name: Groom Binding Kit
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/groom_binding_core_test.py
       - name: Normals maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/normals_core_test.py
       - name: Vertex order
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/topology_core_test.py
+      - name: Hand Corrective Poses maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hand_correctives_core_test.py
       - name: Fit Report maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/fit_core_test.py
+      - name: Character Blend maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/blend_core_test.py
       - name: Body Shape maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/body_core_test.py
+      - name: Hand Shape maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hand_shape_core_test.py
+      - name: Hand Detail maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hand_detail_core_test.py
+      - name: Finger Controls maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/fingers_core_test.py
       - name: Wrap maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/wrap_core_test.py
+      - name: Eyes and Mouth Fit maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/eye_mouth_fit_core_test.py
       - name: Garment Refit maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/refit_core_test.py
+      - name: Ring Fit maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/ring_core_test.py
+      - name: Groom Refit maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/groom_refit_core_test.py
       - name: Mirror maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/mirror_core_test.py
+      - name: Extra Bones maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/extra_bones_core_test.py
+      - name: Animation Round Trip maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/anim_import_core_test.py
+      - name: Unreal face curves export script
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/ue_export_face_curves_test.py
+      - name: Clothing Correctives maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/correctives_core_test.py
+      - name: Wrinkle Map Baker maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/wrinkles_core_test.py
+      - name: DNA History folder
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/history_core_test.py
+      - name: Expression Transfer maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/transfer_core_test.py
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: Grip a Prop maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/grip_core_test.py
+      - name: Contact Sheet layout
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/contact_sheet_core_test.py
+      - name: Garment Atlas maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/atlas_core_test.py
+      - name: Hat Hair maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hat_hair_core_test.py
+      - name: Eyelash Maker maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/eyelash_core_test.py
+      - name: Hair Cards maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hair_cards_core_test.py
+      - name: Lip Sync maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/lipsync_core_test.py
+      - name: Blink and Eye Life maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/eye_life_core_test.py
+      - name: Neck Seam Match maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/neck_match_core_test.py
+      - name: Retarget maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/retarget_core_test.py
+      - name: Body Animation Controls layout
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/body_controls_core_test.py
+      - name: Groom Check rules
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/groom_check_core_test.py
+      - name: Grow Hair maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hair_regions_core_test.py
+      - name: Nails and Palms maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/nails_core_test.py
+      - name: Unreal Look maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/look_core_test.py
+      - name: Attach Hair maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hair_attach_core_test.py
+      - name: Photo Match maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/photo_match_core_test.py
+      - name: Hand Pose maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hand_pose_core_test.py
+      - name: Clean Up DNA Copies rules
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/dna_cleanup_core_test.py
+      - name: Send to Unreal link and Unreal script
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/unreal_sync_core_test.py
+      - name: Live Link Face maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/livelink_core_test.py
 
   blender:
     runs-on: windows-latest          # as release.yml
@@ -161,6 +287,18 @@ jobs:
       - name: Groom Exporter
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_test.py -- "$env:OUT\groom"
+      - name: Hat Hair
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_hat_hair_test.py -- "$env:OUT\hat_hair"
+      - name: Physics Guides
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_guides_test.py -- "$env:OUT\groom_guides"
+      - name: Hair Cards
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_hair_cards_test.py -- "$env:OUT\hair_cards"
+      - name: Groom Check
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_check_test.py -- "$env:OUT\groom_check"
       - name: Preferences
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_prefs_test.py
@@ -176,6 +314,16 @@ jobs:
       - name: Refit to Character
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_refit_test.py
+      - name: Garment Atlas
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_garment_atlas_test.py -- "$env:OUT\garment_atlas"
+      - name: Refit Groom
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_refit_test.py
+      # without the archetype folder: fake DNA files and .blend files Blender saves
+      - name: Clean Up DNA Copies
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_dna_cleanup_test.py -- "$env:OUT\dna_cleanup"
       # starts Blenders of its own: one per file of a batch, and one with the extension built and installed
       - name: Batch Export
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
