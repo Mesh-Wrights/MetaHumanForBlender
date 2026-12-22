@@ -305,6 +305,12 @@ def wrinkle_maps_and_neck_match():
         return op("wrinkle_bake")
 
     own_image, own = node.image, pixels(node.image)
+    root = look.characters(ctx.scene)[0]
+    look.turn_on(root, ctx.scene)
+    done, why = bake()
+    look.turn_off(root)
+    check("Bake is refused while the Unreal Look is on, and changes nothing", not done and "Unreal Look" in why
+          and node.image == own_image, why)
     neck(arms, "HEAD")
     matched = pixels(node.image)
     done, why = bake()
