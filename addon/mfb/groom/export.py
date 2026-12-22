@@ -28,8 +28,6 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.interpolate import poly_3d_calc
 
-from ..core import strand_look as SL
-
 GROOM_VERSION = (1, 5)
 TOOL_NAME = "MetaHuman for Blender - Groom Exporter"
 DEFAULT_RADIUS_M = 0.00005          # used when the hair has no radius attribute (0.1 mm wide)
@@ -138,6 +136,7 @@ class _HairData:
 
 
 def read_hair(obj: bpy.types.Object, depsgraph, opts: ExportOptions, report: ExportReport) -> _HairData:
+    from ..core import strand_look as SL        # Strand Look's helpers: colour per point, clump IDs
     ev = obj.evaluated_get(depsgraph)
     c = ev.data
     n_curves, n_points = len(c.curves), len(c.points)
