@@ -527,6 +527,8 @@ class MFB_PT_bind(bpy.types.Panel):
         row = layout.row()
         row.enabled = bool(rigs and n)
         row.operator("mfb.find_covered_skin", icon="MOD_MASK")
+        from . import garment_lod                        # it imports this module
+        garment_lod.draw_panel(layout, context)
 
 
 CLASSES = (MFB_OT_bind_to_body, MFB_PT_bind)

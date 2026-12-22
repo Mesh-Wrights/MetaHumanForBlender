@@ -133,6 +133,10 @@ def _check_rig(context, arm) -> None:
         raise XU._Refused(f"{arm.name} is hidden or excluded from this view layer: show it first")
     if _st(context).match_joints:
         _check_own_data(arm, "armature data")
+        if any(pb.constraints.get(rig.CONTROLLED) is not None for pb in arm.pose.bones):
+            raise XU._Refused(f"The joints of {arm.name} follow its Body Animation Controls, built for where the "
+                              f"joints are now: Bake and Remove Controls first (or turn Match Joints off), and add "
+                              f"them again after")
 
 
 def _names(pairs, unit: str, most: int = 3) -> str:
