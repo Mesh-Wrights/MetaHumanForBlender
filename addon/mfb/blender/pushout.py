@@ -120,20 +120,21 @@ class _Garment:
     """One garment: its mesh's points and edges, its vertex group weights, its protected vertices, and per sampled
     frame what was measured and the matrices its deformation uses."""
 
-    def __init__(self, obj, protect: str):
+    def __init__(self, obj, protect: str, tool: str = "Push Out"):
+        self.tool = tool                                         # what the messages call the push
         why = PB.write_refusal(obj)
         if why:
-            raise Refused(f"{why}: Push Out can't write it")
+            raise Refused(f"{why}: {tool} can't write it")
         me = obj.data
         if me.shape_keys is not None:
-            raise Refused(f"{obj.name} has shape keys: Push Out supports meshes without them (apply or remove them "
+            raise Refused(f"{obj.name} has shape keys: {tool} supports meshes without them (apply or remove them "
                           "first)")
         reads = _mesh_readers(obj)
         if reads:
-            raise Refused(f"{obj.name}'s mesh is read by {', '.join(reads[:3])}: what reads it would change as Push "
-                          "Out moves the vertices")
+            raise Refused(f"{obj.name}'s mesh is read by {', '.join(reads[:3])}: what reads it would change as {tool} "
+                          "moves the vertices")
         if any(_VERTEX.match(p) for p in _animated_paths(me)):
-            raise Refused(f"{obj.name}'s vertex positions or weights are animated or driven: Push Out supports meshes "
+            raise Refused(f"{obj.name}'s vertex positions or weights are animated or driven: {tool} supports meshes "
                           "that only the rig moves")
         self.obj, self.name = obj, obj.name
         n = len(me.vertices)
@@ -156,21 +157,21 @@ class _Garment:
         mods = [m for m in obj.modifiers if m.show_viewport]
         if not mods:
             if use_range:
-                raise Refused(f"{obj.name} has no Armature modifier on{at}: over a frame range Push Out needs a "
+                raise Refused(f"{obj.name} has no Armature modifier on{at}: over a frame range {self.tool} needs a "
                               "garment bound to the rig (Bind to Body); turn Frame Range off to push it as it shows")
             self.bound = False
             return
         if len(mods) > 1 or mods[0].type != "ARMATURE":
             names = ", ".join(f"{m.name} ({m.type.replace('_', ' ').title()})" for m in mods)
             shells = sorted({SHELLS[m.type] for m in mods if m.type in SHELLS})
-            more = (f". With {' and '.join(shells)} off, Push Out moves the mesh itself: what is rendered around it "
+            more = (f". With {' and '.join(shells)} off, {self.tool} moves the mesh itself: what is rendered around it "
                     "can still go under the skin" if shells else "")
-            raise Refused(f"{obj.name} has {names} on in the viewport{at}: Push Out supports one Armature modifier "
+            raise Refused(f"{obj.name} has {names} on in the viewport{at}: {self.tool} supports one Armature modifier "
                           f"on the rig and no other (turn the others off in the viewport, or apply them){more}")
         m = mods[0]
         if m.object != arm:
             if m.object is not None and m.object in head_rigs:
-                raise Refused(f"{obj.name} is bound to the head rig {m.object.name} (separate skeletons): Push Out "
+                raise Refused(f"{obj.name} is bound to the head rig {m.object.name} (separate skeletons): {self.tool} "
                               f"supports garments bound to the body rig {arm.name} only")
             raise Refused(f"{obj.name}'s Armature modifier deforms it by "
                           f"{m.object.name if m.object else 'no object'}, not {arm.name}")
@@ -180,7 +181,7 @@ class _Garment:
                                        (m.use_multi_modifier, "Multi Modifier"),
                                        (bool(m.vertex_group), f"vertex group {m.vertex_group}")) if on]
         if why:
-            raise Refused(f"{obj.name}'s Armature modifier uses {', '.join(why)}{at}: Push Out supports plain "
+            raise Refused(f"{obj.name}'s Armature modifier uses {', '.join(why)}{at}: {self.tool} supports plain "
                           "linear skinning by vertex groups")
         self.bound = True
 
@@ -205,7 +206,7 @@ class _Garment:
             size = max(size, float(np.abs(pose[:3, 3]).max()), float(np.abs(rest[:3, 3]).max()))
         if odd:
             raise Refused(f"{self.name} is deformed by bones with B-Bone segments or Multiply Vertex Group by "
-                          f"Envelope{at} ({', '.join(odd[:5])}): Push Out supports plain linear skinning")
+                          f"Envelope{at} ({', '.join(odd[:5])}): {self.tool} supports plain linear skinning")
         return np.where(self.groups >= 0, index[self.groups], -1), np.array(mats).reshape(-1, 4, 4), size
 
     def capture(self, context, arm, surface, at: str = "", crossing: bool = False) -> None:
@@ -230,7 +231,7 @@ class _Garment:
         off = self.off(frame, self.co, co, surface.mm)
         if off:
             raise Refused(f"{self.name} doesn't show where its {'skinning' if self.bound else 'transform'} puts it"
-                          f"{at} ({off}): something else deforms it, which Push Out can't carry back")
+                          f"{at} ({off}): something else deforms it, which {self.tool} can't carry back")
         frame["signed"], frame["ambiguous"], normals = surface.signed(co, normals=True)
         frame["normals"] = normals.astype(np.float32)
         if crossing:
@@ -367,11 +368,11 @@ class _Garment:
             for k in np.flatnonzero(held[place[tris]].any(1)):
                 self.faces_left.setdefault(int(of[k]), "held")
 
-    def must_show(self, context, points, at: str = "") -> None:
-        """Refuse unless the garment shows exactly these points."""
+    def must_show(self, context, points, at: str = "", report: str = "the Penetration Report") -> None:
+        """Refuse unless the garment shows exactly these points, once `report` is written."""
         if not np.array_equal(PB.evaluated(context, self.obj)[0], points):
-            raise Refused(f"{self.name} moves{at} as the Penetration Report is written: something on it depends on the "
-                          "report, which Push Out can't measure")
+            raise Refused(f"{self.name} moves{at} as {report} is written: something on it depends on the "
+                          f"report, which {self.tool} can't measure")
 
     def write(self, co) -> None:
         MIO.set_positions(self.obj.data, co)
@@ -494,12 +495,28 @@ def _pose(context, rigs, skins) -> list:
             [(o.hide_viewport, o.hide_render) for o in skins]]
 
 
+class Against:
+    """What a push moves the garments out of, and what it writes: by default (Push Out) the character's skin, read as
+    a PB.SkinSurface, and the Penetration Report on the rig. Another tool gives its own surface (`surface(context,
+    objects, frame)`, shaped like a PB.SkinSurface), and writes its own report once push_out is done (`writes`
+    off: push_out then writes no report and no colours). `tool`, `what` and `report` name them in the messages."""
+
+    def __init__(self, tool: str = "Push Out", what: str = "the skin", report: str = "the Penetration Report",
+                 surface=None, writes: bool = True):
+        self.tool, self.what, self.report, self.writes = tool, what, report, writes
+        self.surface = surface or PB.SkinSurface
+
+
+SKIN = Against()
+
+
 class _Skin:
     """The skin at each sampled frame, read and built once for every measurement there, with the rigs' pose then.
-    Past KEEP_BUILT frames it is built again, from the points read."""
+    Past KEEP_BUILT frames it is built again, from the points read. `against` says what the skin is."""
 
-    def __init__(self, context, kept, rigs, frames):
+    def __init__(self, context, kept, rigs, frames, against: Against = SKIN):
         self.context, self.kept, self.rigs, self.frames = context, kept, rigs, frames
+        self.against = against
         self.surfaces, self.poses = [], []
 
     def read(self, fi: int):
@@ -509,7 +526,7 @@ class _Skin:
             frame = self.frames[fi]
             self.context.scene.frame_set(frame)
             self.kept.enable_skin(self.context)
-        s = PB.SkinSurface(self.context, self.kept.skins, frame)
+        s = self.against.surface(self.context, self.kept.skins, frame)
         if self.surfaces and np.array_equal(s.tris, self.surfaces[0].tris):
             s.tris, s.groups = self.surfaces[0].tris, self.surfaces[0].groups        # held once
         self.surfaces.append(s)
@@ -525,22 +542,25 @@ class _Skin:
     def again(self, fi: int):
         """The skin at sampled frame `fi`, the scene being there again. Refuses unless the skin and the rigs show
         exactly as they did."""
-        if (not self.surfaces[fi].same(PB.SkinSurface(self.context, self.kept.skins))
+        a = self.against
+        if (not self.surfaces[fi].same(a.surface(self.context, self.kept.skins))
                 or self.poses[fi] != _pose(self.context, self.rigs, self.kept.skins)):
-            raise Refused(f"the skin or the rig changes{_at(self.frames, fi)} as Push Out moves the garments and "
-                          "writes the Penetration Report: something on it depends on them, which Push Out can't measure")
+            raise Refused(f"{a.what} or the rig changes{_at(self.frames, fi)} as {a.tool} moves the garments and "
+                          f"writes {a.report}: something on it depends on them, which {a.tool} can't measure")
         return self[fi]
 
 
-def push_out(context, kept, arm, garments, frames, gap_mm: float, falloff_mm: float, faces: bool = False):
+def push_out(context, kept, arm, garments, frames, gap_mm: float, falloff_mm: float, faces: bool = False,
+             against: Against = SKIN):
     """Measure the garments, move them, measure again, then write the report, with its colours, and check that nothing
     measured follows it. With `faces`, the faces that still cross the skin with their vertices outside it are then
     pushed out by their corners, round after round (`_Garment.face_round`). Returns (the garments pushed, {name: why}
     of those left out, the tally of the last measurement, {name: (signed_mm, ambiguous)} at its worst frame, the
     report). Raises Refused if none can be pushed or if a check after the write fails: the caller gives back the
-    frame (`kept`) and the garments."""
+    frame (`kept`) and the garments. `against`: what the skin is (kept.skins, read as its surface) and whether this
+    writes the report and its colours (else the report returned is None)."""
     head_rigs = PB._head_rigs(context, arm)[1:]
-    skin = _Skin(context, kept, [arm] + head_rigs, frames)
+    skin = _Skin(context, kept, [arm] + head_rigs, frames, against)
     garments, left = list(garments), {}
     for fi in range(len(frames) if frames else 1):
         surface = skin.read(fi)
@@ -565,8 +585,8 @@ def push_out(context, kept, arm, garments, frames, gap_mm: float, falloff_mm: fl
         g = by_obj[obj]
         off = g.off(g.frames[fi], g.co + g.moves, co, mm)
         if off:
-            raise Refused(f"{g.name} doesn't show where Push Out put it{_at(frames, fi)} ({off}): something that "
-                          "depends on its vertices moves it, which Push Out can't carry back")
+            raise Refused(f"{g.name} doesn't show where {against.tool} put it{_at(frames, fi)} ({off}): something "
+                          f"that depends on its vertices moves it, which {against.tool} can't carry back")
         g.shown.append(co)
         if faces:                                                # the triangles of the faces crossing, as measured
             on = np.isin(polys, sorted(crossing))
@@ -638,7 +658,10 @@ def push_out(context, kept, arm, garments, frames, gap_mm: float, falloff_mm: fl
     for g in garments:
         g.explain()
         g.status = U.status_of(g.after[g.seed], gap_mm, g.moved[g.seed])
-        _refresh(g.obj, *at_worst[g.name])
+        if against.writes:
+            _refresh(g.obj, *at_worst[g.name])
+    if not against.writes:                                       # the caller writes its own, and checks after it
+        return garments, left, tally, at_worst, None
     report = PB.summary(arm, kept.skins, list(by_obj), frames, kept, tally, True)
     _store(context, arm, report)
     for fi, f in enumerate(frames or [None]):
