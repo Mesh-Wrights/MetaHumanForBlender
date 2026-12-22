@@ -37,6 +37,9 @@ _MODULES += (rings,)
 from .blender import hand_detail  # noqa: E402  (Hand Detail, under Body Shape)
 _MODULES += (hand_detail,)
 
+from .blender import hand_shape_ui  # noqa: E402  (Hand Shape, under Body Shape)
+_MODULES += (hand_shape_ui,)
+
 
 def register():
     for mod in _MODULES:

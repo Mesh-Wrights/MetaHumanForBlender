@@ -35,6 +35,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
      fist.
    - [**Hand Detail**](hand-detail.md): sculpt knuckle creases, veins and palm lines into the
      body's textures.
+   - [**Hand Shape**](hand-shape.md): longer fingers, bigger knuckles, a wider palm, with sliders, on
+     both hands at once.
 6. [**Body Motion Retarget**](motion-retarget.md): play a Mixamo, BVH or mocap clip on the body.
 7. [**Hand Poses**](hand-poses.md): put a hand in a fist, point, relax or grip in one click, and
    save your own hand poses.

@@ -53,6 +53,9 @@ edit, writes a working copy of its own (`<name>_edit.dna`, then `<name>_edit_2.d
 So wider shoulders or hips, a longer torso or a taller character aren't covered yet: the skin takes
 the new shape, the joints inside it don't, and a warning says where the shape moved around them.
 
+For the hands, [Hand Shape](hand-shape.md), under Body Shape, does it with sliders: finger length,
+knuckle size, finger thickness, palm width and length, on both hands at once.
+
 The torso's joints stay because the skin can't tell a thicker torso from one whose skeleton moved,
 and because the head's DNA has 27 of the body's joints too (the top of the spine, the neck, the
 head, the clavicles, the upper arms and their corrective joints): Unreal needs both files to agree.
