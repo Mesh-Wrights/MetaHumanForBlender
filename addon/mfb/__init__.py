@@ -21,3 +21,8 @@ def register():
 def unregister():
     for mod in reversed(_MODULES):
         mod.unregister()
+
+
+# Grip a Prop: its panel sits under Body Shape (body_ui), so it registers after it
+from .blender import grip  # noqa: E402
+_MODULES += (grip,)

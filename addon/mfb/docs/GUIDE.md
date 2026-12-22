@@ -234,6 +234,17 @@ Body**: the body DNA gets the shape.
   world space.
 - Each apply writes a working copy of its own, so undo gives back the DNA too.
 
+**Grip a Prop** (under Body Shape): place the hand on an object, select the object and the character,
+then **Grip**. Each finger picked (thumb, index, middle, ring, pinky) curls toward the palm until its
+skin is the **Gap** (mm) from the object's surface, the thumb last: its three joints close together,
+and when a segment touches, its joint and the ones before it stop while the next keep closing. Only
+each finger's own vertices of the LOD 0 body are measured, against the object as it shows; once set,
+the body rig runs and a finger its knuckle bulges take past the Gap opens back to it. A finger that
+starts in the object opens out of it first. **Hand**: the nearer one, or left or right. **Parent Prop
+to Hand** parents the object to the hand bone where it is; **Key** keys the finger joints at the
+current frame. **Release** gives the hand its pose before the grip and the object its parent. One
+frame at a time; fingers don't collide with each other. Body animation doesn't reach Unreal yet.
+
 ## Pose Editor
 - **Unpack RigLogic** for the body (or the neck correctives of the head).
 - Pick a solver and a pose; **Edit Selected** poses the drivers and holds the rig still; move the
