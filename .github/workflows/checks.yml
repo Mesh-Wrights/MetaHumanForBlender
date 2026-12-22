@@ -128,6 +128,9 @@ jobs:
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: Hair Cards maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hair_cards_core_test.py
       - name: Lip Sync maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/lipsync_core_test.py
@@ -236,6 +239,9 @@ jobs:
       - name: Groom Exporter
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_test.py -- "$env:OUT\groom"
+      - name: Hair Cards
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_hair_cards_test.py -- "$env:OUT\hair_cards"
       - name: Groom Check
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_check_test.py -- "$env:OUT\groom_check"

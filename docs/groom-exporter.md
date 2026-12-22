@@ -1,6 +1,6 @@
 # Groom Exporter
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [DNA History](dna-history.md). Next: [Export to Unreal](export-to-unreal.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [DNA History](dna-history.md). Next: [Hair Cards](hair-cards.md).*
 
 The Groom Exporter writes Blender hair to Alembic files that Unreal imports as grooms.
 It also attaches hair to the character, so the hair follows the face rig and the body as you animate.

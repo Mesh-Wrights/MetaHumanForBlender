@@ -25,6 +25,7 @@ TOOLS = (("MFB_PT_assembler", "Character Assembler", "ARMATURE_DATA"),
          ("MFB_PT_history", "DNA History", "RECOVER_LAST"),
          ("MFB_PT_photo_match", "Photo Match", "IMAGE_REFERENCE"),
          ("MFB_PT_groom", "Groom Exporter", "CURVES_DATA"),
+         ("MFB_PT_hair_cards", "Hair Cards", "OUTLINER_OB_HAIR"),
          ("MFB_PT_dna_cleanup", "Clean Up DNA Copies", "TRASH"))
 
 

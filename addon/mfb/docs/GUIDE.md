@@ -475,6 +475,17 @@ skin, width, root UVs and size. Short hair such as peach fuzz gets tighter limit
 be changed. Select selects a line's hair, and its strands in Curves Sculpt Mode. Export Groom runs
 the check too and reports what it found, but never stops for it.
 
+## Hair Cards
+Turns a hair Curves object into game hair cards. **Make Cards** groups the strands into clumps
+(by shape and place, or by an integer **Clump Attribute** on the curves), lays one card along the
+middle of each clump, flat to the scalp and as wide as the clump, and draws the clump's strands into
+one texture atlas per LOD: Depth, Coverage, Tangent, Attributes (root UV, root-to-tip, seed) and the
+strands' colour. Each lower LOD has half the cards, wider. The textures are packed into the .blend
+file; making cards again replaces them. **Export Cards** writes per LOD an FBX static mesh in cm,
+the PNGs in the slot order of Unreal's **Card Default** layout, and a JSON file, for the groom
+asset's **Cards** panel (Guide Type **Generated**). The cards carry a `hair` vertex group, so
+**Bind to Body** can hand them to the head joint instead.
+
 ## Export to Unreal
 **Import Animation** (Animation Round Trip) brings animation from Unreal onto the character: a face
 curves file (`mfb_export_face_curves.py` writes one from an Animation Sequence in Unreal; **Save Unreal
