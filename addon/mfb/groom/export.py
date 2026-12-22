@@ -5,7 +5,10 @@ AlembicHairTranslator:
   - curve shape from the Alembic ICurves schema; width (diameter) from Blender's radius
   - per-strand groom_group_id, groom_group_name, groom_guide, groom_id, groom_root_uv (uniform scope);
     groom_group_name is the group's name, or its ID when it has none (as Epic's exporter does)
-  - per-vertex groom_color (vertex scope), when the hair has a 'color' attribute
+  - per-vertex groom_color (vertex scope), when the hair has a 'color' attribute (a per-strand colour is
+    written per vertex too: Unreal's groom builder reads colour per vertex only)
+  - per-vertex groom_roughness from a 'roughness' attribute, per-strand groom_clumpid from a 'clump_id'
+    attribute (Strand Look, strand_look.py, sets all of these)
   - groom-level groom_version_major/minor, groom_tool, groom_properties as user
     properties on the first Alembic xform
 
@@ -24,6 +27,8 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.interpolate import poly_3d_calc
+
+from ..core import strand_look as SL
 
 GROOM_VERSION = (1, 5)
 TOOL_NAME = "MetaHuman for Blender - Groom Exporter"
@@ -45,6 +50,8 @@ class ExportOptions:
     root_uv: bool = True
     color: bool = True
     strand_ids: bool = True
+    roughness: bool = True          # groom_roughness from a 'roughness' attribute
+    clump_ids: bool = True          # groom_clumpid from a 'clump_id' attribute
     default_radius: float = DEFAULT_RADIUS_M
     frame: int | None = None
 
@@ -125,8 +132,9 @@ class _HairData:
     positions: np.ndarray       # world space, metres
     radius: np.ndarray          # per point, metres (world scale applied)
     root_uv: np.ndarray | None
-    color: np.ndarray | None    # (P, 3) or (C, 3)
-    color_domain: str = "POINT"
+    color: np.ndarray | None    # (P, 3)
+    roughness: np.ndarray | None = None     # (P,)
+    clump_id: np.ndarray | None = None      # (C,)
 
 
 def read_hair(obj: bpy.types.Object, depsgraph, opts: ExportOptions, report: ExportReport) -> _HairData:
@@ -164,16 +172,30 @@ def read_hair(obj: bpy.types.Object, depsgraph, opts: ExportOptions, report: Exp
                 report.warnings.append(f"{obj.name}: no surface with UVs, root UVs set to 0 "
                                        "(Unreal falls back to its own spherical mapping only when the attribute is absent)")
 
-    color, cdom = None, "POINT"
+    color = None
     if opts.color:
         ca = c.attributes.get("color")
         if ca is not None and ca.domain in {"POINT", "CURVE"}:
             if ca.data_type in {"FLOAT_COLOR", "BYTE_COLOR"}:
-                color = _read(ca, 4)[:, :3]
+                color = SL.to_points(_read(ca, 4)[:, :3], sizes, ca.domain)
             elif ca.data_type == "FLOAT_VECTOR":
-                color = _read(ca, 3)
-            cdom = ca.domain
-    return _HairData(sizes, world, radius, root_uv, color, cdom)
+                color = SL.to_points(_read(ca, 3), sizes, ca.domain)
+
+    rough = None
+    if opts.roughness:
+        rg = c.attributes.get("roughness")
+        if rg is not None and rg.domain in {"POINT", "CURVE"} and rg.data_type == "FLOAT":
+            rough = SL.to_points(np.clip(_read(rg, 1), 0.0, 1.0), sizes, rg.domain)
+
+    clump = None
+    if opts.clump_ids:
+        cl = _attr(c, "clump_id", "CURVE")
+        if cl is not None and cl.data_type in {"INT", "INT8"}:
+            clump = SL.compact_ids(_read(cl, 1).astype(np.int64))
+            if len(clump) and clump.max() > SL.MAX_CLUMP_ID:
+                report.warnings.append(f"{obj.name}: {int(clump.max()) + 1} clumps; Unreal keeps clump IDs up to "
+                                       f"{SL.MAX_CLUMP_ID}, higher ones become {SL.MAX_CLUMP_ID}")
+    return _HairData(sizes, world, radius, root_uv, color, rough, clump)
 
 
 # --------------------------------------------------------------------------- export
@@ -218,8 +240,14 @@ def _make_export_object(name: str, hair: _HairData, entry: GroomEntry, opts: Exp
         uv = cd.attributes.new("groom_root_uv", "FLOAT2", "CURVE")
         uv.data.foreach_set("vector", hair.root_uv.astype(np.float32).ravel())
     if hair.color is not None:
-        col = cd.attributes.new("groom_color", "FLOAT_VECTOR", hair.color_domain)
+        col = cd.attributes.new("groom_color", "FLOAT_VECTOR", "POINT")
         col.data.foreach_set("vector", _undo_yup(hair.color).astype(np.float32).ravel())   # colours are not axes
+    if hair.roughness is not None:
+        rough = cd.attributes.new("groom_roughness", "FLOAT", "POINT")
+        rough.data.foreach_set("value", hair.roughness.astype(np.float32))
+    if hair.clump_id is not None:
+        clump = cd.attributes.new("groom_clumpid", "INT", "CURVE")
+        clump.data.foreach_set("value", hair.clump_id.astype(np.int32))
     obj = bpy.data.objects.new(name, cd)
     for k, v in groom_props.items():
         obj[k] = v

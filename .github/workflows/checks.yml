@@ -86,6 +86,9 @@ jobs:
       - name: Body Shape maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/body_core_test.py
+      - name: Strand Look maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/strand_look_core_test.py
       - name: Wrap maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/wrap_core_test.py
@@ -161,6 +164,9 @@ jobs:
       - name: Groom Exporter
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_test.py -- "$env:OUT\groom"
+      - name: Strand Look
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_strand_look_test.py -- "$env:OUT\strand_look"
       - name: Preferences
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_prefs_test.py
