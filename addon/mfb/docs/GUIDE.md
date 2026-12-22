@@ -144,7 +144,11 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   which must still be at its path. The left/right vertex pairs follow the head's faces, not its
   shape. Sculpting, applying and mirroring need the head's Armature modifier on, alone and as
   the DNA skins it. Mirror turns the head's other modifiers and its Shape Key Lock off while it
-  works, and refuses a pose where the head still doesn't move as its DNA does.
+  works, and refuses a pose where the head still doesn't move as its DNA does. **Expression
+  Transfer** (a sub-panel) copies the selected expression, or every one sculpted on it, from
+  another MetaHuman of the same version picked under **From**, fitted to this face: each vertex's
+  movement turned with the skin and scaled to the size of the face around it (**Fit**), **Strength**
+  times, with the source's joint movement or this face's own (**Copy Joints**).
 - **Edit Layers**: each Apply Sculpt, Apply From Mesh, Mirror and Apply Collection adds a layer
   (the expression's name and the date). Tick a layer off, or set its **Strength** (0 to 2), then
   click **Apply Layers**: the face is what it was before the layers plus each layer that is on.
