@@ -71,8 +71,9 @@ def state():
     return json.loads(ask(
         "__import__('json').dumps({'assets': sorted(str(p).split('.')[0] for p in "
         f"__import__('unreal').EditorAssetLibrary.list_assets('{folder}', True, False)), "
-        f"'dna': __import__('unreal').EditorAssetLibrary.load_asset('{folder}/{name}')"
-        ".get_asset_user_data_of_class(__import__('unreal').DNAAsset) is not None, "
+        "'dna': any(__import__('unreal').EditorAssetLibrary.load_asset("
+        f"'{folder}/{name}').get_asset_user_data_of_class(getattr(__import__('unreal'), c)) is not None "
+        "for c in ('DNAAsset', 'DNAAssetUserData') if hasattr(__import__('unreal'), c)), "
         "'curves': sorted(str(n) for n in __import__('unreal').AnimationLibrary.get_animation_curve_names("
         f"__import__('unreal').EditorAssetLibrary.load_asset('{folder}/{name}_FaceAnim'), "
         "__import__('unreal').RawCurveTrackTypes.RCT_FLOAT)), "

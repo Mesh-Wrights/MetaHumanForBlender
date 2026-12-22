@@ -7,11 +7,14 @@ it goes round the finger between its knuckles, with its axis along it, clear of 
 stone towards the back of the hand, parented to the rig and weighted fully to ring_01_l. Posed, it turns with the
 joint and keeps its shape. Turn puts the stone round the finger; three rings go side by side on a finger of the right
 hand; the thumb's tip takes one. The thumb's middle and a mesh without a hole are refused, changing nothing. Refit
-sizes a ring again after its finger grows, and every ring of a selected rig. The rings are exported with the rig.
+sizes a ring again after its finger grows, and every ring of a selected rig. A ring of six sides is fitted. Bind to Body
+leaves rings and made nails alone, and after Apply Body each kind has its own advice. The rings are exported with the
+rig.
 """
 import math
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import bpy
 import numpy as np
@@ -22,8 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
+from _character import shirt  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import bind, export_ue, rings  # noqa: E402
+from mfb.blender import bind, body_ui, export_ue, nail_maker, rings  # noqa: E402
 from mfb.blender import meshio as MIO  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble, scan_folder  # noqa: E402
 from mfb.core import ring as R  # noqa: E402
@@ -104,7 +108,7 @@ def joint(name):
 
 def shape_in_world(obj):
     me = obj.data
-    return R.ring_shape(world(obj), MIO.edges(me))
+    return R.ring_shape(world(obj), MIO.edges(me), MIO.triangles(me))
 
 
 def stone_dir(obj, shape):
@@ -295,6 +299,54 @@ check("rings whose fingers didn't change stay where they were",
       all(np.allclose(np.array(before[o.name]), np.array(o.matrix_world), atol=1e-6) for o in stack + [thumb]))
 select(loose)
 check("Refit on a ring that wasn't fitted is refused", run(bpy.ops.mfb.refit_rings) == {"CANCELLED"}, last[0])
+
+# ------------------------------------------------------------------------------- a low-poly ring
+
+hexagon = ring_mesh("Hexagon", stone=False, n=6, k=4)
+r = fit([hexagon], side="L", finger="INDEX", segment="BASE", gap_mm=GAP)
+c = clearance_mm(world(hexagon))
+check("a ring of six flat sides is fitted too, clear of the skin", r == {"FINISHED"} and c.min() > 0.0
+      and groups(hexagon)[0] == {"index_01_l": 1.0}, (r, round(float(c.min()), 3), last[0]))
+
+# ------------------------------------------------------------------------------- Bind to Body, Apply Body
+
+select(arm)
+r = run(bpy.ops.mfb.make_nails, armature=arm.name, digits="FINGERS")
+nails = nail_maker.nails_of(arm, "FINGERS")
+sleeve = shirt(arm, "Sleeve")
+had = {o.name: groups(o) for o in (ring, nails)}
+heard = []
+
+
+def bind_to_body(*objs):
+    heard.clear()
+    me = SimpleNamespace(report=lambda level, text: heard.append(text), armature=arm.name, from_head=False, hair="NONE",
+                         hair_group="", band_start=0.0, band_end=0.1, max_influences=0, hide_body=False)
+    with bpy.context.temp_override(selected_objects=list(objs), active_object=arm):
+        return bind.MFB_OT_bind_to_body.execute(me, bpy.context)
+
+
+r = bind_to_body(ring, nails, sleeve)
+check("Bind to Body binds the clothes and leaves the fitted ring and the made nails as they are, saying so",
+      r == {"FINISHED"} and {o.name: groups(o) for o in (ring, nails)} == had and "Bound 1 mesh " in heard[0]
+      and f"{ring.name} was left as it is" in heard[0] and "Refit" in heard[0] and "Make Nails" in heard[0], heard)
+r = bind_to_body(ring)
+check("... with only a ring selected, it changes nothing and names Refit", r == {"CANCELLED"} and "Refit" in heard[0]
+      and groups(ring) == had[ring.name], heard)
+bpy.ops.wm.save_as_mainfile(filepath=str(Path(out) / "rings.blend"))          # working copies go next to it
+co = MIO.positions(body.data, np.float64)
+high = co[:, 2] < np.quantile(co[:, 2], 0.2)
+MIO.set_positions(body.data, co + np.where(high[:, None], [0.002, 0.0, 0.0], 0.0))
+body.data.update()
+heard.clear()
+select(arm)
+r = body_ui.apply_body(SimpleNamespace(report=lambda level, text: heard.append(text)), bpy.context, arm)
+line = {k: next((t for t in heard if t.startswith(k)), "") for k in ("What is bound", "Rings", "Nails")}
+check("after Apply Body: Refit for the rings, Make Nails for the nails, Bind to Body for the clothes alone",
+      r == {"FINISHED"} and "Refit" in line["Rings"] and "Stack0" in line["Rings"]
+      and "Make Nails" in line["Nails"] and nails.name in line["Nails"]
+      and "Sleeve" in line["What is bound"] and ring.name not in line["What is bound"]
+      and nails.name not in line["What is bound"], heard)
 
 # ------------------------------------------------------------------------------- export, panel
 

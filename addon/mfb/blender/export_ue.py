@@ -17,6 +17,7 @@ from pathlib import Path
 import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 
+from ..core.arkit import NAMES as ARKIT_NAMES
 from ..core.eye_mouth_fit import owned_colours as eye_mouth_colours
 from ..core.fit import owned_colours as fit_colours
 from ..core.neck_match import owned_colours as seam_colours
@@ -321,6 +322,12 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
                         placeholder = f"mfbmorph{len(full_names):05d}"
                         full_names[placeholder] = names[kb.name]
                         kb.name = placeholder
+                # the file is the character at rest: a slider left on (an ARKit shape), or a clothing corrective the
+                # pose plays, would be on by default in it
+                resting = set(ARKIT_NAMES) if rig.PROP_ARKIT in src else set(src.get(rig.PROP_CORRECTIVES) or ())
+                for kb in ob.data.shape_keys.key_blocks[1:]:
+                    if kb.name in resting:
+                        kb.value = 0.0
             # bake the object transform, in the rig's space without its scale, as the armature copy is: a mesh fitted
             # to a scaled rig stays on its bones
             try:
@@ -390,11 +397,82 @@ def _rest_action(channels) -> bpy.types.Action:
     return act
 
 
+def _placements(armature, frame_start: int, frame_end: int) -> list:
+    """Where the armature object stands on each frame, as Blender shows it: its own keys, its parent and its
+    constraints. One matrix when it stays put. Leaves another frame current."""
+    ad = armature.animation_data
+    moves = (armature.parent is not None or bool(armature.constraints)
+             or ad is not None and (bool(ad.nla_tracks)
+                                    or any(not fc.data_path.startswith("pose.") for fc in ad.drivers)
+                                    or any(not fc.data_path.startswith("pose.") for fc in rig.slot_fcurves(
+                                        ad.action, getattr(ad, "action_slot", None)) or ())))
+    if not moves:
+        return [armature.matrix_world.copy()]
+    out = []
+    with rig.handlers_paused():
+        for f in range(frame_start, frame_end + 1):
+            bpy.context.scene.frame_set(f)
+            out.append(armature.matrix_world.copy())
+    first = out[0]
+    near = 1e-6 * max(1.0, *(abs(v) for row in first for v in row))
+    still = all(abs(a - b) <= near for m in out for ra, rb in zip(m, first) for a, b in zip(ra, rb))
+    return out[:1] if still else out
+
+
+def _move_roots(arm, fcurves, placed, cm_per_unit: float, frame_start: int) -> None:
+    """Put the object's own movement (`placed`, a world matrix per frame) on the skeleton's root bones, on top of
+    their keys in `fcurves`: the armature copy `arm` stands where the first frame has it. The movement would
+    otherwise sit on the node above the skeleton, which isn't one of its bones."""
+    from mathutils import Matrix
+
+    def parts(m):
+        loc, turn, size = m.decompose()
+        return Matrix.LocRotScale(loc * cm_per_unit, turn, None), size
+    (first, size), moves = parts(placed[0]), []
+    for m in placed:                    # the object's size isn't exported (export_character_fbx): its changes are
+        at, now = parts(m)
+        grown = Matrix.Diagonal([n / s if s else 1.0 for n, s in zip(now, size)]).to_4x4()
+        moves.append(first.inverted() @ at @ grown)
+    for pb in [b for b in arm.pose.bones if b.parent is None]:
+        base = pb.path_from_id()
+        own = [fc for fc in fcurves if fc.data_path.startswith(base + ".")]
+        rest = pb.bone.matrix_local
+        keys = {(path, i): [] for path, n in (("location", 3), ("rotation_quaternion", 4), ("scale", 3))
+                for i in range(n)}
+        before = None
+        for i, move in enumerate(moves):
+            for fc in own:
+                name = fc.data_path[len(base) + 1:]
+                if not fc.mute and hasattr(pb, name):
+                    value = getattr(pb, name)
+                    if hasattr(value, "__setitem__"):
+                        value[fc.array_index] = fc.evaluate(frame_start + i)
+            loc, turn, scale = (rest.inverted() @ move @ rest @ pb.matrix_basis).decompose()
+            if before is not None and turn.dot(before) < 0:
+                turn = -turn
+            before = turn
+            for path, values in (("location", loc), ("rotation_quaternion", turn), ("scale", scale)):
+                for k, v in enumerate(values):
+                    keys[path, k].append(v)
+        for fc in own:
+            fcurves.remove(fc)
+        pb.matrix_basis = Matrix()
+        pb.rotation_mode = "QUATERNION"
+        for (path, k), values in keys.items():
+            fc = fcurves.new(f"{base}.{path}", index=k)
+            fc.keyframe_points.add(len(values))
+            fc.keyframe_points.foreach_set("co", [c for i, v in enumerate(values) for c in (frame_start + i, v)])
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+            fc.update()
+
+
 def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int) -> int:
     """Write the rig's own body animation (its action's bone keys) as an FBX Unreal imports as an Animation
     Sequence: the skeleton only, in centimetres as export_character_fbx writes it, every frame from frame_start to
     frame_end baked. Joints the rigs drive (twist, correctives, the face) are at rest: Unreal's RigLogic works them
-    out from the others. Works on a copy; the scene is left as it was. Returns the number of frames."""
+    out from the others. An armature moved in Object Mode has that movement on its root bone (_move_roots). Works on a
+    copy; the scene is left as it was. Returns the number of frames."""
     from mathutils import Matrix
 
     from .ctx import window_override
@@ -415,6 +493,7 @@ def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int)
     made_actions = []
     data = armature.data.copy()
     try:
+        placed = _placements(armature, frame_start, frame_end)
         arm = bpy.data.objects.new("Armature", data)
         arm.name = "Armature"
         coll.objects.link(arm)
@@ -424,20 +503,26 @@ def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int)
             pb.rotation_mode = src_pb.rotation_mode
             pb.matrix_basis = Matrix()
         data.transform(Matrix.Scale(cm_per_unit, 4))
-        arm.matrix_world = Matrix.LocRotScale(armature.matrix_world.translation * cm_per_unit,
-                                              armature.matrix_world.to_quaternion(), None)
+        arm.matrix_world = Matrix.LocRotScale(placed[0].translation * cm_per_unit, placed[0].to_quaternion(), None)
         act = src.copy()
         slot = getattr(armature.animation_data, "action_slot", None)
         own = next((s for s in act.slots if s.identifier == slot.identifier), None) \
             if hasattr(act, "slots") and slot is not None else None
         channels = []
-        for fc in rig.slot_fcurves(act, own) or []:
+        fcurves = rig.slot_fcurves(act, own)
+        for fc in list(fcurves or ()):
+            if not fc.data_path.startswith("pose."):   # the object's own keys: _move_roots has them
+                fcurves.remove(fc)
+        for fc in fcurves or ():
             if fc.data_path.endswith(".location"):     # bone locations go to centimetres with the rest
                 for kp in fc.keyframe_points:
                     kp.co.y *= cm_per_unit
                     kp.handle_left.y *= cm_per_unit
                     kp.handle_right.y *= cm_per_unit
                 fc.update()
+        if len(placed) > 1 and fcurves is not None:
+            _move_roots(arm, fcurves, placed, cm_per_unit, frame_start)
+        for fc in fcurves or ():
             if fc.data_path.startswith("pose.bones[") and not fc.data_path.endswith('"]'):
                 channels.append((fc.data_path, fc.array_index))
         # The FBX exporter writes each bone's default transform (what an importer takes for the rest) as the pose
@@ -566,6 +651,24 @@ def _readable(path, what: str, full: bool = False):
         raise Refused(f"Can't read {what} {path} ({type(exc).__name__}: {exc}): nothing was exported") from exc
 
 
+def body_animation_problem(arm) -> str:
+    """Why Body Animation would write something else than what Blender shows: the controls that move the joints over
+    their keys, with the button that bakes them; or ""."""
+    from . import fingers, keying
+    why = keying.controls_problem(arm)
+    if not why and fingers.sides(arm):
+        why = (f"{arm.name} has Finger Controls, which turn the fingers over their own keys: click Bake to Bones in "
+               f"Finger Controls first")
+    return why
+
+
+def face_curves_problem(arm) -> str:
+    """Why the face curves would hold one face on every frame, or "": the Pose Editor holds the face rig still."""
+    if arm.get(rig.PROP_EDITING) == "head":
+        return f"Finish editing the pose in the Pose Editor first: it holds the face of {arm.name} still"
+    return ""
+
+
 def extra_part_meshes(arm, meshes) -> list:
     """The meshes of `meshes` the FBX skins to the rig's extra bones (extra_bones.py): the extra part's."""
     extra = set(rig.extra_bones(arm))
@@ -660,14 +763,13 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
         if waiting:
             warnings.append(waiting)
     if body_animation:
-        if not (arm.animation_data and arm.animation_data.action):
-            raise Refused(f"Body Animation: {arm.name} has no animation of its own (an action): nothing was exported")
         if rig.baked(arm):
             raise Refused(f"{rig.baked_message(arm)}, or turn Body Animation off: nothing was exported")
-        from . import keying
-        why = keying.controls_problem(arm)
+        why = body_animation_problem(arm)       # before the action: with controls, the animation can be all on them
         if why:                         # the file would hold the keys under the controls, not what plays
             raise Refused(f"Body Animation: {why}, or turn Body Animation off. Nothing was exported")
+        if not (arm.animation_data and arm.animation_data.action):
+            raise Refused(f"Body Animation: {arm.name} has no animation of its own (an action): nothing was exported")
     if curves or body_animation:
         scene = context.scene
         fs = frame_start if frame_start >= 0 else scene.frame_start
@@ -676,6 +778,9 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
             raise Refused(f"End frame {fe} is before Start frame {fs}: nothing was exported")
         if curves and rig.baked(arm):   # the curves are the face controls run through the rig, which a bake holds
             raise Refused(f"{rig.baked_message(arm)}, or turn Face Animation Curves off: nothing was exported")
+        why = face_curves_problem(arm) if curves else ""
+        if why:
+            raise Refused(f"{why}, or turn Face Animation Curves off. Nothing was exported")
     # every DNA file the export reads is read before anything is written
     dnas = {}
     if dna:
@@ -715,6 +820,9 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
             lost = export_character_fbx(p, arm, meshes, joints, strict=True)
             written.append(p.name)
             files.append(p.name)
+        else:
+            warnings.append(f"{name}.fbx wasn't written: every mesh to export is on extra bones, in "
+                            f"{name}_extra_part.fbx")
         for lod, ms in lower.items():
             p = out / f"{name}_LOD{lod}.fbx"
             lost.update(export_character_fbx(p, arm, ms, joints, strict=True))
@@ -732,7 +840,8 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
                 files.append(p.name)
         from . import hidden_skin
         mask = out / f"{name}{hidden_skin.SUFFIX}"
-        masked, why = hidden_skin.export_mask(arm, [*meshes, *part], part_joints or joints, mask, hidden_skin.PB.mm_per_unit(context))
+        masked, why = hidden_skin.export_mask(arm, [*meshes, *part], part_joints or joints, mask,
+                                              hidden_skin.PB.mm_per_unit(context))
         if masked:
             written.append(masked)
             files.append(mask.name)

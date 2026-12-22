@@ -71,8 +71,9 @@ The values are kept with the character in the .blend file.
 - **Very large changes together** (Knuckle Size near 1.5 with Finger Thickness near 1.3 and Palm
   Length near 0.8, say) can fold the skin between the knuckles, on the palm side. Look at the
   palm, and ease one of them off if needed.
-- **Clothes don't follow.** Gloves and rings: fit them to the new hands, then use **Bind to Body**
-  ([Character Assembler](character-assembler.md)).
+- **Clothes don't follow.** Gloves: fit them to the new hands, then use **Bind to Body**
+  ([Character Assembler](character-assembler.md)). Rings: select them and click **Refit** in
+  [Ring Fit](ring-fit.md). Nails: click **Make Nails** again ([Nail Maker](nail-maker.md)).
 
 ## If something doesn't work
 

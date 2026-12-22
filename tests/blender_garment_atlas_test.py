@@ -10,7 +10,8 @@ packer turns by 45 degrees shades as before (Cycles bakes of the object-space no
 borders), with the image written green up and green down; a 1 m square with a 1024 px image repeated 10 times,
 packed into 2048 px, is named in the report (about 2040 texels per metre, instead of 10,240); a see-through garment
 is left out unless Opacity is ticked; the exported FBX, read back, has the atlas as its first UV map while the
-scene's mesh keeps its order; every refusal (a Mix Shader, a Noise Texture, a Subdivision modifier, a shared mesh, a
+scene's mesh keeps its order, and so has a LOD of it, restored garment or not; packing or restoring a garment that has
+LODs says to make them again; every refusal (a Mix Shader, a Noise Texture, a Subdivision modifier, a shared mesh, a
 character's mesh, a garment packed already, an image that can't be saved halfway) changes nothing; Restore Materials
 after saving and reopening gives back the slots, the object's own slot, each face's slot and the active UV maps.
 """
@@ -18,6 +19,7 @@ import math
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import bpy
 import numpy as np
@@ -27,7 +29,7 @@ sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import export_ue, garment_atlas as GA  # noqa: E402
+from mfb.blender import export_ue, garment_atlas as GA, garment_lod as GL  # noqa: E402
 from mfb.blender.build import PROP_ROLE  # noqa: E402
 from mfb.core import atlas as A  # noqa: E402
 from mfb.core import texture as T  # noqa: E402
@@ -246,6 +248,54 @@ if first is not None:
                                                                               atol=1e-5))
 for o in [o for o in bpy.data.objects if o not in before]:
     bpy.data.objects.remove(o)
+
+# ---------------------------------------------------------------- LODs of a packed garment
+def lod_of(garment, atlas=True):
+    """What Make Garment LODs leaves: a copy with the garment's UV maps and material, its record on it."""
+    lod = bpy.data.objects.new(garment.name + "_LOD1", garment.data.copy())
+    bpy.context.scene.collection.objects.link(lod)
+    lod[GL.PROP_LOD] = {"source": garment, "lod": 1, "ratio": 0.5, **({"uv_atlas": GA.UV_NAME} if atlas else {})}
+    return lod
+
+
+def said(ob_op, objs, **kw) -> list:
+    """What an operator reports, by its own report()."""
+    heard = []
+    me = SimpleNamespace(report=lambda level, text: heard.append(text), **kw)
+    with bpy.context.temp_override(selected_objects=list(objs), active_object=objs[0]):
+        ob_op.execute(me, bpy.context)
+    return heard
+
+
+layered = sheet("Layered", 0, 0, 1, 1, 2, full, [principled("LayeredCloth")])
+early = lod_of(layered, atlas=False)
+packing = dict(size="512", normal=False, roughness=False, metallic=False, opacity=False, margin=4, keep_stacked=False,
+               directx=True)
+heard = said(GA.MFB_OT_garment_atlas, [layered], **packing)
+check("packing a garment that has LODs says to make them again", any(
+    "Layered" in t and "Make Garment LODs again" in t for t in heard), heard)
+bpy.data.objects.remove(early)
+lod, plain = lod_of(layered), lod_of(layered, atlas=False)
+
+
+def first_uv(obj):
+    copy = obj.data.copy()
+    GA.atlas_first(obj, copy)
+    return copy.uv_layers[0].name
+
+
+check("the atlas is first on the export's copy of a packed garment and of its LODs",
+      [first_uv(o) for o in (layered, lod, plain)] == [GA.UV_NAME] * 3, [first_uv(o) for o in (layered, lod, plain)])
+heard = said(GA.MFB_OT_garment_atlas_restore, [layered])
+check("restoring it says the same", any("Make Garment LODs again" in t for t in heard), heard)
+check("... and the LOD, still under the atlas material, has the atlas first yet", first_uv(lod) == GA.UV_NAME
+      and first_uv(layered) == "UVMap", (first_uv(lod), first_uv(layered)))
+for o in (lod, plain, layered):
+    bpy.data.objects.remove(o)
+alone = sheet("NoLods", 0, 0, 1, 1, 2, full, [principled("NoLodsCloth")])
+check("without LODs, neither says so", not any("LOD" in t for t in said(GA.MFB_OT_garment_atlas, [alone], **packing)
+                                               + said(GA.MFB_OT_garment_atlas_restore, [alone])))
+bpy.data.objects.remove(alone)
 
 # ---------------------------------------------------------------- restore
 done = op(bpy.ops.mfb.garment_atlas_restore, [a, b])

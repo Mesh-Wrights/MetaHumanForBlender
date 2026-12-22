@@ -169,6 +169,32 @@ try:
             check("nothing turned on: refused", r == {"CANCELLED"} and "nothing to send" in msg, msg.strip())
             st.character = st.dna = st.animation = True
 
+            # --- meshes on extra bones go to Unreal as a skeletal mesh of their own
+            r, msg = op(bpy.ops.mfb.add_extra_bones, armature=arm.name, preset="TAIL")
+            bpy.ops.mesh.primitive_uv_sphere_add(
+                radius=0.1, location=arm.matrix_world @ arm.data.bones["tail_03"].head_local)
+            bpy.context.object.name = "TailMesh"
+            r, msg = op(bpy.ops.mfb.bind_extra_bones, armature=arm.name, chain="tail")
+            check("a tail is bound to extra bones", r == {"FINISHED"}, msg)
+            r, msg = op(bpy.ops.mfb.send_to_unreal, armature=arm.name)
+            man = json.loads((staging / "send.json").read_text(encoding="utf-8"))
+            check("the manifest names the extra part's file", r == {"FINISHED"}
+                  and man.get("extra_part") and Path(man["extra_part"]).name == "Ada_extra_part.fbx"
+                  and Path(man["extra_part"]).is_file(), msg or man.get("extra_part"))
+            part = project.asset("/Game/MetaHumanForBlender/Ada/Ada_extra_part")
+            check("... and Unreal has a second skeletal mesh, said in the panel", isinstance(part, F.SkeletalMesh)
+                  and part is not mesh and any("Ada_extra_part (skeletal mesh of the extra bones, new)" in t
+                                               for _, t in lines(st)), lines(st))
+
+        # --- an editor that holds the DNA as Unreal 5.9 does
+        newer = F.Project("Proj", str(root), dna_class=F.DNAAssetUserData)
+        with F.FakeEditor(newer, group, unreal_module=F.make_module(newer)):
+            r, msg = op(bpy.ops.mfb.send_to_unreal, armature=arm.name)
+            mesh = newer.asset("/Game/MetaHumanForBlender/Ada/Ada")
+            check("Unreal 5.9's way to hold the DNA: listed as sent, with no warning", r == {"FINISHED"}
+                  and isinstance(mesh.dna, F.DNAAssetUserData) and not any(lv == "WARNING" for lv, _ in lines(st))
+                  and any("Ada_head.dna on Ada" in t for _, t in lines(st)), msg or lines(st))
+
     mfb.unregister()
     check("unregistering removes the settings and the panel", not hasattr(bpy.types.Scene, "mfb_unreal_sync")
           and not hasattr(bpy.types, "MFB_PT_send_to_unreal")

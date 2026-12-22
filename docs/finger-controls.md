@@ -65,7 +65,8 @@ Other applications, and Unreal, don't run the sliders: click **Bake to Bones** b
 animation. The joints then carry the whole turn, in their keys.
 
 To send the finger animation to Unreal, use **Bake to Bones**, then
-[Export to Unreal](export-to-unreal.md) with **Body Animation** on.
+[Export to Unreal](export-to-unreal.md) with **Body Animation** on. While the sliders are on, the export
+refuses Body Animation: it writes the joints' own keys, not what the sliders add.
 
 ## If something doesn't work
 

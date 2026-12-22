@@ -161,6 +161,43 @@ check("a wide band is read around its hole too", wide_shape is not None and abs(
       and abs(wide_shape.width - 1.8) < 1e-6, wide_shape and (wide_shape.axis.round(3), wide_shape.width))
 box = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 2)], np.float64)
 check("a box has no hole: not a ring", R.ring_shape(box, np.array([(0, 1), (2, 3), (4, 5), (6, 7)])) is None)
+quads = [(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)]
+box_edges = np.array(sorted({tuple(sorted((q[i], q[i - 1]))) for q in quads for i in range(4)}))
+box_tris = np.array([t for a, b, c, d in quads for t in ((a, b, c), (a, c, d))])
+check("... nor with all its edges and faces, whose outline goes all the way round",
+      len(box_edges) == 12 and R.ring_shape(box, box_edges, box_tris) is None)
+
+
+def low_poly(sides, inner=1.0, outer=1.2, width=0.5):
+    """A ring of a few flat sides around z: (points, edges, triangles), `inner` and `outer` its corners' radii."""
+    a = 2.0 * np.pi * np.arange(sides) / sides
+    pts = np.array([(r * np.cos(t), r * np.sin(t), z) for r, z in ((inner, -width / 2), (outer, -width / 2),
+                    (outer, width / 2), (inner, width / 2)) for t in a])
+    faces = [(k * sides + i, k * sides + (i + 1) % sides, (k + 1) % 4 * sides + (i + 1) % sides,
+              (k + 1) % 4 * sides + i) for k in range(4) for i in range(sides)]
+    edges = sorted({tuple(sorted((f[i], f[i - 1]))) for f in faces for i in range(4)})
+    return pts, np.array(edges), np.array([t for a, b, c, d in faces for t in ((a, b, c), (a, c, d))])
+
+
+rng = np.random.default_rng(3)
+for sides in range(4, 13):
+    pts, edg, tri3 = low_poly(sides)
+    wrong = []
+    for look in range(8):
+        q = rng.normal(size=4)
+        w, x, y, z = q / np.linalg.norm(q) if look else (1.0, 0.0, 0.0, 0.0)
+        rot = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+        got = R.ring_shape(pts @ rot.T + [3.0, -1.0, 2.0], edg, tri3)
+        if got is None or abs(got.inner - np.cos(np.pi / sides)) > 1e-3 or abs(abs(got.axis @ rot[:, 2]) - 1) > 1e-6 \
+                or np.abs(got.centre - [3.0, -1.0, 2.0]).max() > 1e-3:
+            wrong.append(got and (round(got.inner, 4), got.axis.round(3), got.centre.round(3)))
+    check(f"a ring of {sides} sides is one, turned any way: its inside is the circle between its flat sides", not wrong,
+          wrong[:2] or f"{np.cos(np.pi / sides):.4f}")
+pts, edg, tri3 = low_poly(8)
+cap = np.array([(0, i, i + 1) for i in range(1, 7)])
+check("... with its hole filled by a face, it isn't", R.ring_shape(pts, edg, np.vstack([tri3, cap])) is None)
 disc = np.array([[np.cos(a), np.sin(a), 0.0] for a in ang] + [[0.0, 0.0, 0.0], [0.1, 0.0, 0.0]])
 check("a disc (a vertex in the middle) is not a ring", R.ring_shape(disc) is None)
 

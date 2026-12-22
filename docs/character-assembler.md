@@ -82,6 +82,8 @@ after a joint are replaced; other vertex groups (such as `hair`) stay. The face 
 keys of bound meshes alone.
 The character's own meshes are never changed, and a hidden body stays in the rig:
 **Export to Unreal** still writes it. Run Bind to Body again after you move or reshape a mesh.
+It leaves rings fitted with [Ring Fit](ring-fit.md) and nails made with [Nail Maker](nail-maker.md) as they
+are: use **Refit** and **Make Nails** for those.
 
 ### Buttons, pockets and belts: Bind to Garment
 
@@ -444,7 +446,8 @@ Each copy is named `<garment>_LOD<n>` and goes into the character's collection f
 (`<name>_LOD<n>`, made and hidden if the character has none, as the Character Assembler hides the
 levels it doesn't show). It is bound to the rig as the garment is:
 
-- **Fewer faces.** Blender's Decimate reduces a copy of the garment, as its shape keys put it.
+- **Fewer faces.** Blender's Decimate reduces a copy of the garment, as its shape keys put it. A
+  [clothing corrective](#fix-how-clothes-bend-clothing-correctives) isn't in it, whatever the pose.
 - **The garment's weights.** Each vertex takes the weights of the full garment at its nearest point.
   A joint that the body drops at that level (the body DNA lists the joints each level keeps) gives
   its weight to the nearest joint above it that stays, as Unreal does when a level removes bones.
@@ -478,7 +481,8 @@ the body's own corrective joints. The character needs its body, assembled with t
    `CORRECTIVE_<garment>`, selected; the garment is hidden.
 5. **Sculpt the fix** on the copy (Sculpt Mode, or Edit Mode). Don't add or remove vertices.
 6. **Click Apply.** The fix becomes a shape key on the garment, named after the pose, and the copy is
-   deleted (**Keep Copy** keeps it, hidden).
+   deleted. **Keep Copy** keeps it, hidden: show it, sculpt more and click **Apply** again, which adds
+   only what you changed since.
 
 The body's rig now gives that shape key its pose's weight whenever the body moves: the fix shows fully
 in the pose, fades as the joint goes back, and plays nothing at rest. Animation and the Pose Editor
@@ -532,7 +536,11 @@ same point of its surface, so a garment keeps its look; a normal map turns with 
 images are saved next to the .blend file, in `textures/` (or packed into a file that isn't saved
 yet), and one new material, **MFB Garment Atlas**, shows them on every garment. The garments stay
 separate objects. **Export to Unreal** writes MFB Atlas as the first UV map, the one Unreal's
-materials read; the meshes in Blender keep their UV maps in their order.
+materials read, in the garment's LODs too; the meshes in Blender keep their UV maps in their order.
+
+Pack before you [make the garment's LODs](#lower-levels-of-detail-for-clothes-make-garment-lods): the
+LODs keep the materials they were made with. The status bar says when a garment you pack or restore
+has LODs to make again.
 
 **Restore** (beside Garment Atlas) gives the selected garments their old materials back: the slots,
 those linked to the object, each face's slot and the active UV maps, and removes MFB Atlas. It works

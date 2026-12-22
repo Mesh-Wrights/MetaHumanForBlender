@@ -603,6 +603,49 @@ def record(obj):
     return rec if hasattr(rec, "keys") and "slots" in rec.keys() else None
 
 
+def uv_name(rec) -> str:
+    """The atlas UV map's name, of a mesh's record."""
+    return str(rec.get("uv_atlas", UV_NAME))
+
+
+def lods_note(objects) -> str:
+    """What to do about the LODs of garments whose materials just changed: they keep those they were made with; or
+    ""."""
+    from .garment_lod import copies_of
+    names = [o.name for o in objects if copies_of(o)]
+    return f"The LODs of {', '.join(names)} keep the old materials: click Make Garment LODs again" if names else ""
+
+
+def _old_slots(obj, rec) -> None:
+    """Give a packed mesh back its slots and their materials."""
+    me, slots, n = obj.data, rec["slots"], int(rec["slot_count"])
+    for slot in obj.material_slots:
+        if slot.link == "OBJECT":
+            slot.material = None
+            slot.link = "DATA"
+    me.materials.clear()
+    for i in range(n):
+        me.materials.append(slots[str(i)].get("data") if str(i) in slots else None)
+    for i in range(n):
+        s = slots.get(str(i))
+        if s is not None and s.get("link") == "OBJECT":
+            obj.material_slots[i].link = "OBJECT"
+            obj.material_slots[i].material = s.get("object")
+
+
+def unpack_slots(obj) -> bool:
+    """For a tool about to make a packed mesh anew: give the object its old slots back and forget the atlas, whose UV
+    map the new mesh won't have. False when it isn't packed."""
+    rec = record(obj)
+    if rec is None:
+        return False
+    if obj.data.users > 1:
+        obj.data = obj.data.copy()
+    _old_slots(obj, rec)
+    del obj[PROP]
+    return True
+
+
 def restore(obj) -> list[str]:
     """Give a packed mesh back its slots, faces' slots and UV maps, and remove the atlas UV map. Returns notes on
     what couldn't be given back exactly. Raises Refused, changing nothing, when its faces changed since."""
@@ -617,22 +660,9 @@ def restore(obj) -> list[str]:
     if others:
         raise Refused(f"{obj.name} shares its mesh with {', '.join(others)} now: make it single user first")
     notes = []
-    n = int(rec["slot_count"])
-    slots = rec["slots"]
-    for slot in obj.material_slots:
-        if slot.link == "OBJECT":
-            slot.material = None
-            slot.link = "DATA"
-    me.materials.clear()
-    for i in range(n):
-        me.materials.append(slots[str(i)].get("data") if str(i) in slots else None)
-    for i in range(n):
-        s = slots.get(str(i))
-        if s is not None and s.get("link") == "OBJECT":
-            obj.material_slots[i].link = "OBJECT"
-            obj.material_slots[i].material = s.get("object")
+    _old_slots(obj, rec)
     MIO.write(me.polygons, "material_index", np.array(rec["face_slots"], np.int32), np.int32)
-    atlas = me.uv_layers.get(str(rec.get("uv_atlas", UV_NAME)))
+    atlas = me.uv_layers.get(uv_name(rec))
     if atlas is not None:
         me.uv_layers.remove(atlas)
     for key, what in (("uv_active", "active"), ("uv_render", "render")):
@@ -652,9 +682,12 @@ def restore(obj) -> list[str]:
 def atlas_first(src, me) -> bool:
     """On Export to Unreal's copy `me` of a packed mesh `src`, put the atlas UV map first (and make it the one it
     renders with): Unreal's materials read the first. True when it moved."""
-    from .garment_lod import source_of
-    rec = record(source_of(src) or src)                    # a LOD copy has the garment's UV maps, not its record
-    name = str(rec.get("uv_atlas", UV_NAME)) if rec is not None else ""
+    from .garment_lod import lod_record, source_of
+    lod = lod_record(src)                                  # a LOD copy has the garment's UV maps, not its record
+    name = str(lod.get("uv_atlas", "")) if lod is not None else ""
+    if not name:                                           # (one made by an earlier version hasn't the name either)
+        rec = record(source_of(src) or src)
+        name = uv_name(rec) if rec is not None else ""
     if not name or me.uv_layers.get(name) is None or me.uv_layers[0].name == name:
         return False
     layers = [(l.name, MIO.read(l.data, "uv", 2)) for l in me.uv_layers]
@@ -762,6 +795,9 @@ def warnings(r: Result) -> list[str]:
         out.append("Less than half the detail: " + "; ".join(
             f"{name} ({after:,.0f} texels per metre, instead of {before:,.0f})" for name, before, after in r.detail)
             + ". Pick a larger Atlas Size, or pack fewer garments together")
+    lods = lods_note(r.garments)
+    if lods:
+        out.append(lods)
     return out
 
 
@@ -793,6 +829,8 @@ class MFB_OT_garment_atlas_restore(bpy.types.Operator):
         notes = []
         for o in packed:
             notes += restore(o)
+        lods = lods_note(packed)
+        notes += [lods] if lods else []
         self.report({"WARNING"} if notes else {"INFO"},
                     "; ".join([f"Restored the materials of {', '.join(o.name for o in packed)}"] + notes))
         return {"FINISHED"}

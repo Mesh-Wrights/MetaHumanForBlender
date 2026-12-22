@@ -51,13 +51,17 @@ class DNAAsset(Asset):
     pass
 
 
+class DNAAssetUserData(Asset):
+    """What Unreal 5.9 puts on the mesh instead: not a DNAAsset."""
+
+
 class SkeletalMesh(Asset):
     def __init__(self, project, path, skeleton):
         super().__init__(project, path)
         self.skeleton, self.dna, self.imports = skeleton, None, 0
 
     def get_asset_user_data_of_class(self, cls):
-        return self.dna if cls is DNAAsset else None
+        return self.dna if isinstance(self.dna, cls) else None
 
 
 class AnimSequence(Asset):
@@ -82,8 +86,9 @@ class Project:
     """What an editor has open: assets by package path, unsaved packages, assets open in an editor, and a record
     of the imports, DNA, saves and closed editors."""
 
-    def __init__(self, name="FakeProject", root=""):
+    def __init__(self, name="FakeProject", root="", dna_class=DNAAsset):
         self.name, self.root = name, root
+        self.dna_class = dna_class     # what a mesh holds its DNA in; DNAAssetUserData: as Unreal 5.9
         self.assets: dict = {}
         self.dirty: set = set()
         self.edited: set = set()
@@ -93,6 +98,7 @@ class Project:
         self.saved_dirs: list = []
         self.log: list = []
         self.import_delay = 0.0
+        self.keep_dna = True           # False: Unreal leaves the DNA off the mesh (no RigLogic)
         self.make_mesh = True          # False: an FBX import that makes no skeletal mesh
 
     def asset(self, path):
@@ -104,6 +110,8 @@ class Project:
 def make_module(project: Project):
     u = types.ModuleType("unreal")
     u.SkeletalMesh, u.Skeleton, u.AnimSequence, u.DNAAsset = SkeletalMesh, Skeleton, AnimSequence, DNAAsset
+    if project.dna_class is DNAAssetUserData:
+        u.DNAAssetUserData = DNAAssetUserData
     u.Text = str
     u.FrameNumber = int
     u.RawCurveTrackTypes = types.SimpleNamespace(RCT_FLOAT="float")
@@ -213,7 +221,7 @@ def make_module(project: Project):
     def import_skeletal_mesh_dna(path, mesh):
         if not Path(path).is_file():
             raise RuntimeError(f"no file {path}")
-        mesh.dna = DNAAsset(project, mesh.path + ":DNA")
+        mesh.dna = project.dna_class(project, mesh.path + ":DNA") if project.keep_dna else None
         project.dna.append((Path(path).name, mesh.path))
         project.dirty.add(mesh.path)
 

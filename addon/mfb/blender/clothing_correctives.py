@@ -9,7 +9,8 @@ that name.
 Sculpt Garment makes a copy of the garment as it shows in the current pose (`CORRECTIVE_<garment>`), with what it
 needs to take the sculpt back: the pose, its weight, the bones' deform matrices and the posed points. Apply takes
 each point's move back to rest through its skinning (core.correctives) and adds it to the pose's shape key, divided
-by the pose's weight, so the key at that weight gives the sculpted shape. The garment must show as its vertices,
+by the pose's weight, so the key at that weight gives the sculpted shape. A copy kept after Apply remembers what it
+gave, so the next Apply adds only what was sculpted since. The garment must show as its vertices,
 shape keys and one Armature modifier on the rig put it: the posed points are worked out here and checked against
 what Blender shows, and anything else that moves it (another modifier, Preserve Volume) is refused.
 """
@@ -27,6 +28,8 @@ from ..core import correctives as C
 PREFIX = "CORRECTIVE_"
 PROP_COPY = "mfb_corrective_copy"       # sculpt copy: {"garment", "pose", "weight", "bones": {name: 16 floats}}
 PROP_POSED = "mfb_corrective_posed"     # sculpt copy: the garment's points in the pose, its own space, flattened
+PROP_APPLIED = "mfb_corrective_applied"  # sculpt copy kept after Apply: the points it gave the garment, as PROP_POSED
+PROP_START = "mfb_corrective_start"     # sculpt copy: the pose's shape key when it was made (offsets), if it had one
 MATCH = 1e-4                            # how far (relative to the garment's size) the worked-out pose may be off
 
 
@@ -143,6 +146,10 @@ def sculpt(context, garment, pose: str) -> bpy.types.Object:
     copy[PROP_COPY] = {"garment": garment, "pose": pose, "weight": w,
                        "bones": {n: m.astype(np.float64).ravel().tolist() for n, m in bones.items()}}
     copy[PROP_POSED] = posed.ravel().tolist()
+    kb = garment.data.shape_keys.key_blocks.get(pose) if garment.data.shape_keys else None
+    if kb is not None:
+        copy[PROP_START] = (MIO.key_positions(kb, np.float64)
+                            - MIO.key_positions(kb.relative_key, np.float64)).ravel().tolist()
     garment.hide_set(True)
     for o in context.view_layer.objects:
         o.select_set(False)
@@ -157,8 +164,9 @@ def copy_of(context):
 
 
 def apply(context, copy, keep: bool = False) -> tuple[bpy.types.Object, str, float]:
-    """Add the fix sculpted on the copy to its pose's shape key on the garment. Returns (garment, pose, how far the
-    fix moves a point at most, in the garment's units)."""
+    """Add the fix sculpted on the copy (what is new since its last Apply, for a copy that was kept) to its pose's
+    shape key on the garment. Returns (garment, pose, how far the fix moves a point at most, in the garment's
+    units)."""
     rec = copy[PROP_COPY]
     garment, pose, w = rec["garment"], rec["pose"], float(rec["weight"])
     if garment is None or garment.name not in bpy.data.objects:
@@ -173,7 +181,8 @@ def apply(context, copy, keep: bool = False) -> tuple[bpy.types.Object, str, flo
     inside = np.array(garment.matrix_world.inverted() @ copy.matrix_world)
     shown = shown @ inside[:3, :3].T + inside[:3, 3]
     bones = {n: np.asarray(m, np.float64).reshape(4, 4) for n, m in rec["bones"].items()}
-    moves = C.to_rest(_skin(garment, bones), shown - posed)
+    given = np.asarray(copy.get(PROP_APPLIED, copy[PROP_POSED]), np.float64).reshape(-1, 3)
+    moves = C.to_rest(_skin(garment, bones), shown - given)
     me = garment.data
     if me.shape_keys is None:
         garment.shape_key_add(name="Basis", from_mix=False)
@@ -182,6 +191,9 @@ def apply(context, copy, keep: bool = False) -> tuple[bpy.types.Object, str, flo
     if kb is None:
         kb = garment.shape_key_add(name=pose, from_mix=False)
         kb.relative_key = me.shape_keys.reference_key
+        if PROP_START in copy:              # removed since: the copy shows the fix the garment had then
+            start = np.asarray(copy[PROP_START], np.float64).reshape(-1, 3)
+            MIO.set_key_positions(kb, MIO.key_positions(kb.relative_key, np.float64) + start)
     base = MIO.key_positions(kb.relative_key, np.float64)
     offsets = C.corrective(MIO.key_positions(kb, np.float64) - base, moves, w)
     MIO.set_key_positions(kb, base + offsets)
@@ -191,7 +203,9 @@ def apply(context, copy, keep: bool = False) -> tuple[bpy.types.Object, str, flo
         garment[rig.PROP_CORRECTIVES] = names + [pose]
     me.update()
     garment.hide_set(False)
-    if not keep:
+    if keep:
+        copy[PROP_APPLIED] = shown.ravel().tolist()
+    else:
         copy_me = copy.data
         bpy.data.objects.remove(copy)
         if not copy_me.users:
@@ -206,7 +220,8 @@ def apply(context, copy, keep: bool = False) -> tuple[bpy.types.Object, str, flo
 
 
 def remove(garment, pose: str) -> bool:
-    """Remove a corrective: its shape key and its name in the garment's list."""
+    """Remove a corrective: its shape key and its name in the garment's list. A sculpt copy kept from it can be applied
+    again, whole."""
     names = list(garment.get(rig.PROP_CORRECTIVES, []))
     if pose not in names:
         return False
@@ -214,6 +229,10 @@ def remove(garment, pose: str) -> bool:
     kb = keys.key_blocks.get(pose) if keys else None
     if kb is not None:
         garment.shape_key_remove(kb)
+    for o in bpy.data.objects:
+        rec = o.get(PROP_COPY)
+        if rec is not None and rec.get("garment") == garment and rec.get("pose") == pose and PROP_APPLIED in o:
+            del o[PROP_APPLIED]
     names.remove(pose)
     if names:
         garment[rig.PROP_CORRECTIVES] = names

@@ -6,10 +6,13 @@ The archetype head and body are animated in Blender: face keys on raw attributes
 to Unreal writes the face curves and the body animation FBX; the character's animation is then removed, and Import
 Animation brings both back. Checks: the face curves bake to the same values; every joint, keyed or driven by the
 rigs, is where it was on each frame checked; the rigs' joints aren't keyed; the import leaves nothing behind; a
-face curves file at another frame rate lands on the scene's frames; refusals change nothing.
+face curves file at another frame rate lands on the scene's frames; refusals change nothing. A character moved by its
+armature object has that movement on the skeleton's root bone in the FBX; with Body Animation Controls or Finger
+Controls the export refuses and names the button, and after the bake the file holds what Blender shows.
 """
 import json
 import math
+import shutil
 import sys
 import traceback
 from pathlib import Path
@@ -86,6 +89,45 @@ def joints():
         ctx.view_layer.update()
         got[f] = {pb.name: np.array(arm.matrix_world @ pb.matrix) for pb in arm.pose.bones}
     return got
+
+
+WATCH = ("root", "pelvis", "head", "hand_l", "index_01_l", "foot_r")
+
+
+def on_screen(names=WATCH) -> dict:
+    """World positions of these joints on the frames checked, as Blender shows them."""
+    got = {}
+    for f in CHECK:
+        scene.frame_set(f)
+        rig.update_rig(arm, force=True)
+        ctx.view_layer.update()
+        ev = arm.evaluated_get(ctx.evaluated_depsgraph_get())
+        got[f] = {n: np.array(ev.matrix_world @ ev.pose.bones[n].head) for n in names}
+    return got
+
+
+def in_file(names=WATCH, still=None) -> dict:
+    """The same, read from the body animation FBX an export of frames 1-24 writes. still: gets the matrices of the
+    node above the skeleton."""
+    path = out / "R_body_anim.fbx"
+    path.unlink(missing_ok=True)
+    export_ue.export_unreal(ctx, arm, str(out), character=False, dna=False, animation=False, body_animation=True)
+    src, made, _rate = RT._import_fbx(str(path))
+    got = {}
+    first = round(src.animation_data.action.frame_range[0])
+    for f in CHECK:
+        scene.frame_set(first + f - 1)
+        ctx.view_layer.update()
+        got[f] = {n: np.array(src.matrix_world @ src.pose.bones[n].head) for n in names}
+        if still is not None:
+            still.append(np.array(src.matrix_world))
+    RT._remove(made)
+    return got
+
+
+def gap(a, b) -> tuple[float, str]:
+    """The largest distance between two of those, in mm, and where."""
+    return max((float(np.linalg.norm(a[f][n] - b[f][n])) * 1000, f"{n} at frame {f}") for f in a for n in a[f])
 
 
 try:
@@ -182,6 +224,115 @@ try:
     r = run(bpy.ops.mfb.save_unreal_scripts, directory=str(out))
     check("Save Unreal Scripts writes both scripts", r == {"FINISHED"} and (out / "mfb_export_face_curves.py").exists()
           and (out / "mfb_import_face_curves.py").exists(), r)
+
+    # --- a character moved by its armature object
+    scene.frame_start, scene.frame_end = 1, 24
+    arm.animation_data_clear()
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    arm.rotation_mode = "XYZ"
+    for f, t in ((1, 0.0), (12, 0.6), (24, 1.0)):
+        arm.location = (2.0 * t, 0.3, 0.0)
+        arm.keyframe_insert("location", frame=f)
+    shown = on_screen()
+    walk = shown[24]["pelvis"][0] - shown[1]["pelvis"][0]
+    nodes = []
+    d, where = gap(shown, in_file(still=nodes))
+    check("moved 2 m in Object Mode, without a bone key: every joint in the FBX is where Blender shows it",
+          abs(walk - 2.0) < 0.01 and d < 0.1, f"{walk:.2f} m, {d:.3f} mm off, {where}")
+    check("... and the movement is on the root bone: the node above the skeleton stands still",
+          np.ptp(np.array(nodes), axis=0).max() < 1e-5, np.ptp(np.array(nodes), axis=0).max())
+    for name, (turn_by, move) in {**BONES, "root": (Euler((0.1, 0.2, 0.5)), Vector((0.1, 0.0, 0.05)))}.items():
+        pb = arm.pose.bones[name]
+        pb.rotation_mode = "XYZ" if name == "root" else "QUATERNION"
+        for f, t in ((1, 0.2), (12, 1.0), (24, 0.4)):
+            pb.rotation_euler = [a * t for a in turn_by]
+            pb.rotation_quaternion = Euler([a * t for a in turn_by]).to_quaternion()
+            pb.keyframe_insert("rotation_euler" if name == "root" else "rotation_quaternion", frame=f)
+            if move is not None:
+                pb.location = move * t
+                pb.keyframe_insert("location", frame=f)
+    for f, turned in ((1, 0.5), (24, 2.8)):
+        arm.rotation_euler.z = turned
+        arm.keyframe_insert("rotation_euler", index=2, frame=f)
+    d, where = gap(on_screen(), in_file())
+    check("moved and turned, with keys on the root bone and other joints as well: the same", d < 0.1,
+          f"{d:.3f} mm off, {where}")
+    keys_before = len(rig.slot_fcurves(arm.animation_data.action, arm.animation_data.action_slot))
+    carrier = bpy.data.objects.new("Carrier", None)
+    scene.collection.objects.link(carrier)
+    carrier.rotation_euler = (0.0, 0.0, 0.7)
+    for f, x, size in ((1, 0.0, 1.0), (24, -1.5, 1.25)):
+        carrier.location, carrier.scale = (x, 1.0, 0.2), (size,) * 3
+        carrier.keyframe_insert("location", frame=f)
+        carrier.keyframe_insert("scale", frame=f)
+    arm.parent = carrier
+    d, where = gap(on_screen(), in_file())
+    check("on a parent that moves and grows: the same", d < 0.1, f"{d:.3f} mm off, {where}")
+    check("the character's own action is as it was, and the frame range",
+          len(rig.slot_fcurves(arm.animation_data.action, arm.animation_data.action_slot)) == keys_before
+          and (scene.frame_start, scene.frame_end) == (1, 24))
+    bpy.data.objects.remove(carrier)
+    for fc in list(rig.slot_fcurves(arm.animation_data.action, arm.animation_data.action_slot)):
+        if not fc.data_path.startswith("pose."):
+            rig.slot_fcurves(arm.animation_data.action, arm.animation_data.action_slot).remove(fc)
+    arm.location, arm.rotation_euler = (0.5, 0.0, 0.0), (0.0, 0.0, 0.4)
+    d, where = gap(on_screen(), in_file())
+    check("standing still, away from the middle and turned: the same", d < 0.1, f"{d:.3f} mm off, {where}")
+    arm.location, arm.rotation_euler = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+
+    # --- controls that move the joints over their keys
+    def refused(folder) -> str:
+        """What a body animation export says when it refuses, "" when it doesn't."""
+        try:
+            export_ue.export_unreal(ctx, arm, str(folder), character=False, dna=False, animation=False,
+                                    body_animation=True)
+        except export_ue.Refused as exc:
+            return str(exc)
+        return ""
+
+    ctx.view_layer.objects.active = arm
+    scene.frame_set(1)
+    r = run(bpy.ops.mfb.fingers_add)
+    for f, curl in ((1, 0.0), (12, 0.9), (24, 0.3)):
+        arm.pose.bones["hand_l"]["curl_index"] = curl
+        arm.pose.bones["hand_l"].keyframe_insert('["curl_index"]', frame=f)
+    no = out / "refused"
+    shutil.rmtree(no, ignore_errors=True)               # left by a run in which the export went on
+    why = refused(no)
+    check("with Finger Controls the export refuses, writes nothing and names Bake to Bones",
+          r == {"FINISHED"} and "Bake to Bones" in why and not no.exists(), why or r)
+    tips = (*WATCH, "index_03_l")
+    shown = on_screen(tips)
+    r = run(bpy.ops.mfb.fingers_bake)
+    d, where = gap(shown, in_file(tips))
+    check("after Bake to Bones the FBX has the fingers as Blender showed them", r == {"FINISHED"} and d < 0.5,
+          f"{d:.3f} mm off, {where}")
+
+    from mfb.blender import body_controls as BC
+    kept = arm.animation_data.action
+    scene.frame_set(1)
+    ctx.view_layer.objects.active = arm
+    r = run(bpy.ops.mfb.body_controls_add, armature=arm.name)
+    ctrl = BC.controls_of(arm)
+    why = refused(no)
+    check("with Body Animation Controls the export refuses, writes nothing and names Bake and Remove Controls",
+          r == {"FINISHED"} and "Bake and Remove Controls" in why and not no.exists(), why or r)
+    arm.animation_data.action = None
+    why = refused(no)
+    check("... also with no action of its own: it points to the controls, not to the missing action",
+          "Bake and Remove Controls" in why and "no animation of its own" not in why, why)
+    arm.animation_data.action = kept
+    ctrl["ik_arm_l"] = 1.0
+    hand = next(pb for pb in ctrl.pose.bones if pb.name.endswith("hand_ik_l"))
+    for f, up in ((1, 0.0), (12, 0.3), (24, 0.1)):
+        hand.location = (0.0, up, up)
+        hand.keyframe_insert("location", frame=f)
+    shown = on_screen()
+    r = run(bpy.ops.mfb.body_controls_bake, armature=arm.name)
+    d, where = gap(shown, in_file())
+    check("after Bake and Remove Controls the FBX has the hand where its control put it", r == {"FINISHED"}
+          and np.linalg.norm(shown[12]["hand_l"] - shown[1]["hand_l"]) > 0.05 and d < 1.0, f"{d:.3f} mm off, {where}")
 except Exception:
     traceback.print_exc()
     results.append(False)
