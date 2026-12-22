@@ -17,6 +17,7 @@ from pathlib import Path
 import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 
+from ..core.arkit import NAMES as ARKIT_NAMES
 from ..core.eye_mouth_fit import owned_colours as eye_mouth_colours
 from ..core.fit import owned_colours as fit_colours
 from ..core.neck_match import owned_colours as seam_colours
@@ -321,6 +322,12 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
                         placeholder = f"mfbmorph{len(full_names):05d}"
                         full_names[placeholder] = names[kb.name]
                         kb.name = placeholder
+                # the file is the character at rest: a slider left on (an ARKit shape), or a clothing corrective the
+                # pose plays, would be on by default in it
+                resting = set(ARKIT_NAMES) if rig.PROP_ARKIT in src else set(src.get(rig.PROP_CORRECTIVES) or ())
+                for kb in ob.data.shape_keys.key_blocks[1:]:
+                    if kb.name in resting:
+                        kb.value = 0.0
             # bake the object transform, in the rig's space without its scale, as the armature copy is: a mesh fitted
             # to a scaled rig stays on its bones
             try:

@@ -219,6 +219,10 @@ try:
     imported = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
     names = {kb.name for o in imported if o.data.shape_keys for kb in o.data.shape_keys.key_blocks}
     check("Export to Unreal writes the fix as a morph target named after the pose", POSE in names, sorted(names))
+    on = [kb.value for o in imported if o.data.shape_keys for kb in o.data.shape_keys.key_blocks if kb.name == POSE]
+    posed_value = garment.data.shape_keys.key_blocks[POSE].value
+    check("... off in the file, though the pose has it on here: the file is the character at rest",
+          on == [0.0] and posed_value > 0.9, f"{on}, {posed_value:.2f} here")
     for o in imported:
         bpy.data.objects.remove(o)
 

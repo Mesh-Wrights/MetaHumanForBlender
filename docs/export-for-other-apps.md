@@ -59,7 +59,8 @@ with the add-on.
 - **Wrinkle maps.** They are textures the face rig blends in, not shapes: they don't come along.
 - **Corrective neck shapes.** The face rig reshapes the neck when the head turns. The copy follows the
   head bone without them.
-- **Animation.** The FBX holds the mesh and its shapes. Drive the shapes in the other app.
+- **Animation.** The FBX holds the mesh and its shapes. Drive the shapes in the other app. A shape you
+  left on in Blender is off in the file; its slider in your scene stays where it is.
 
 ## If something doesn't work
 
