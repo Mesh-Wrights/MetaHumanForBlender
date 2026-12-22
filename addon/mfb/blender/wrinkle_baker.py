@@ -29,7 +29,9 @@ from . import expression_ui as XU
 from . import materials
 from . import meshio as MIO
 from . import rig
+from . import texture_marks as TM
 from . import texture_transfer as TT
+from .look import own_material
 from ..core import texture as T
 from ..core import wrinkles as W
 
@@ -38,7 +40,7 @@ PROP_SCULPT = "mfb_wrinkle_sculpt"      # sculpt object: {"expression", "levels"
 PROP_ARM = "mfb_wrinkle_armature"       # sculpt object: the character's armature
 PROP_POSED = "mfb_wrinkle_posed"        # sculpt object: the head's LOD 0 points in the pose, world space, flattened
 PROP_BAKED = "mfb_wrinkle_baked"        # sculpt object: {texture: [image it baked over, image it made]}
-PROP_ORIGINAL = "mfb_wrinkle_original"  # image node: the name of the image it had before the first bake
+PROP_ORIGINAL = TM.WRINKLES  # image node: the name of the image it had before the first bake
 LAYER = re.compile(r"\w+_(?:wm|cm)\d+_(?:normal|color)")
 REACH_MM = 3.0                          # how far the bake looks for the sculpt's surface from the head's
 
@@ -168,6 +170,8 @@ def sculpt(context, arm) -> tuple[bpy.types.Object, dict]:
     head = XU._head_mesh(arm)
     if head is None:
         raise Refused(f"{arm.name} has no head LOD 0 mesh")
+    if TM.preview_problem(head.active_material):
+        raise Refused(TM.preview_problem(head.active_material))
     layers = layer_nodes(head.active_material)
     if not layers:
         raise Refused(f"{head.name}'s material has no wrinkle textures: assemble the character with Materials on "
@@ -251,6 +255,8 @@ def bake(context, obj) -> list[str]:
         raise Refused(f"{arm.name}'s head no longer has the vertices it had when {obj.name} was made: "
                       f"Sculpt Wrinkles again")
     mat = head.active_material
+    if TM.preview_problem(mat):
+        raise Refused(TM.preview_problem(mat))
     layers = layer_nodes(mat)
     wanted = {t: r for t, r in W.driven(dict(zip(record["maps"], record["values"]))).items()
               if t in layers and (W.is_normal(t) or st.colour)}
@@ -310,7 +316,7 @@ def bake(context, obj) -> list[str]:
             else:
                 base = T.srgb_to_linear(px[..., :3]) if _srgb(img) else px[..., :3]
                 rgb, moved = W.bake_colour(base, _resample(darken, h, w), weight)
-                if _srgb(img):
+                if img.colorspace_settings.name == "sRGB":  # a 16-bit one is read as linear; the result is 8-bit
                     rgb = T.linear_to_srgb(rgb)
             out = bpy.data.images.new(f"{t}_wrinkles", w, h, alpha=True)
             out.colorspace_settings.name = img.colorspace_settings.name
@@ -333,8 +339,12 @@ def bake(context, obj) -> list[str]:
 
 
 def restore(mat) -> int:
-    """Give every wrinkle texture node of the material its image from before the first bake. How many."""
+    """Give every wrinkle texture node of the material its image from before the first bake. How many. Raises
+    Refused, changing nothing, when Neck Seam Match was made over a bake."""
     count = 0
+    if any(TM.match_over_bake(node, PROP_ORIGINAL) for node in layer_nodes(mat).values()):
+        raise Refused(f"{mat.name}: Neck Seam Match was made over the baked wrinkle maps: restore it there first, "
+                      f"then here")
     for node in layer_nodes(mat).values():
         name = node.get(PROP_ORIGINAL)
         if name and name in bpy.data.images:
@@ -402,10 +412,14 @@ class MFB_OT_wrinkle_restore(bpy.types.Operator):
     def poll(cls, context):
         arm = XU._arm(context)
         head = arm and XU._head_mesh(arm)
-        return bool(head) and any(PROP_ORIGINAL in n for n in layer_nodes(head.active_material).values())
+        return bool(head) and any(PROP_ORIGINAL in n for n in layer_nodes(own_material(head)).values())
 
     def execute(self, context):
-        n = restore(XU._head_mesh(XU._arm(context)).active_material)
+        try:
+            n = restore(own_material(XU._head_mesh(XU._arm(context))))
+        except Refused as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
         _st(context).status = f"Restored {n} wrinkle maps"
         self.report({"INFO"}, _st(context).status)
         return {"FINISHED"}

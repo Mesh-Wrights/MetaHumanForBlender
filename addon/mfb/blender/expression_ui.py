@@ -2541,26 +2541,43 @@ class MFB_OT_expr_apply_skin(_ExprOp):
         _end_game_preview(self, arm)
         dna = _dna(arm)
         with pose_ui.all_or_nothing(arm, "head"):
-            ex_commit(context, f"Stored skin weights of {self.store(arm, dna)} meshes")
+            total, kept = self.store(arm, dna)
+            ex_commit(context, f"Stored skin weights of {total} meshes"
+                      + (f"; {kept} vertices with no weight on a joint of the DNA keep the DNA's" if kept else ""))
         return {"FINISHED"}
 
     @staticmethod
-    def store(arm, dna) -> int:
-        """Put the weights of the head and of the selected head meshes in `dna`. Returns how many meshes."""
+    def store(arm, dna) -> tuple[int, int]:
+        """Put the weights of the head and of the selected head meshes in `dna`. A weight on a bone added with Extra
+        Bones, which the DNA can't have, goes to the joint its chain hangs from; a vertex without a weight on any
+        joint keeps what the DNA has. Returns (how many meshes, how many such vertices)."""
         names = {n: j for j, n in enumerate(dna.definition.joint_names)}
-        total = 0
+        for b in arm.data.bones:
+            up = b
+            while up is not None and up.get(rig.PROP_EXTRA):
+                up = up.parent
+            if up is not None and up != b and up.name in names:
+                names.setdefault(b.name, names[up.name])
+        total = kept = 0
         for obj in [o for o in arm.children if o.type == "MESH" and "mfb_mesh_index" in o and o.get("mfb_role") != "body"
                     and (o.select_get() or o == _head_mesh(arm))]:
             mi = int(obj["mfb_mesh_index"])
             gname = {g.index: g.name for g in obj.vertex_groups}
             weights, joints = [], []
-            for v in obj.data.vertices:
-                w = [(g.weight, names[gname[g.group]]) for g in v.groups if gname[g.group] in names and g.weight > 0]
-                weights.append(np.array([x[0] for x in w], np.float32))
-                joints.append(np.array([x[1] for x in w], np.uint16))
+            for i, v in enumerate(obj.data.vertices):
+                w: dict[int, float] = {}
+                for g in v.groups:
+                    j = names.get(gname.get(g.group))
+                    if j is not None and g.weight > 0:
+                        w[j] = w.get(j, 0.0) + g.weight
+                if not w and i < len(dna.meshes[mi].skin_weights):
+                    w = dict(zip(dna.meshes[mi].skin_joints[i].tolist(), dna.meshes[mi].skin_weights[i].tolist()))
+                    kept += 1
+                weights.append(np.array(list(w.values()), np.float32))
+                joints.append(np.array(list(w), np.uint16))
             X.set_skin_weights(dna, mi, weights, joints)
             total += 1
-        return total
+        return total, kept
 
 
 class MFB_OT_expr_bookmark(_ExprOp):

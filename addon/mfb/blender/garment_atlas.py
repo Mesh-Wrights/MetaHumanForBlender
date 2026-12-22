@@ -652,7 +652,8 @@ def restore(obj) -> list[str]:
 def atlas_first(src, me) -> bool:
     """On Export to Unreal's copy `me` of a packed mesh `src`, put the atlas UV map first (and make it the one it
     renders with): Unreal's materials read the first. True when it moved."""
-    rec = record(src)
+    from .garment_lod import source_of
+    rec = record(source_of(src) or src)                    # a LOD copy has the garment's UV maps, not its record
     name = str(rec.get("uv_atlas", UV_NAME)) if rec is not None else ""
     if not name or me.uv_layers.get(name) is None or me.uv_layers[0].name == name:
         return False

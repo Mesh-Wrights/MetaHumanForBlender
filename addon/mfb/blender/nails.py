@@ -27,9 +27,11 @@ from ..core import nails as NL
 from ..core import texture as T
 from . import meshio as MIO
 from . import penetration as PB
+from . import texture_marks as TM
 from . import texture_transfer as TT
+from .look import own_material
 
-PROP = "mfb_nails"            # on the body material: what Apply made; on its gloss nodes: "<token>:<role>"
+PROP = TM.NAILS            # on the body material: what Apply made; on its gloss nodes: "<token>:<role>"
 FROM = PROP + "_from"         # on the node whose output fed Roughness before Apply
 IMAGE_NODE = "MFB Nails Base Color"
 SUFFIX_COLOUR = "_body_basecolor.png"
@@ -256,12 +258,18 @@ def apply(context, arm, st) -> dict:
     mat = body.active_material
     if mat is None or mat.node_tree is None:
         raise Refused(f"{body.name} has no material: assemble it with Materials and Textures on")
+    if TM.preview_problem(mat):
+        raise Refused(TM.preview_problem(mat))
     state = TT._state(mat)
     if state == "broken":
         raise Refused(TT._broken(mat).replace("Transfer Texture", "Nails and Palms").replace(
             "Restore Base Colour", "Restore"))
     if state == "valid" and mat.get(PROP) is None:
         raise Refused(f"{mat.name} shows a texture Transfer Texture made: restore its base colour first")
+    over = TM.done_over(TT._parts(mat)["owned"]["image"]) if state == "valid" else ""
+    if over:
+        raise Refused(f"{over} was made over the painted nails and palms, and applying them again would wipe it: "
+                      f"restore it there, Apply here, then do it again")
     bsdf, base = TT._shown_base(mat)
     if base is None:
         raise Refused(f"{mat.name} has no base colour texture to paint on: assemble the body with Textures on")
@@ -328,7 +336,7 @@ def export_textures(arm, meshes, out, name: str) -> tuple[list[str], str]:
     body, _ = PB._lod0([arm], "body")
     if body is None or body not in meshes:
         return [], ""
-    mat = body.active_material
+    mat = own_material(body)                    # its own under Unreal Look
     if mat is None or mat.get(PROP) is None:
         return [], ""
     if TT._state(mat) != "valid":
@@ -409,7 +417,7 @@ class MFB_OT_nails_restore(bpy.types.Operator):
         if body is None:
             self.report({"ERROR"}, why or f"{arm.name} has no LOD 0 body mesh")
             return {"CANCELLED"}
-        mat = body.active_material
+        mat = own_material(body)
         try:
             done = restore(mat)
         except Refused as exc:

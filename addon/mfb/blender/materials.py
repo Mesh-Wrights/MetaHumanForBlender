@@ -298,6 +298,8 @@ def apply_materials(meshes: list[bpy.types.Object], textures: str, char_name: st
         if part in made:
             return made[part]
         n = f"{char_name}_{part}"
+        if n in bpy.data.materials:             # another character's (assembled with the same name): it keeps its own
+            n = bpy.data.materials.new(n).name
         if part == "head":
             mat = build_skin(n, finder, "head", head_map_names)
         elif part in ("body", "combined"):

@@ -358,6 +358,14 @@ def _slot_record(obj, mat, root, cache):
     obj[PROP_SLOTS] = {"root": root, "put": put, "saved": saved, "added": added}
 
 
+def own_material(obj):
+    """The object's active material, its own when Unreal Look shows a preview in its place."""
+    mat, rec = obj.active_material, obj.get(PROP_SLOTS)
+    if mat is None or rec is None or not mat.get(PROP_KIND):
+        return mat
+    return rec.get("saved", {}).get(str(obj.active_material_index))
+
+
 def turn_on(root, scene) -> dict:
     """Swap the preview materials in for a character. Returns {"meshes", "hair", "textures"} counts."""
     finder = texture_finder(root)

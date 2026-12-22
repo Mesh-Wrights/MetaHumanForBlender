@@ -27,6 +27,7 @@ from bpy.props import BoolProperty, CollectionProperty, FloatProperty, IntProper
 from mathutils import Vector
 
 from ..core import groom_check as G
+from . import export as gexport
 from ..core import unreal_check as U
 from ..blender import penetration as PEN
 from ..blender.build import PROP_ROLE
@@ -185,7 +186,13 @@ class _Measure:
 
 
 def run(context, entries, opts, limits: G.Limits) -> list[G.Line]:
-    """One line per check, for the export of `entries` (export.GroomEntry) with options `opts` (export.ExportOptions)."""
+    """One line per check, for the export of `entries` (export.GroomEntry) with options `opts` (export.ExportOptions).
+    Every strand counts, whatever share the viewport shows; the hair and the skin are both read as they show."""
+    with gexport.every_strand([e.obj for e in entries]):
+        return _run(context, entries, opts, limits)
+
+
+def _run(context, entries, opts, limits: G.Limits) -> list[G.Line]:
     depsgraph = context.evaluated_depsgraph_get()
     mm = PEN.mm_per_unit(context)
     hairs, shapes, empty, no_radius, zero, uv, extent, read_ok = [], {}, [], [], {}, {}, {}, []

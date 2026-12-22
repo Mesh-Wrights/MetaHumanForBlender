@@ -12,8 +12,8 @@ moves the hand's many helper joints from them, as it does when you turn the fing
 the knuckles keep their shape. Each joint turns from its rest pose, in its own frame, so a pose
 works on every MetaHuman body.
 
-**Hand poses are for animating in Blender.** Body animation doesn't go to Unreal yet: **Export to
-Unreal** writes the body without its animation.
+**Hand poses are keys on the finger joints.** They go to Unreal with **Export to Unreal**'s **Body
+Animation**.
 
 **Open it:** in the 3D Viewport press <kbd>N</kbd>, open the **MetaHuman** tab and expand **Hand
 Poses**, or use the **MetaHuman** menu in the top bar → **Hand Poses**.

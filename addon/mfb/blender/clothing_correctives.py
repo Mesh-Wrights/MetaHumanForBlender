@@ -98,7 +98,7 @@ def _checked(context, garment, arm) -> tuple[dict, np.ndarray]:
     if garment.mode != "OBJECT":
         raise Refused(f"{garment.name} is in {garment.mode.title()} Mode: go back to Object Mode")
     bones = _deform_matrices(garment, arm)
-    posed = C.deform(bind._shaped_points(garment), _skin(garment, bones))
+    posed = C.deform(bind._shaped_points(garment, correctives=True), _skin(garment, bones))
     shown = _shown(context, garment)
     size = float(np.ptp(posed, axis=0).max()) if len(posed) else 0.0
     if len(shown) != len(posed) or np.abs(shown - posed).max() > MATCH * max(size, 1e-9):

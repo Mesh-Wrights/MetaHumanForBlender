@@ -456,7 +456,11 @@ def grip(op, context) -> set:
         wm.progress_end()
 
     rec = {"pose": before, "prop": prop, "parented": False}
-    if held is not None and held.get("parented"):
+    was = held.get("prop") if held is not None and held.get("parented") else None
+    if was is not None and was != prop:         # another prop: the one held before gets its parent back
+        if was.parent == arm and was.parent_bone == C.hand(side):
+            _unparent(context, was, held)
+    elif was is not None:
         rec.update({k: held.get(k) for k in ("parented", "parent", "parent_type", "parent_bone")})
     if st.parent and not (prop.parent == arm and prop.parent_bone == C.hand(side)):
         rec.update(_parent(context, prop, arm, side), parented=True)

@@ -351,6 +351,11 @@ def _write(target, plan: Planned, src: Side, dst: Side, scale: float) -> None:
             target.parent = new
             target.matrix_parent_inverse = new.matrix_world.inverted()
         target.matrix_world = world
+        from ..groom import attach, grow
+        attach.moved(target, src.mesh, dst.mesh, dst.arm.name)
+        record = target.get(grow.PROP_GROW)
+        if record is not None and record.get("head") == src.mesh.name:
+            record["head"] = dst.mesh.name                      # Grow Hair on From makes its own again
     path = current_dna(dst.mesh)
     if path:
         target[PROP_FIT_DNA] = path

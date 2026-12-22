@@ -239,7 +239,8 @@ def viewport_share(obj) -> float:
 def _find_grown(context, head, style: str):
     for o in context.scene.objects:
         rec = o.get(PROP_GROW)
-        if o.type == "CURVES" and rec and rec.get("head") == head.name and rec.get("style") == style:
+        if o.type == "CURVES" and rec and rec.get("head") == head.name and rec.get("style") == style \
+                and o.data.surface in (head, None):         # another character's now, when it was refit there
             return o
     return None
 
@@ -297,6 +298,8 @@ def grow(context, style_name: str, *, density=None, length_mm=None, width_mm=Non
     cd = _curves_data(name, grown, head, uv_name)
     if old is not None:
         prev = old.data
+        for mat in prev.materials:              # the materials the user gave the hair stay
+            cd.materials.append(mat)
         old.data = cd
         if prev.users == 0:
             bpy.data.hair_curves.remove(prev)

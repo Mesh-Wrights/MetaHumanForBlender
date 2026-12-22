@@ -18,7 +18,6 @@ import os
 import shutil
 import tempfile
 import time
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +35,7 @@ from ..blender.menu import PACKAGE, _prefs, addon_version
 from ..blender.refit import units_per_metre
 from ..core import hair_style as HS
 from ..core.bind import barycentric
+from . import export as gexport
 
 DEFORM_NODE = "GeometryNodeDeformCurvesOnSurface"
 PROP_STYLE = "mfb_hair_style"           # on a hair object made by Add: the style's name
@@ -332,24 +332,6 @@ def _nearest(bvh, points, reach=None, progress=None, done=0):
 # --------------------------------------------------------------------------- hair objects
 
 
-@contextmanager
-def at_rest(objects):
-    """While inside, modifiers that move hair with its surface (Deform Curves on Surface) are off in the viewport, so
-    the hair reads at rest, as it was made."""
-    held = []
-    for obj in objects:
-        for mod in getattr(obj, "modifiers", ()):
-            tree = getattr(mod, "node_group", None) if mod.type == "NODES" else None
-            if mod.show_viewport and tree is not None and any(n.bl_idname == DEFORM_NODE for n in tree.nodes):
-                mod.show_viewport = False
-                held.append(mod)
-    try:
-        yield
-    finally:
-        for mod in held:
-            mod.show_viewport = True
-
-
 def _attr_key(data_type: str) -> str:
     if data_type in {"FLOAT_COLOR", "BYTE_COLOR"}:
         return "color"
@@ -410,7 +392,7 @@ def make_style(context, hairs, name: str, arm) -> tuple[HS.Style, _Head, list, l
     upm = hd.units
     parts, shown, notes = [], [], []
     rig_of = np.array(skin_arm.matrix_world.inverted(), np.float64)
-    with at_rest(hairs):
+    with gexport.as_made(hairs):
         depsgraph = context.evaluated_depsgraph_get()
         read = [(obj, *read_hair(obj, depsgraph)) for obj in hairs]
     empty = [obj.name for obj, sizes, *_ in read if not len(sizes)]

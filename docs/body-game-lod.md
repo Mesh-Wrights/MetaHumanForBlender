@@ -64,8 +64,8 @@ Changing **Body LOD** while the preview is on moves the preview to the new LOD.
   none at LOD 2 and LOD 3, as the DNA does. What exactly runs in your project also depends on the
   body's post-process Anim Blueprint and your scalability settings: check in Unreal at the
   distances that matter.
-- **Body animation doesn't reach Unreal from Blender yet.** Use the preview to check the body's
-  shape and the DNA you export; posing the body in Blender is for looking at it here.
+- **The preview isn't exported.** Use it to check the body's shape and the DNA you export, in the
+  poses of your animation.
 
 ## If something doesn't work
 

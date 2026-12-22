@@ -63,8 +63,8 @@ different options by making them one after the other.
 skeleton, like any mesh bound to the rig. **Selected Meshes Only** with **Body Only** writes just
 the nails, for a MetaHuman built in Unreal: the joints they follow are body joints.
 
-In Unreal, the nails follow the animations you play there. Body animation you make in Blender
-doesn't go to Unreal yet.
+In Unreal, the nails follow the animations you play there, also those sent with **Export to Unreal**'s
+**Body Animation**.
 
 ## Things to keep in mind
 

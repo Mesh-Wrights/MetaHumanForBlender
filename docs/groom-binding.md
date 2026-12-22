@@ -19,8 +19,8 @@ Unreal.
    character's head (Face) or body (Body). The panel names the mesh it found.
 4. **Click Export Groom.** Next to `<name>.abc` it writes `<name>_binding.json` and
    `mfb_make_groom_binding.py`. With Made on Another Head ticked it also writes
-   `<name>_binding_source.fbx`: that mesh as it shows, in centimetres. The status bar names the
-   files.
+   `<name>_binding_source.fbx`: that mesh as it shows, in centimetres, or at rest for hair attached to
+   the character, which is exported at rest too. The status bar names the files.
 5. **In Unreal, import the groom.** Then select the groom and the character's face (or body)
    Skeletal Mesh in the Content Browser.
 6. **Open the Output Log**, set its command box to **Cmd** and run

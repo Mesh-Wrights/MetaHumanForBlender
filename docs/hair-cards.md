@@ -27,6 +27,9 @@ The hair must be a **Curves** object, the same hair the [Groom Exporter](groom-e
    the texture. Large hair takes a while: the progress shows in the status bar. The cards appear
    next to the hair as `<hair>_Cards_LOD0`, `_LOD1` and so on. The lower LODs are hidden.
 
+The cards are made from every strand, also those a **Viewport Share** below 100% hides, and from the hair at
+rest: a posed character gives the same cards.
+
 Click **Make Cards** again to try other settings: it replaces the cards. **Undo** gives the earlier
 ones back.
 

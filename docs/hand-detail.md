@@ -81,8 +81,11 @@ there, the normal map and the base colour carry the detail.
 - **The detail is static.** It shows the same in every pose. The body has no wrinkle maps that
   switch on as the hand moves (the head has them), so creases that deepen when the hand closes would
   need a custom material in Unreal.
-- **Body animation doesn't go to Unreal yet.** You can pose the hands in Blender to look at the
-  detail, but Export to Unreal sends no body animation: animate the body in Unreal.
+- **Restore goes in the reverse order.** Neck Seam Match, Nails and Palms and Hand Detail can lie over
+  each other in the same texture. Take the last one off first; a Restore out of order says which one
+  goes before it.
+- **Turn Unreal Look off first.** Its preview material goes when you turn it off, so Hand Detail doesn't
+  change it.
 - The copy is made from LOD 0. Lower LODs share the body's textures, so they get the detail too.
 - The feet, arms and the rest of the body aren't covered yet.
 

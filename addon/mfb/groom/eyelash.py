@@ -22,6 +22,7 @@ from ..blender import rig
 from ..core import eyelash as E
 from ..core import wrap as W
 from . import ui as gui
+from .attach import PROP_REST_BY, _release_rest
 
 PROP = "mfb_eyelashes"  # on the lashes object: {"rig", "head", "hidden": [{"name", "hidden", "render"}], "rest"}
 GROUP_NAME = "Eyelashes"
@@ -382,9 +383,13 @@ def remove(context, arm) -> bool:
     bpy.data.objects.remove(obj)
     if data.users == 0:
         bpy.data.hair_curves.remove(data)
-    if head is not None and state.get("rest") and not any(
-            o.type == "CURVES" and o.data.surface == head for o in bpy.data.objects):
-        head.add_rest_position_attribute = False
+    if head is not None and state.get("rest"):
+        if any(o.type == "CURVES" and o.data.surface == head for o in bpy.data.objects):
+            head[PROP_REST_BY] = True                       # Detach gives it back with the last hair that uses it
+        else:
+            head.add_rest_position_attribute = False
+    elif head is not None:
+        _release_rest(head)                                 # Attach turned it on, and its hair was detached before
     gui.refresh(context)
     return True
 

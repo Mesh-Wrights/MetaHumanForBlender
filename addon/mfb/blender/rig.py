@@ -13,6 +13,7 @@ import numpy as np
 from mathutils import Euler, Matrix, Quaternion, Vector
 
 from . import meshio as MIO
+from .build import FOLLOW
 from ..core import eye_life as EL
 from ..core.riglogic import RigLogic
 from ..core.skeleton import euler_to_matrix
@@ -519,8 +520,9 @@ TURN_PREFIX = "MFB Finger "        # name of the Transformation constraints Fing
 
 def local_matrix(arm, pb) -> Matrix:
     """A bone's pose in its rest frame, as the rigs read it: its channels, or, for a joint that follows the Body
-    Animation Controls (body_controls.py), the pose its constraint gives it, as the depsgraph last evaluated it."""
-    if not controlled(pb):
+    Animation Controls (body_controls.py) or the body's armature (split skeletons), the pose its constraint gives it,
+    as the depsgraph last evaluated it."""
+    if not (controlled(pb) or follows_body(pb)):
         return pb.matrix_basis
     return arm.convert_space(pose_bone=pb, matrix=pb.matrix, from_space="POSE", to_space="LOCAL")
 
@@ -528,6 +530,12 @@ def local_matrix(arm, pb) -> Matrix:
 def controlled(pb) -> bool:
     """Whether a joint follows the Body Animation Controls now: its CONTROLLED constraint is on, with a target."""
     con = pb.constraints.get(CONTROLLED)
+    return not (con is None or con.mute or con.influence <= 0.0 or con.target is None)
+
+
+def follows_body(pb) -> bool:
+    """Whether a joint of the head's armature takes its pose from the body's (split skeletons, build.follow_bones)."""
+    con = pb.constraints.get(FOLLOW)
     return not (con is None or con.mute or con.influence <= 0.0 or con.target is None)
 
 
@@ -550,14 +558,25 @@ def added_turn(pb):
 
 def joint_rotation(arm, pb) -> Quaternion:
     """A joint's rotation relative to its rest frame, as RigLogic reads it. For a joint that follows the Body
-    Animation Controls, the pose its constraints give it (local_matrix, which holds every constraint's effect, so
+    Animation Controls or the body's armature, the pose its constraints give it (local_matrix, which holds every constraint's effect, so
     nothing is added twice); else the pose bone's own, and the turns of its Finger Controls after it (added_turn), so
     the hand's helper joints follow the sliders too."""
-    if controlled(pb):
+    if controlled(pb) or follows_body(pb):
         return local_matrix(arm, pb).to_quaternion()
     q = pb.matrix_basis.to_quaternion()
     turn = added_turn(pb)
     return q if turn is None else (q.to_matrix() @ turn).to_quaternion()
+
+
+def set_rotation(pb, q) -> None:
+    """Give a pose bone the rotation `q` (a Quaternion) in the rotation mode it has: keys on it play on."""
+    if pb.rotation_mode == "QUATERNION":
+        pb.rotation_quaternion = q
+    elif pb.rotation_mode == "AXIS_ANGLE":
+        axis, angle = q.to_axis_angle()
+        pb.rotation_axis_angle = (angle, *axis)
+    else:
+        pb.rotation_euler = q.to_euler(pb.rotation_mode)
 
 
 def read_quats(arm, rt: _Runtime) -> np.ndarray:

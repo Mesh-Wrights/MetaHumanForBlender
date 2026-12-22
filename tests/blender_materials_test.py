@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import bpy
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "addon"))
@@ -20,6 +21,15 @@ from mfb.blender.assemble import AssembleOptions, assemble  # noqa: E402
 head, masks_dir, prefix = sys.argv[sys.argv.index("--") + 1:][:3]
 reset_scene()
 mfb.register()
+
+
+results = []
+
+
+def check(label, cond, detail="") -> None:
+    results.append(bool(cond))
+    print(f"[{'PASS' if cond else 'FAIL'}] {label}{f' - {detail}' if str(detail) else ''}")
+
 
 tex = Path(prefix).parent / "stand_in_textures"
 shutil.rmtree(tex, ignore_errors=True); tex.mkdir(parents=True)
@@ -40,8 +50,10 @@ mats = res["materials"]
 head_mat = mats["head"]
 n_attr = sum(1 for n in head_mat.node_tree.nodes if n.type == "ATTRIBUTE")
 n_mask = sum(1 for n in head_mat.node_tree.nodes if n.type == "TEX_IMAGE" and "msk" in (n.image.name if n.image else ""))
-print(f"materials: {sorted(mats)}; head: {n_attr} wrinkle attributes, {n_mask} mask textures, "
-      f"{len(head_mat.node_tree.nodes)} nodes; lights: {len(res.get('lights', []))}")
+check("a material for the head, teeth and eyes", {"head", "teeth", "eyeLeft", "eyeRight"} <= set(mats), sorted(mats))
+check("the head's reads the wrinkle weights and every mask", n_attr > 0
+      and n_mask >= len(list(Path(masks_dir).glob("*.tga"))) > 0, f"{n_attr} weights, {n_mask} masks")
+check("and the lights are there", len(res.get("lights", [])) > 0)
 
 arm = res["armatures"]["head"]
 board = bpy.data.objects[arm[rig.PROP_BOARD_NAME]]
@@ -53,7 +65,7 @@ for ctrl in ("CTRL_L_brow_raiseIn", "CTRL_R_brow_raiseIn", "CTRL_L_mouth_cornerP
 rig._on_update()
 head_obj = next(o for o in res["meshes"] if o.data.name.startswith("head_lod0"))
 on = {k: round(v, 2) for k, v in head_obj.items() if k.startswith("wm_") and v > 0}
-print("wrinkle weights on head mesh:", on)
+check("brows, mouth and nose give the head mesh wrinkle weights", len(on) > 0, on)
 
 scene = bpy.context.scene
 scene.render.engine = "BLENDER_EEVEE"
@@ -66,5 +78,9 @@ for o in bpy.data.objects:
         o.hide_render = True
 scene.render.filepath = f"{prefix}.png"
 bpy.ops.render.render(write_still=True)
+img = bpy.data.images.load(scene.render.filepath)
+px = np.array(img.pixels[:]).reshape(-1, 4)[:, :3]
+check("the render shows the wrinkle layers (stand-in colours) on the skin", px.std(0).max() > 0.02, px.std(0).round(3))
 bpy.ops.wm.save_as_mainfile(filepath=f"{prefix}.blend")
-print("done")
+print(f"RESULT {sum(results)}/{len(results)} passed")
+sys.exit(0 if all(results) else 1)

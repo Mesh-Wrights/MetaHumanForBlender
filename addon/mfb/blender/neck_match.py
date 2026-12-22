@@ -32,14 +32,16 @@ import numpy as np
 from . import expression_ui as XU
 from . import fit_report as FR
 from . import meshio as MIO
+from . import texture_marks as TM
 from . import texture_transfer as TT
+from .look import own_material
 from ..core import fit as F
 from ..core import neck_match as N
 from ..core import texture as T
 
 Refused = TT.Refused
-PROP_FROM = "mfb_neck_match_from"   # on an image node Match changed: the name of the image it showed before
-PROP_TO = "mfb_neck_match_to"       # and of the matched image Match put there
+PROP_FROM = TM.NECK_FROM   # on an image node Match changed: the name of the image it showed before
+PROP_TO = TM.NECK_TO       # and of the matched image Match put there
 SUFFIX = "_neck_matched"
 SIDE_NAMES = {"BODY": "the body's", "HEAD": "the head's", "BOTH": "the head's and the body's"}
 
@@ -130,6 +132,8 @@ def _image_nodes(obj) -> tuple:
     mat = obj.active_material
     if mat is None:
         raise Refused(f"{obj.name} has no material: assemble it with Materials on")
+    if TM.preview_problem(mat):
+        raise Refused(TM.preview_problem(mat))
     state = TT._state(mat)
     if state == "broken":
         raise Refused(TT._broken(mat))
@@ -188,10 +192,23 @@ def _marked(mat) -> list:
     return out
 
 
-def restore(mat) -> int:
+def _check_last(mat) -> None:
+    """Raises Refused when another tool's result lies over a match in the material: putting the original back under
+    it would leave the match showing in that result."""
+    for node in mat.node_tree.nodes if mat is not None and mat.node_tree is not None else ():
+        if node.type != "TEX_IMAGE" or node.get(PROP_TO) is None:
+            continue
+        over = TM.BAKES.get(TM.baked_over_match(node)) or ("Nails and Palms" if TM.under_nails(mat, node) else "")
+        if over:
+            raise Refused(f"{mat.name}: {over} was made over the matched texture: restore it there first, then here")
+
+
+def restore(mat, last: bool = True) -> int:
     """Put back the original image in each node of the material Match changed (one the user has changed since keeps
     theirs, and loses the mark only). How many nodes were given back. Raises Refused, changing nothing, when an
-    original is gone."""
+    original is gone or, with `last`, another tool's result lies over a match."""
+    if last:
+        _check_last(mat)
     done = 0
     for node, img in _marked(mat):
         if img is not None:
@@ -382,8 +399,12 @@ def match(context, arm, side: str, band_cm: float) -> dict:
     finally:
         wm.progress_end()
     for mat in (s.hmat, s.bmat):                    # matching again starts from the originals
-        restore(mat)
+        for node in mat.node_tree.nodes:
+            if node.type == "TEX_IMAGE":
+                TM.fold(node)
+        restore(mat, last=False)
     for node, img, new in changed_nodes:
+        img.use_fake_user = True                    # no node shows it now: kept in the file for Restore
         node.image = new
         node[PROP_FROM], node[PROP_TO] = img.name, new.name
     for o in (s.head, s.body):
@@ -460,13 +481,16 @@ class MFB_OT_neck_restore(bpy.types.Operator):
         if head is None:
             self.report({"ERROR"}, why)
             return {"CANCELLED"}
-        mats = [head.active_material]
+        mats = [own_material(head)]
         owner = XU._body_owner(arm)
         if owner is not None:
-            mats += [o.active_material for o in owner.children if o.type == "MESH" and o.get("mfb_role") == "body"]
+            mats += [own_material(o) for o in owner.children if o.type == "MESH" and o.get("mfb_role") == "body"]
         done = 0
         try:
-            for mat in dict.fromkeys(m for m in mats if m is not None):
+            mats = list(dict.fromkeys(m for m in mats if m is not None))
+            for mat in mats:
+                _check_last(mat)
+            for mat in mats:
                 done += restore(mat)
         except Refused as exc:
             self.report({"ERROR"}, str(exc))

@@ -22,6 +22,7 @@ export only those, then remove them.
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 
 import bpy
@@ -162,7 +163,7 @@ def read_hair(obj: bpy.types.Object, depsgraph, opts: ExportOptions, report: Exp
     if ra is not None:
         radius = _read(ra, 1) * obj_scale
     else:
-        radius = np.full(n_points, opts.default_radius, np.float32)
+        radius = np.full(n_points, opts.default_radius / metres_per_unit(), np.float32)
         report.warnings.append(f"{obj.name}: no radius attribute, using {opts.default_radius * 1000:.2f} mm")
 
     root_uv = None
@@ -278,6 +279,40 @@ def hide_viewport_share(objects) -> list:
     return mods
 
 
+@contextmanager
+def every_strand(objects):
+    """While inside, the hair shows every strand, whatever share of them the viewport shows (Grow Hair): what reads
+    the hair as evaluated reads all of it. Get the depsgraph inside."""
+    held = [(m.id_data.name, m.name) for m in hide_viewport_share(objects)]
+    try:
+        yield
+    finally:
+        for obj_name, mod_name in held:
+            obj = bpy.data.objects.get(obj_name)
+            mod = obj.modifiers.get(mod_name) if obj is not None else None
+            if mod is not None:
+                mod.show_viewport = True
+
+
+@contextmanager
+def as_made(objects):
+    """While inside, the hair is what Export Groom writes: every strand, at rest where it is attached to a character
+    (attach.py), whatever pose the face and body are in. Get the depsgraph inside."""
+    objects = [o for o in objects if o is not None]
+    with every_strand(objects), attach.at_rest(objects):
+        yield
+
+
+def follows_skin(objects) -> bool:
+    """Whether any of these hair objects moves with a character's skin (Attach Hair, eyelashes, Blender's own)."""
+    return any(m.show_viewport and attach.deforms_on_surface(m) for o in objects if o is not None
+               for m in getattr(o, "modifiers", ()))
+
+
+def metres_per_unit() -> float:
+    return float(bpy.context.scene.unit_settings.scale_length) or 1.0
+
+
 def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: ExportOptions) -> ExportReport:
     if not entries:
         raise ValueError("No grooms chosen for export")
@@ -303,14 +338,9 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
     # Every strand is written, whatever share of them the viewport shows (Grow Hair). Hair attached to a character
     # (attach.py) is read at rest, as Unreal binds a groom: its surface deform modifiers are off while it is read,
     # whatever pose the face and body are in.
-    shared = hide_viewport_share([e.obj for e in entries])
-    try:
-        with attach.at_rest([e.obj for e in entries if e.obj is not None]):
-            depsgraph = context.evaluated_depsgraph_get()
-            _export(context, entries, filepath, opts, report, depsgraph, groom_props)
-    finally:
-        for m in shared:
-            m.show_viewport = True
+    with as_made([e.obj for e in entries]):
+        depsgraph = context.evaluated_depsgraph_get()
+        _export(context, entries, filepath, opts, report, depsgraph, groom_props)
     return report
 
 

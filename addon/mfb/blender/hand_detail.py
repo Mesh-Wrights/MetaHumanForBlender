@@ -38,7 +38,9 @@ from ..core import texture as T
 from . import body_ui
 from . import meshio as MIO
 from . import penetration
+from . import texture_marks as TM
 from . import texture_transfer as TT
+from .look import own_material
 
 PREFIX = "HANDS_"
 PROP_SCULPT = "mfb_hands_sculpt"        # copy: {"levels", "hands", "faces", "vertices", "body_vertices", "body_faces",
@@ -48,7 +50,7 @@ PROP_BODY = "mfb_hands_body"            # copy: the LOD 0 body it was made from
 PROP_REST = "mfb_hands_rest"            # copy: the recorded vertices' rest points, world space, flattened
 PROP_WEIGHT = "mfb_hands_weight"        # copy: the recorded vertices' hand weight
 PROP_BAKED = "mfb_hands_baked"          # copy: {role: [image it baked over, image it made]}
-PROP_ORIGINAL = "mfb_hands_original"    # image node: the name of the image it had before the first bake
+PROP_ORIGINAL = TM.HANDS    # image node: the name of the image it had before the first bake
 PROP_ROLE = "mfb_hands_role"            # image node: "normal", "cavity" or "colour", once baked into
 PAINT = "MFB Hand Paint"                # the copy's colour attribute to paint on
 WEIGHT_ATTR = "MFB Hand Weight"         # the temporary target's: (hand weight, 1, 0, 1)
@@ -264,6 +266,8 @@ def sculpt(context, arm) -> bpy.types.Object:
     body = _body(arm)
     if body.mode != "OBJECT" or context.mode != "OBJECT":
         raise Refused("Go back to Object Mode first")
+    if TM.preview_problem(body.active_material):
+        raise Refused(TM.preview_problem(body.active_material))
     nodes = texture_nodes(body.active_material)
     if "normal" not in nodes:
         raise Refused(f"{body.name}'s material has no normal map: assemble the character with Materials on and its "
@@ -430,6 +434,8 @@ def bake(context, obj) -> list[str]:
         raise Refused(f"The character {obj.name} was made from is gone")
     keep, rest, weight = _record(obj, body)
     mat = body.active_material
+    if TM.preview_problem(mat):
+        raise Refused(TM.preview_problem(mat))
     nodes = texture_nodes(mat)
     last = obj.get(PROP_BAKED, {}).get("colour")
     # painted, or painted before and its paint still showing: baking again replaces that bake (the paint was wiped)
@@ -530,6 +536,8 @@ def bake(context, obj) -> list[str]:
                 if _srgb(img):                      # back to sRGB where it changed; elsewhere the stored values
                     rgb = np.where((rgb != base).any(axis=-1, keepdims=True), T.linear_to_srgb(rgb), px[..., :3])
                     moved = float(np.abs(rgb - px[..., :3]).max(initial=0.0))
+                elif img.colorspace_settings.name == "sRGB":    # 16-bit: read as linear, written as 8-bit sRGB
+                    rgb = T.linear_to_srgb(rgb)
                 what = "base colour"
             out = bpy.data.images.new(f"{Path(img.name).stem}_hands", w, h, alpha=True)
             out.colorspace_settings.name = img.colorspace_settings.name
@@ -558,10 +566,18 @@ def bake(context, obj) -> list[str]:
 
 
 def restore(mat) -> int:
-    """Give every texture node of the body material a bake changed its image from before the first bake. How many."""
+    """Give every texture node of the body material a bake changed its image from before the first bake. How many.
+    Raises Refused, changing nothing, when another tool's result was made over a bake."""
     count = 0
     if mat is None or not mat.use_nodes or mat.node_tree is None:
         return 0
+    for node in mat.node_tree.nodes:
+        if node.type != "TEX_IMAGE" or PROP_ORIGINAL not in node:
+            continue
+        over = "Neck Seam Match" if TM.match_over_bake(node, PROP_ORIGINAL) else \
+            "Nails and Palms" if TM.under_nails(mat, node) else ""
+        if over:
+            raise Refused(f"{mat.name}: {over} was made over the baked hands: restore it there first, then here")
     for node in mat.node_tree.nodes:
         name = node.get(PROP_ORIGINAL)
         if node.type == "TEX_IMAGE" and name and name in bpy.data.images:
@@ -655,11 +671,15 @@ class MFB_OT_hands_restore(bpy.types.Operator):
     def poll(cls, context):
         arm = body_ui.body_rig(context)
         body = penetration._lod0([arm], "body")[0] if arm is not None else None
-        return body is not None and _baked_nodes(body.active_material)
+        return body is not None and _baked_nodes(own_material(body))
 
     def execute(self, context):
         body = penetration._lod0([body_ui.body_rig(context)], "body")[0]
-        n = restore(body.active_material)
+        try:
+            n = restore(own_material(body))
+        except Refused as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
         _st(context).status = f"Restored {n} body textures"
         self.report({"INFO"}, _st(context).status)
         return {"FINISHED"}

@@ -148,7 +148,8 @@ def look_values(obj, look: MFB_StrandLook, depsgraph) -> dict:
         mw = np.array(obj.matrix_world, np.float64)
         scale = float(np.cbrt(abs(np.linalg.det(mw[:3, :3])))) or 1.0
         width_mm = SL.taper_width(t, look.root_width_mm, look.tip_width_mm, look.taper_start)
-        out["radius"] = (width_mm / 2000.0 / scale).astype(np.float32)          # metres, in the object's own scale
+        units = float(bpy.context.scene.unit_settings.scale_length) or 1.0      # metres in a scene unit
+        out["radius"] = (width_mm / 2000.0 / units / scale).astype(np.float32)  # in the object's own scale
     if look.use_colour:
         rgb = SL.strand_colours(sizes, t, SL.ColourLook(tuple(look.colour), tuple(look.tip_colour),
                                                          look.colour_variation, look.greys, tuple(look.grey_colour),

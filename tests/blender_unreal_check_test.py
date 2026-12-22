@@ -95,6 +95,9 @@ class Layout:
     row = column = lambda self, align=False: Layout(self.calls)
 
 
+EXPORT_OPS = ("mfb.export_unreal", "mfb.import_animation", "mfb.save_unreal_scripts")   # the panel's own, over Check
+
+
 def draw_panel():
     rec = Layout()
     export_ue.MFB_PT_export.draw(NS(layout=rec), bpy.context)
@@ -112,7 +115,7 @@ try:
     # --- a character fresh from the assembler: every line fine (the negative case of each check)
     calls = draw_panel()
     check("the panel: Character, Export to Unreal (the rig as the export finds it), Check, no result yet",
-          [c[1] for c in calls if c[0] in ("prop", "op")] == ["armature", "mfb.export_unreal", "mfb.unreal_check"]
+          [c[1] for c in calls if c[0] in ("prop", "op")] == ["armature", *EXPORT_OPS, "mfb.unreal_check"]
           and next(c[3] for c in calls if c[0] == "op" and c[1] == "mfb.export_unreal").armature == "",
           str([c[:2] for c in calls]))
     before = (sc.frame_current, sc.frame_start, sc.frame_end, bpy.context.mode, len(bpy.data.objects),
@@ -133,8 +136,7 @@ try:
           and "Game LOD 0" in line(lines, "LOD").text, "; ".join(ln.text for ln in lines))
     calls = draw_panel()
     check("the panel draws the result: no Select or Fix on fine lines", sum(c[0] == "label" and c[2] == "CHECKMARK"
-          for c in calls) == 7 and not any(c[0] == "op" and c[1] != "mfb.export_unreal" and c[1] != "mfb.unreal_check"
-                                           for c in calls))
+          for c in calls) == 7 and not any(c[0] == "op" and c[1] not in (*EXPORT_OPS, "mfb.unreal_check") for c in calls))
 
     # --- Characters: a second one, first by name
     other = bpy.data.objects.new("AAA_rig", bpy.data.armatures.new("AAA_rig"))

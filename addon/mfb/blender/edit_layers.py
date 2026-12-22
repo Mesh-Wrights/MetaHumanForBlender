@@ -12,16 +12,21 @@ the layer points at, as Blender copies an object's own properties each time one 
 """
 from __future__ import annotations
 
+import json
 import time
+import uuid
 
 import bpy
 import numpy as np
 from bpy.props import BoolProperty, CollectionProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 
+from ..core import dna_edit as E
 from ..core import expression as X
 from . import pose_ui, rig
 
 EPS = 1e-9          # a vertex a layer moves less than this isn't kept
+JOINTS = "*joints"  # an entry's "mesh" when it holds how an expression moves the joints: its channel is the
+                    # expression's name, and joint j's translation, rotation and scale are the points 3j, 3j+1, 3j+2
 DATA_NAME = ".mfb_layer"        # the Text datablocks' name: the dot keeps them out of Blender's menus
 
 
@@ -31,7 +36,8 @@ def _effect(use: bool, strength: float) -> float:
 
 class MFB_EditLayer(bpy.types.PropertyGroup):
     """One expression edit. Its data (data["entries"]: [{mesh, channel, i, d}]) is what it added, at strength 1. The
-    layers of a duplicated armature share it: it is replaced, never changed in place."""
+    layers of a duplicated armature share it: it is replaced, never changed in place. uid names the layer in the
+    versions of DNA History; made_of is what a merged layer was made of ({uid: how much}, JSON)."""
     name: StringProperty(name="Name")
     date: StringProperty(name="Date")
     use: BoolProperty(name="On", default=True, description="Use this layer (click Apply Layers to change the face)")
@@ -41,6 +47,8 @@ class MFB_EditLayer(bpy.types.PropertyGroup):
     applied_use: BoolProperty(default=True, options={"HIDDEN"})
     applied_strength: FloatProperty(default=1.0, options={"HIDDEN"})
     data: PointerProperty(type=bpy.types.Text, options={"HIDDEN"})
+    uid: StringProperty(options={"HIDDEN"})
+    made_of: StringProperty(options={"HIDDEN"})
 
     @property
     def wanted(self) -> float:
@@ -63,6 +71,39 @@ def pending(arm) -> list:
     return [la for la in arm.mfb_layers if la.pending]
 
 
+def _uid(la) -> str:
+    if not la.uid:
+        la.uid = uuid.uuid4().hex[:16]
+    return la.uid
+
+
+def held(arm) -> dict[str, float]:
+    """{layer uid: how much of it the working DNA holds}: what DNA History saves with a version."""
+    return {_uid(la): la.applied for la in arm.mfb_layers}
+
+
+def restored(arm, held_then: dict[str, float] | None, when: str) -> int:
+    """The working DNA is now a version's, saved at `when` ("YYYY-MM-DD HH:MM:SS") with the layers `held_then` (None:
+    a version from before they were saved with it). Make the list say how much of each layer that DNA holds; one it
+    doesn't hold is switched off, and can be put back with Apply Layers. Returns how many are off for it."""
+    off = 0
+    for la in arm.mfb_layers:
+        if held_then is None:
+            much = la.applied if la.date <= when[:16] else 0.0
+        else:
+            much = held_then.get(la.uid, 0.0) if la.uid else 0.0
+            if la.uid not in held_then and la.made_of:      # merged since: it is there when all it is made of is
+                parts = json.loads(la.made_of)
+                if all(abs(held_then.get(k, 0.0) - v) < 1e-6 for k, v in parts.items()):
+                    much = 1.0
+        on = abs(much) > 1e-9
+        off += not on and abs(la.applied) > 1e-9
+        la.use = la.applied_use = on
+        if on:
+            la.strength = la.applied_strength = much
+    return off
+
+
 # --------------------------------------------------------------------------- capture
 
 
@@ -72,8 +113,8 @@ def _channel_targets(dna) -> list[set[int]]:
 
 def capture(before, after, controls) -> list[dict]:
     """What the edit from `before` to `after` changed in the blend shapes of `controls`' channels, on every mesh:
-    [{mesh, channel (names), i (vertex indices), d (deltas, flat)}], sparse. A channel or target the edit made counts
-    as zero before it."""
+    [{mesh, channel (names), i (vertex indices), d (deltas, flat)}], sparse; and in the joints they move (JOINTS):
+    Expression Transfer copies those too. A channel or target the edit made counts as zero before it."""
     names = after.definition.blend_shape_channel_names
     old_names = list(before.definition.blend_shape_channel_names)
     old_mesh = {n: k for k, n in enumerate(before.definition.mesh_names)}
@@ -94,7 +135,27 @@ def capture(before, after, controls) -> list[dict]:
             if len(idx):
                 out.append({"mesh": mname, "channel": names[ch], "i": idx.astype(np.int32),
                             "d": delta[idx].astype(np.float32).ravel()})
+    graph, was = X.expression_graph(after), _controls(before)
+    for c in sorted(set(controls)):
+        if c not in graph:
+            continue
+        new = E.joint_column(after, c)
+        old = E.joint_column(before, was[graph[c].name]) if graph[c].name in was else {}
+        joints = sorted(set(new) | set(old))
+        if not joints:
+            continue
+        zero = np.zeros(E.ATTRS, np.float32)
+        delta = np.array([new.get(j, zero) - old.get(j, zero) for j in joints], np.float32).reshape(-1, 3)
+        at = (np.array(joints)[:, None] * 3 + np.arange(3)).ravel()
+        keep = np.abs(delta).max(axis=1) > EPS
+        if keep.any():
+            out.append({"mesh": JOINTS, "channel": graph[c].name, "i": at[keep].astype(np.int32),
+                        "d": delta[keep].ravel()})
     return out
+
+
+def _controls(dna) -> dict[str, int]:
+    return {e.name: c for c, e in X.expression_graph(dna).items()}
 
 
 def _name(graph, controls) -> str:
@@ -110,6 +171,7 @@ def add_layer(arm, name: str, entries: list[dict]):
         return None
     la = arm.mfb_layers.add()
     try:
+        la.uid = uuid.uuid4().hex[:16]
         la.name, la.date = name, time.strftime("%Y-%m-%d %H:%M")
         _put(la, entries)
     except BaseException:
@@ -189,16 +251,36 @@ def _sum(parts) -> tuple[dict[tuple[str, str], tuple[np.ndarray, np.ndarray]], i
     return out, len(out)
 
 
+def _add_joints(dna, control: int, idx, d) -> bool:
+    """Add the points `d` (`idx`: 3 per joint, see JOINTS) to what a control does to the joints. False when they
+    aren't this DNA's."""
+    if len(idx) and idx.max() >= 3 * len(dna.definition.joint_names):
+        return False
+    column = {j: v.copy() for j, v in E.joint_column(dna, control).items()}
+    for i, v in zip(idx, d):
+        j, k = divmod(int(i), 3)
+        column.setdefault(j, np.zeros(E.ATTRS, np.float32))[3 * k:3 * k + 3] += v
+    E.set_joint_column(dna, control, column)
+    return True
+
+
 def add_to_dna(dna, parts) -> tuple[dict[int, set[int]], int]:
-    """Add factor x each (layer, factor) of `parts` to the expressions' blend shapes of `dna`. Returns {mesh index:
-    channels changed}, and how many parts didn't fit (their mesh or channel is gone, or the mesh has fewer
+    """Add factor x each (layer, factor) of `parts` to the expressions' blend shapes of `dna`, and to the joints they
+    move. Returns {mesh index: channels changed} (-1: the controls whose joints changed), and how many parts didn't fit (their mesh or channel is gone, or the mesh has fewer
     vertices)."""
     summed, _n = _sum(parts)
     meshes = {n: k for k, n in enumerate(dna.definition.mesh_names)}
     channels = {n: k for k, n in enumerate(dna.definition.blend_shape_channel_names)}
     changed: dict[int, set[int]] = {}
     missed = 0
+    controls = _controls(dna) if any(m == JOINTS for m, _c in summed) else {}
     for (mname, cname), (idx, d) in summed.items():
+        if mname == JOINTS:
+            if cname in controls and _add_joints(dna, controls[cname], idx, d):
+                changed.setdefault(-1, set()).add(controls[cname])
+            else:
+                missed += 1
+            continue
         mi, ch = meshes.get(mname), channels.get(cname)
         if mi is None or ch is None or (len(idx) and idx.max() >= len(dna.meshes[mi].positions)):
             missed += 1
@@ -395,7 +477,9 @@ class MFB_OT_layers_merge(_LayerOp):
         merged = [{"mesh": m, "channel": c, "i": idx, "d": d.ravel()} for (m, c), (idx, d) in summed.items()
                   if len(idx)]
         name = f"{a.name} + {b.name}"
+        made_of = json.dumps({_uid(a): a.applied, _uid(b): b.applied})
         _put(a, merged)
+        a.uid, a.made_of = uuid.uuid4().hex[:16], made_of
         a.name, a.date = name, max(a.date, b.date)
         a.use = a.applied_use = True
         a.strength = a.applied_strength = 1.0

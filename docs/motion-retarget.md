@@ -9,8 +9,8 @@ whatever its bone names, rest pose and size.
 **Open it:** in the 3D Viewport press <kbd>N</kbd>, open the **MetaHuman** tab and expand
 **Retarget**, or use the **MetaHuman** menu in the top bar → **Retarget**.
 
-**The animation stays in Blender for now.** You can play it and render it in Blender. **Export to
-Unreal** writes the character FBX without the body's animation, so it doesn't reach Unreal yet.
+The animation is keyed on the character's joints: play it and render it in Blender, or send it to Unreal
+with **Export to Unreal**'s **Body Animation**.
 
 ## Retarget a clip, step by step
 
@@ -88,7 +88,8 @@ Unreal** writes the character FBX without the body's animation, so it doesn't re
 
 ## Limits of this version
 
-- **Not exported to Unreal yet.** The character FBX goes without the body's animation.
+- **Not over Body Animation Controls or Hand Range of Motion.** Both play over keys on the joints: bake
+  and remove the controls, or remove the hand animation, first.
 - **The clip is read from its action.** Constraints, drivers and NLA strips on the clip's armature
   aren't read.
 - **No foot locking.** The feet keep their height above the floor, and steps scale with the legs.

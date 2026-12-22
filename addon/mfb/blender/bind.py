@@ -93,10 +93,11 @@ def _key_points(kb) -> np.ndarray:
     return MIO.key_positions(kb, np.float64)
 
 
-def _shaped_points(obj) -> np.ndarray:
+def _shaped_points(obj, correctives: bool = False) -> np.ndarray:
     """The mesh's vertices as its shape keys put them (a garment fitted with a key is bound where the key puts
     it), without its modifiers: relative keys mixed by value and vertex group, or the one key shown alone.
-    Absolute keys are refused before (`_refusal`)."""
+    Absolute keys are refused before (`_refusal`). The clothing correctives, which the body rig plays in a pose, count
+    only with `correctives`: the result is the garment at rest."""
     me = obj.data
     keys = me.shape_keys
     if keys is None or not len(keys.key_blocks):
@@ -105,8 +106,9 @@ def _shaped_points(obj) -> np.ndarray:
         return _key_points(obj.active_shape_key or keys.reference_key)
     ref = keys.reference_key
     co = _key_points(ref)
+    posed = () if correctives else tuple(obj.get(rig.PROP_CORRECTIVES) or ())
     for kb in keys.key_blocks:
-        if kb == ref or kb.mute or kb.value == 0.0:
+        if kb == ref or kb.mute or kb.value == 0.0 or kb.name in posed:
             continue
         delta = _key_points(kb) - _key_points(kb.relative_key)
         mask = _group_mask(obj, kb.vertex_group) if kb.vertex_group else None

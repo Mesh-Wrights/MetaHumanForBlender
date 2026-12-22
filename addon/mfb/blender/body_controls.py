@@ -390,10 +390,21 @@ def _channels(pb, rows: np.ndarray) -> dict:
     return {"location": np.array(locs), path: np.array(rots), "scale": np.array(scales)}
 
 
+def _own_paths(arm) -> set[str]:
+    """The data paths the armature's own animation keys: its action and its NLA strips."""
+    ad = arm.animation_data
+    if ad is None:
+        return set()
+    plays = [(ad.action, getattr(ad, "action_slot", None))]
+    plays += [(s.action, getattr(s, "action_slot", None)) for t in ad.nla_tracks for s in t.strips]
+    return {fc.data_path for act, slot in plays if act is not None for fc in rig.slot_fcurves(act, slot) or ()}
+
+
 def bake(context, arm, start: int, end: int, report=None) -> int:
     """Key the joints the controls move on every frame from start to end, as they move them, in the character's own
     action, then remove the controls (remove()). The rotation is keyed on every joint; the location and scale where
-    they leave rest. Keys of those joints in the range are replaced; others stay. Returns how many joints were
+    they leave rest, or where the joint has keys or a value of its own for them, which would show again without the
+    controls. Keys of those joints in the range are replaced; others stay. Returns how many joints were
     keyed. report(done, total) is told the frames read."""
     scene = context.scene
     why = problem_bake(arm, scene, start, end)
@@ -417,12 +428,13 @@ def bake(context, arm, start: int, end: int, report=None) -> int:
     names = [pb.name for pb in pbs]
     remove(arm)
     small = SAME * _size(arm)
+    own = _own_paths(arm)
     for k, name in enumerate(names):
         pb = arm.pose.bones[name]
         for path, values in _channels(pb, rows[:, k]).items():
-            if path == "location" and np.abs(values).max() <= small:
-                continue
-            if path == "scale" and np.abs(values - 1.0).max() <= SAME:
+            rest, near = {"location": (0.0, small), "scale": (1.0, SAME)}.get(path, (None, 0.0))
+            if (rest is not None and np.abs(values - rest).max() <= near and pb.path_from_id(path) not in own
+                    and np.abs(np.array(getattr(pb, path)) - rest).max() <= near):
                 continue
             for f, v in zip(frames, values):
                 setattr(pb, path, v.tolist())

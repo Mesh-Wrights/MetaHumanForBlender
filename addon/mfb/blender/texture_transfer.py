@@ -691,6 +691,9 @@ def transfer(context, arm, sources, size: int, distance_mm: float, rings: int) -
     mat = head.active_material
     if mat is None:
         raise Refused(f"{head.name} has no material: assemble it with Materials on")
+    from . import texture_marks as TM           # it reads this module
+    if TM.preview_problem(mat):
+        raise Refused(TM.preview_problem(mat))
     sources = [o for o in sources if o.type == "MESH" and o != head and o.parent != arm]
     if not sources:
         raise Refused("Select the source mesh(es) in the 3D Viewport: meshes that aren't this character's")
@@ -904,7 +907,8 @@ class MFB_OT_texture_restore(bpy.types.Operator):
         if head is None:
             self.report({"ERROR"}, why)
             return {"CANCELLED"}
-        mat = head.active_material
+        from .look import own_material
+        mat = own_material(head)
         try:
             done = mat is not None and restore(mat)
         except Refused as exc:

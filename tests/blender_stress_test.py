@@ -211,14 +211,16 @@ try:
           and not any(n.startswith(("calf_", "thigh_")) for n in arm_poses), f"{err} {arm_poses[:5]}")
     check("Both: the face is tested too", "face and body poses" in st.status, st.status)
     name = next(n for n in arm_poses if n.startswith("lowerarm_l"))
-    pick(name, "body")
     pb = body_arm.pose.bones["lowerarm_l"]
-    q = pb.rotation_quaternion
-    check("a joint pose shown: its driver joint turned, the body coloured", pb.rotation_mode == "QUATERNION"
-          and abs(q.w) < 0.999 and painted(body) > 0 and owned(head) is None, f"{st.status} {tuple(q)}")
+    mode = pb.rotation_mode
+    pick(name, "body")
+    q = pb.matrix_basis.to_quaternion()
+    check("a joint pose shown: its driver joint turned, the body coloured", abs(q.w) < 0.999 and painted(body) > 0
+          and owned(head) is None, f"{st.status} {tuple(q)}")
+    check("... in the rotation mode the joint had, so its keys play on", pb.rotation_mode == mode, pb.rotation_mode)
     bpy.ops.mfb.stress_rest()
     check("Rest Pose: the driver joint back at rest, the body's colours gone",
-          np.allclose(tuple(pb.rotation_quaternion), (1, 0, 0, 0)) and owned(body) is None)
+          np.allclose(np.array(pb.matrix_basis.to_3x3()), np.eye(3), atol=1e-6) and owned(body) is None)
 except Exception:
     traceback.print_exc()
     results.append(False)

@@ -35,7 +35,12 @@ and LOD that was built:
   (they come back);
 - the skin weights of the DNA's joints;
 - the rest position of the bones. On one skeleton, a joint the head and the body share follows the body,
-  as when the character is assembled.
+  as when the character is assembled. [Extra bones](character-assembler.md#add-ears-horns-or-a-tail-extra-bones)
+  move with the joint they hang from;
+- the edit layers: each has the strength it had in the version. One made since is switched off, as its edit
+  isn't in the DNA any more; switch it on and click **Apply Layers** to put it back. A version saved by an older
+  add-on doesn't hold them: the layers made after it are then switched off;
+- the [Hand Shape](hand-shape.md) sliders, which start from the restored hands.
 
 The live rig and the editors' lists are then refreshed. The character's DNA files become byte copies of
 the version, in new working copies next to the .blend file: an edit after a restore never changes the
@@ -49,6 +54,10 @@ neutral changed.
 **Edits you haven't applied yet,** such as a Basis you reshaped without clicking **Apply Neutral**, are
 not in the DNA, so they aren't in a version. Save Version says so, and Restore warns before it replaces
 them. Sculpt meshes are separate objects and stay.
+
+**With [Body Animation Controls](body-animation-controls.md) on,** a version that has the joints elsewhere is
+refused: the controls were built for where the joints are now. **Bake and Remove Controls** first, and add them
+again after.
 
 Restore is all or nothing: if a file can't be written or a mesh can't be changed, the DNA and the scene
 stay as they were.

@@ -610,6 +610,8 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     in a background Blender, for each file. extra_part: the meshes bound to the rig's extra bones (extra_bones.py) go
     in <name>_extra_part.fbx, with the skeleton and the extra bones, and the character FBX leaves them and the extra
     bones out; without it (or with no such mesh) the character FBX holds them, Body Only keeping the extra bones.
+    With LOD Files, its lower levels go in <name>_extra_part_LOD<n>.fbx. A selection of only such meshes writes no
+    character FBX.
     body_animation: also write the rig's own bone animation as <name>_body_anim.fbx (export_animation_fbx).
     lod_files: write each lower level of detail to <name>_LOD<n>.fbx, for Unreal's LOD Import (lod_split);
     without it, garment LODs are left out.
@@ -622,9 +624,6 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     if character:
         if selected is not None and not meshes and not lower:
             raise Refused(f"No selected mesh is deformed by {arm.name}: nothing was exported")
-        if lower and not meshes:
-            raise Refused("LOD Files needs the LOD 0 meshes too, for Unreal to add the levels to: select the garments "
-                          "themselves. Nothing was exported")
         if skeleton == "BODY":
             try:
                 joints = body_joints(arm)
@@ -633,6 +632,17 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     extras = rig.extra_bones(arm)
     part = extra_part_meshes(arm, meshes) if character and extra_part else []
     part_joints = None
+    part_lower = {}                # the extra part's lower levels of detail
+    if character and extra_part and lower:
+        from .garment_lod import source_of
+        for lod, ms in list(lower.items()):
+            weighted = extra_part_meshes(arm, ms)
+            part_lower[lod] = [m for m in ms if m in weighted or source_of(m) in part]
+            lower[lod] = [m for m in ms if m not in part_lower[lod]]
+        lower, part_lower = ({lod: ms for lod, ms in levels.items() if ms} for levels in (lower, part_lower))
+    if (lower and not [m for m in meshes if m not in part]) or (part_lower and not part):
+        raise Refused("LOD Files needs the LOD 0 meshes too, for Unreal to add the levels to: select the garments "
+                      "themselves. Nothing was exported")
     if part:                       # the extra part: its meshes with the skeleton and the extra bones
         part_joints = (joints if joints is not None else [b.name for b in arm.data.bones if b.name not in extras]) \
             + extras
@@ -654,6 +664,10 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
             raise Refused(f"Body Animation: {arm.name} has no animation of its own (an action): nothing was exported")
         if rig.baked(arm):
             raise Refused(f"{rig.baked_message(arm)}, or turn Body Animation off: nothing was exported")
+        from . import keying
+        why = keying.controls_problem(arm)
+        if why:                         # the file would hold the keys under the controls, not what plays
+            raise Refused(f"Body Animation: {why}, or turn Body Animation off. Nothing was exported")
     if curves or body_animation:
         scene = context.scene
         fs = frame_start if frame_start >= 0 else scene.frame_start
@@ -676,7 +690,8 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     # a DNA that can't be read would leave the morph targets without the names Unreal's RigLogic looks for; the
     # meshes of a character share a few, read once each
     named = {}
-    for m in [*meshes, *(o for ms in lower.values() for o in ms)]:
+    every = [*meshes, *part, *(o for levels in (lower, part_lower) for ms in levels.values() for o in ms)]
+    for m in every:
         if m.get(SHAPE_CHANNELS) and m.get(PROP_DNA_PATH):
             named.setdefault(str(m[PROP_DNA_PATH]), m.name)
     for path, mesh in named.items():
@@ -695,10 +710,11 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
         files.append(p.name)
     lost = {}
     if character:
-        p = out / f"{name}.fbx"
-        lost = export_character_fbx(p, arm, meshes, joints, strict=True)
-        written.append(p.name)
-        files.append(p.name)
+        if meshes or not part:
+            p = out / f"{name}.fbx"
+            lost = export_character_fbx(p, arm, meshes, joints, strict=True)
+            written.append(p.name)
+            files.append(p.name)
         for lod, ms in lower.items():
             p = out / f"{name}_LOD{lod}.fbx"
             lost.update(export_character_fbx(p, arm, ms, joints, strict=True))
@@ -709,9 +725,14 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
             lost.update(export_character_fbx(p, arm, part, part_joints, strict=True))
             written.append(f"{p.name} ({', '.join(m.name for m in part)})")
             files.append(p.name)
+            for lod, ms in part_lower.items():
+                p = out / f"{name}_extra_part_LOD{lod}.fbx"
+                lost.update(export_character_fbx(p, arm, ms, part_joints, strict=True))
+                written.append(p.name)
+                files.append(p.name)
         from . import hidden_skin
         mask = out / f"{name}{hidden_skin.SUFFIX}"
-        masked, why = hidden_skin.export_mask(arm, meshes, joints, mask, hidden_skin.PB.mm_per_unit(context))
+        masked, why = hidden_skin.export_mask(arm, [*meshes, *part], part_joints or joints, mask, hidden_skin.PB.mm_per_unit(context))
         if masked:
             written.append(masked)
             files.append(mask.name)
@@ -744,7 +765,6 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
         warnings.append(f"No head mesh in the FBX: {' and '.join(left)} left out, with nothing to drive")
     elif animation and not has_head:
         warnings.append(f"No face curves written: {arm.name} has no head")
-    every = [*meshes, *(o for ms in lower.values() for o in ms)]
     if any(m.get(PROP_ROLE) == "body" for m in meshes):
         alone = [f"LOD {lod}" for lod, ms in lower.items() if not any(m.get(PROP_ROLE) == "body" for m in ms)]
         if alone:

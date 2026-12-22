@@ -1,4 +1,5 @@
-﻿# Runs every test suite and prints one line per suite: passed / failed.
+﻿# Runs every test suite and prints one line per suite: passed / failed. The last lines name the suites that failed: a
+# failed check, an exit code, or no check that passed (a crash). Exits 1 if there are any.
 # Usage: powershell -File tests\run_all_tests.ps1
 $ErrorActionPreference = "Continue"
 $root = Split-Path $PSScriptRoot -Parent
@@ -32,11 +33,17 @@ if ((Test-Path $defFace) -and (Test-Path $defBody)) {
 $ueMasks = Get-ChildItem "$out\doc_metahuman" -Recurse -Directory -Filter masks -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -like "*\SourceAssets\masks" } | Select-Object -First 1 -ExpandProperty FullName
 
+$suites, $failed = 0, @()
 function Run-Suite($name, [scriptblock]$cmd) {
+    $global:LASTEXITCODE = 0
     $o = & $cmd 2>&1 | Out-String
+    $code = $global:LASTEXITCODE
     $pass = ([regex]::Matches($o, "\[PASS\]")).Count
     $fail = ([regex]::Matches($o, "\[FAIL\]|Traceback")).Count
     "{0,-28} {1,3} passed  {2,3} failed" -f $name, $pass, $fail
+    $script:suites++
+    # a suite may print the Traceback of an error it makes on purpose: only its checks and its exit code count
+    if ($code -or -not $pass -or $o.Contains("[FAIL]")) { $script:failed += "$name (exit code $code)" }
     if ($fail) { ($o -split "`n" | Select-String "FAIL|Traceback|Error" | Select-Object -First 5) -join "`n" }
 }
 
@@ -202,3 +209,22 @@ Run-Suite "Clean Up DNA rules" { & $py tests\dna_cleanup_core_test.py }
 Run-Suite "Clean Up DNA (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_dna_cleanup_test.py -- "$out\dna_cleanup" $arch }
 Run-Suite "Pose Stress Test maths" { & $py tests\stress_core_test.py $tmpl "$arch\SKM_Body.dna" }
 Run-Suite "Pose Stress Test (Blender)" { & $blender -b --factory-startup --python tests\blender_stress_test.py -- $tmpl "$arch\SKM_Body.dna" "$out\stress" }
+Run-Suite "Panels and menus (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_panels_test.py -- $arch $tmpl }
+Run-Suite "Other buttons (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_operators_test.py -- $arch "$out\operators" }
+Run-Suite "Tools together: rig (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_rig_fixes_test.py -- $arch "$out\rig_fixes" }
+Run-Suite "Tools together: DNA (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_dna_fixes_test.py -- $tmpl $arch "$out\dna_fixes" }
+Run-Suite "Tools together: export (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_export_fixes_test.py -- $arch "$out\export_fixes" }
+Run-Suite "Tools together: textures (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_texture_order_test.py -- $arch "$out\texture_order" }
+Run-Suite "Tools together: hair (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_hair_fixes_test.py -- $arch "$out\hair_fixes" }
+Run-Suite "Assembler (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_assemble_test.py -- $arch "$out\assemble\one" }
+Run-Suite "Assembler, split (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_assemble_test.py -- $arch "$out\assemble\split" split }
+Run-Suite "Live face rig (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_rig_test.py -- "$arch\SKM_Face.dna" "$out\live_rig\rig" "CTRL_L_brow_down.ty=1" "CTRL_C_jaw.ty=1" }
+Run-Suite "Materials (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_materials_test.py -- "$arch\SKM_Face.dna" $masks "$out\materials\skin" }
+
+""
+if ($failed) {
+    "$($failed.Count) of $suites suites failed:"
+    $failed | ForEach-Object { "  $_" }
+    exit 1
+}
+"All $suites suites passed"

@@ -64,9 +64,8 @@ keys put it. So:
 Other applications, and Unreal, don't run the sliders: click **Bake to Bones** before you export the
 animation. The joints then carry the whole turn, in their keys.
 
-Body animation doesn't reach Unreal yet: [Export to Unreal](export-to-unreal.md) sends the character,
-its DNA and the face animation. Until body animation export is added, the finger animation stays in
-Blender.
+To send the finger animation to Unreal, use **Bake to Bones**, then
+[Export to Unreal](export-to-unreal.md) with **Body Animation** on.
 
 ## If something doesn't work
 

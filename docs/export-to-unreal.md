@@ -49,7 +49,9 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
        are kept in both.
      - **Extra Bones Part** (on by default): the meshes bound to extra bones go in
        `<name>_extra_part.fbx`, with the same skeleton plus the extra bones, and `<name>.fbx` leaves
-       them and the extra bones out. Off, `<name>.fbx` holds them all.
+       them and the extra bones out. Off, `<name>.fbx` holds them all. With **LOD Files** on, their
+       lower levels go in `<name>_extra_part_LOD1.fbx`, `<name>_extra_part_LOD2.fbx`… With **Selected
+       Meshes Only** and only such meshes selected, there is no `<name>.fbx`.
      - **LOD Files:** each lower level of detail in a file of its own, `<name>_LOD1.fbx`,
        `<name>_LOD2.fbx`…, with the LODs [Make Garment LODs](character-assembler.md#lower-levels-of-detail-for-clothes-make-garment-lods)
        made and the character's LOD meshes; `<name>.fbx` then holds LOD 0 only. Off: the garment LODs
@@ -62,7 +64,8 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
    - **Body Animation** (off by default): `<name>_body_anim.fbx`, the rig's own bone animation from
      **Start** to **End**, the skeleton only, in centimetres. Import it in Unreal as an Animation
      Sequence of the character's skeleton. Joints the rigs drive (twist and corrective joints, the
-     face's joints) are written at rest: Unreal's RigLogic works them out from the others.
+     face's joints) are written at rest: Unreal's RigLogic works them out from the others. With
+     [Body Animation Controls](body-animation-controls.md) on, bake and remove them first.
 3. **Pick the output folder and click Export to Unreal** at the bottom right. The status bar says
    *Wrote … to …*. The export runs the [Ready for Unreal Check](#ready-for-unreal-check) too, with the
    settings you chose: if it finds a problem, it says so, and writes the files all the same.
@@ -261,6 +264,9 @@ For a character named `Ada`, in the folder `/Game/MetaHumanForBlender`, Unreal e
 | `/Game/MetaHumanForBlender/Ada/Ada` | The skeletal mesh, from the character FBX, with its skeleton and physics asset. The head DNA is on it, for RigLogic (the body DNA, for a character without a head). |
 | `/Game/MetaHumanForBlender/Ada/Ada_FaceAnim` | An Animation Sequence on that skeleton, with the `CTRL_expressions_*` face curves. Sending again sets its length to the new curves and removes face curves the new send doesn't have. Curves you added yourself are kept. |
 
+A character with meshes on [extra bones](#extra-bones-in-unreal) also gets `Ada_extra_part`, a skeletal mesh with
+a skeleton of its own: give it an Animation Blueprint as described there.
+
 The files themselves are written to the Unreal project's `Saved/MetaHumanForBlender/<name>/` folder. The panel
 lists what was sent and any warning or error, and Unreal's **Output Log** shows the same.
 
@@ -371,7 +377,8 @@ Blender, bring the animation onto the character, fix it, and export it back.
    - **Body:** each bone with a bone of the same name in the file gets location and rotation keys on
      every frame. The file can be in other units and axes: it is fitted onto the rig by the joints'
      rest positions. Joints the rigs drive (twist and corrective joints, the face's joints) aren't
-     keyed: the rigs work them out from the others.
+     keyed, at any Face Rig LOD: the rigs work them out from the others. A file at another frame rate
+     plays at the same speed, and the scene keeps its own rate.
    - The keys of the channels it keys are replaced; other keys stay.
 4. **Fix the animation:** change the keys in the Graph Editor or the Dope Sheet. For the face, the
    raw attributes are on the `FACIAL_C_FacialRoot` bone.
@@ -381,6 +388,8 @@ Blender, bring the animation onto the character, fix it, and export it back.
 
 What it refuses, with nothing changed:
 
+- a character whose [Body Animation Controls](body-animation-controls.md) hold the body, or that plays
+  its [Hand Range of Motion](hand-range-of-motion.md): both play over the new keys;
 - a file that isn't a face curves file, or holds no curve of this character's face;
 - an FBX with no animation, or whose skeleton shares few joint names with the rig;
 - an FBX whose skeleton isn't the character's at rest: another character's skeleton, or a file

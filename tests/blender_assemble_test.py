@@ -19,6 +19,16 @@ from mfb.blender import assemble as asm, rig  # noqa: E402
 
 args = sys.argv[sys.argv.index("--") + 1:]
 folder, prefix, split = args[0], args[1], "split" in args[2:]
+Path(prefix).parent.mkdir(parents=True, exist_ok=True)
+
+
+results = []
+
+
+def check(label, cond, detail="") -> None:
+    results.append(bool(cond))
+    print(f"[{'PASS' if cond else 'FAIL'}] {label}{f' - {detail}' if str(detail) else ''}")
+
 
 reset_scene()
 mfb.register()
@@ -29,27 +39,36 @@ s.head_dna, s.body_dna, s.name = scan.head, scan.body, "Archetype"
 s.lods[1] = True
 s.combine_skeletons = not split
 bpy.ops.mfb.refresh_meshes()
-print("mesh list:", len(s.meshes), "items, e.g.", [m.name for m in s.meshes][:4])
+check("the mesh list has both LODs of the head and the body", {"head_lod0_mesh", "head_lod1_mesh", "body_lod0_mesh",
+      "body_lod1_mesh"} <= {m.name for m in s.meshes}, len(s.meshes))
 t = time.perf_counter()
-print("assemble:", bpy.ops.mfb.assemble(), f"{time.perf_counter() - t:.1f}s")
+check("Assemble", bpy.ops.mfb.assemble() == {"FINISHED"}, f"{time.perf_counter() - t:.1f}s")
 
 root = bpy.data.collections["Archetype"]
-for c in root.children:
-    print(f"  {c.name}: {len(c.objects)} objects, hidden={bpy.context.view_layer.layer_collection.children['Archetype'].children[c.name].hide_viewport}")
+layers = bpy.context.view_layer.layer_collection.children["Archetype"].children
+shown = {c.name: not layers[c.name].hide_viewport for c in root.children}
+check("a collection per LOD, only LOD 0 shown", shown.get("Archetype_LOD0") and shown.get("Archetype_LOD1") is False,
+      shown)
+check("every mesh of the list is there", sum(1 for o in root.all_objects if "mfb_mesh_index" in o) == len(s.meshes),
+      {c.name: len(c.objects) for c in root.children})
 arms = [o for o in bpy.data.objects if o.type == "ARMATURE" and not o.get("mfb_gui_map")]
-for a in arms:
-    follows = sum(1 for pb in a.pose.bones for c in pb.constraints if c.name == "mfb_follow_body")
-    print(f"  armature {a.name}: {len(a.data.bones)} bones, role={a.get('mfb_role')}, follow constraints={follows}")
-print("units:", bpy.context.scene.unit_settings.length_unit)
+arms = {a.get("mfb_role"): a for a in arms if a.get("mfb_role")}
+follows = {r: sum(1 for pb in a.pose.bones for c in pb.constraints if c.name == "mfb_follow_body")
+           for r, a in arms.items()}
+if split:
+    check("two skeletons, the head's following the body's", set(follows) == {"head", "body"} and follows["head"] > 0
+          and follows["body"] == 0, follows)
+else:
+    check("one skeleton", follows == {"combined": 0}, follows)
 
 # pose the face through the board and render the whole character
-arm = next(o for o in bpy.data.objects if o.get(rig.PROP_RIG))
+arm = next(o for o in bpy.data.objects if o.get(rig.PROP_BOARD_NAME))
 board = bpy.data.objects[arm[rig.PROP_BOARD_NAME]]
 unit = board["mfb_board_unit"]
 board.pose.bones["CTRL_L_mouth_cornerPull"].location.y = unit
 board.pose.bones["CTRL_R_mouth_cornerPull"].location.y = unit
 rig._on_update()
-print("smile applied:", round(max(arm["mfb_wrinkle_maps"].values()), 2) > 0)
+check("a smile on the face board drives the wrinkle maps", max(arm["mfb_wrinkle_maps"].values()) > 0.01)
 
 scene = bpy.context.scene
 cam_data = bpy.data.cameras.new("cam"); cam_data.type = "ORTHO"
@@ -65,5 +84,7 @@ for view, scale, loc, w, h in views:
     scene.render.resolution_x, scene.render.resolution_y = w, h
     scene.render.filepath = f"{prefix}_{view}.png"
     bpy.ops.render.render(write_still=True)
+    check(f"the {view} renders", Path(scene.render.filepath).stat().st_size > 1000)
 bpy.ops.wm.save_as_mainfile(filepath=f"{prefix}.blend")
-print("done")
+print(f"RESULT {sum(results)}/{len(results)} passed")
+sys.exit(0 if all(results) else 1)

@@ -157,6 +157,18 @@ try:
           D.names_in(big, names, on_read=reads.append) == {b"head_edit_5.dna"} and len(reads) >= 3
           and reads == sorted(reads), len(reads))
 
+    # --- letters beyond ASCII: Windows takes É and é for one file name, so a .blend with either uses it
+    other = root / "other_letters"
+    for name in ("\u00c9mile_edit.dna", "\u0410\u043d\u043d\u0430_edit.dna", "\u0130pek_edit.dna", "Zo\u00eb_edit.dna"):
+        write(other / name, b"DNA" + name.encode("utf-8"))
+    write(other / "Scene.blend", blend_bytes("C:/p/\u00e9mile_edit.dna", "//\u0430\u041d\u041d\u0410_EDIT.dna",
+                                             "D:/x/\u0130pek_edit.dna"))
+    res = D.scan(other)
+    check("names with letters beyond ASCII, in another case or the same, are in use", all(
+        status(res, n) == D.IN_USE for n in ("\u00c9mile_edit.dna", "\u0410\u043d\u043d\u0430_edit.dna",
+                                             "\u0130pek_edit.dna")), ascii({f.name: f.status for f in res.files}))
+    check("one no .blend file names is still unused", status(res, "Zo\u00eb_edit.dna") == D.UNUSED_STATUS)
+
     # --- the scan a step at a time
     sc = D.Scanner(folder)
     steps, fractions = 0, []

@@ -15,9 +15,9 @@ from bpy.props import BoolProperty, EnumProperty, IntProperty, PointerProperty, 
 from mathutils import Quaternion
 
 from ..core import hand_rom as H
-from . import body_ui, rig
+from . import body_ui, keying, rig
 
-PROP = "mfb_hand_rom"           # armature: {"action", "previous", "slot", "frame_end", "bones", "start", "end"}
+PROP = keying.PROP_ROM           # armature: {"action", "previous", "slot", "frame_end", "bones", "start", "end"}
 GROUP = "Hand ROM"              # the F-curve group of every key
 HANDS = {"BOTH": ("l", "r"), "LEFT": ("l",), "RIGHT": ("r",)}
 HAND_WORDS = {"BOTH": "both hands", "LEFT": "the left hand", "RIGHT": "the right hand"}
@@ -142,6 +142,9 @@ def make(context, arm, hand: str, step: int, sections) -> dict:
         raise _Refused(str(exc)) from None
     joints = H.joints(poses)
     missing = [j for j in joints if arm.pose.bones.get(j) is None]
+    why = keying.controls_problem(arm, joints)
+    if why:
+        raise _Refused(f"{why}, or turn Wrist off")
     if not poses or missing:
         raise _Refused(f"{arm.name} has no bone {missing[0]}" if missing else "Nothing to key for these options")
 

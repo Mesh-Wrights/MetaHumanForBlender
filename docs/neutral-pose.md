@@ -390,7 +390,9 @@ its body, assembled with its textures.
    takes less and less of the change, and from the band on, none. The texture's own detail (pores,
    paint) stays: each colour channel is made lighter or darker, not painted over. The colours are
    averaged over about 2 cm along the seam, so a detail right at the seam doesn't count.
-5. **Restore** shows the original textures again.
+5. **Restore** shows the original textures again, also after you saved and reopened the file. When Nails and
+   Palms, Hand Detail or the Wrinkle Map Baker painted over the matched texture, restore those first: Restore
+   says which.
 
 Match makes a copy of each texture that changes, `<texture>_neck_matched`, saved in a `textures`
 folder next to the .blend (packed into the .blend if it isn't saved yet), and the material shows

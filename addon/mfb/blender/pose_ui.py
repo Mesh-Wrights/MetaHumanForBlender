@@ -250,7 +250,7 @@ def copy_working_copies(items) -> list[Path]:
         for arm, kind, src in items:
             original_key = ORIGINAL_PROP.format(kind=kind)
             if original_key not in arm:
-                arm[original_key] = arm[KIND_PROP[kind]]
+                record_original(arm, kind, arm[KIND_PROP[kind]])
             paths.append(_new_working_copy(arm, kind))
             parts.append(_temporary(paths[-1], ".part"))
             shutil.copyfile(src, parts[-1])
@@ -366,8 +366,7 @@ def set_drivers_to_target(arm, dna, si, target) -> None:
         x, y, z, w = target[qi * 4:qi * 4 + 4]
         pb = arm.pose.bones.get(joint)
         if pb:
-            pb.rotation_mode = "QUATERNION"
-            pb.rotation_quaternion = Quaternion((w, x, y, z))
+            rig.set_rotation(pb, Quaternion((w, x, y, z)))
 
 
 def driver_target_now(arm, dna, si) -> np.ndarray:
@@ -735,10 +734,11 @@ class MFB_OT_pose_mirror(_PoseOp):
             if other in names:
                 deltas[names.index(other)] = E.mirror_delta(d, rot_axis, trans_axis)
         existing = [p.name for p in dna.rbf.poses]
+        scale = dna.rbf.poses[pose.index].scale         # read first: removing a pose before it moves its index
         if mirror_pose in existing:
             E.remove_pose(dna, existing.index(mirror_pose))
             msi = E.solver_index(dna, mirror_solver)
-        E.add_pose(dna, msi, mirror_pose, target, deltas, scale=dna.rbf.poses[pose.index].scale)
+        E.add_pose(dna, msi, mirror_pose, target, deltas, scale=scale)
         commit(context, f"Mirrored {pose.name} to {mirror_pose} on {mirror_solver}")
         return {"FINISHED"}
 

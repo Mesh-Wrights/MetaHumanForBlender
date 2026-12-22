@@ -13,6 +13,9 @@ Exporter**, then expand **Hat Hair** at its bottom.
 You need the hair as **Curves** objects that grow from the head (their **Surface**, in the Object
 Data properties), and the hat as a mesh, put on the head where it will be worn.
 
+Put a posed character back at rest first, and the hat with it. Hair attached to the head moves with the pose, and
+a groom is made at rest.
+
 ## Make hat hair, step by step
 
 1. **Select the hair and the hat.** Select several hair objects to make a copy of each (the scalp
@@ -72,6 +75,7 @@ move, and no hair goes under the skin.
   its length. That's expected; with Remove Hidden Strands on, most of it is removed anyway.
 - **Hair pokes through the hat between strands.** Hat Hair moves each strand on its own and
   doesn't test strands against each other. Try a bigger Gap.
-- **The copy doesn't follow the face or body.** Hair whose shape comes from modifiers (Blender's
-  hair node groups, a deform modifier) is copied as it is shown, with those modifiers applied. Add
-  them to the copy again if you need them.
+- **"… moves with the posed character …".** The copy would keep the pose. Put the character at rest, then
+  click **Hat Hair** again.
+- **The copy keeps Attach Hair.** It follows the face or body as the original does. Other modifiers (Blender's
+  hair node groups) are applied to the copy's strands.

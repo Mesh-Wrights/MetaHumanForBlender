@@ -227,6 +227,16 @@ def show(context, arm) -> str:
     return note
 
 
+def start_again(arm, obj) -> None:
+    """Forget the hands' rest kept on the body mesh `obj`: the sliders start from the body as it is, at 1."""
+    if PROP_REST in obj:
+        del obj[PROP_REST]
+    group = arm.mfb_hand_shape
+    for g in (group.left, group.right):
+        _set_values(g, H.Shape())
+    group.status = ""
+
+
 def _rest_hands(rest: _Rest, names, parents, now, x_axes) -> dict[str, H.Hand]:
     """The hands as they were at rest: the joints the rest keeps, the others (and the X axes) as the DNA has them."""
     at = np.array(now, np.float64)

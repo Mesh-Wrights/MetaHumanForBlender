@@ -20,6 +20,7 @@ import numpy as np
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty
 
 from ..core import groom_guides as core
+from . import export as gexport
 
 GUIDES_FOR = "mfb_guides_for"       # on a guides object: the hair it was made from
 GUIDES = "mfb_guides"               # on hair: its guides object
@@ -163,9 +164,10 @@ def _store_guides(context, hair, sizes: np.ndarray, world: np.ndarray, radius: f
 
 def write_weights(context, hair, guides_obj) -> int:
     """Store each strand's three nearest guides and their weights on the hair. Returns the number of strands."""
-    dg = context.evaluated_depsgraph_get()
-    hs, hp, _ = read_strands(hair, dg)
-    gs, gp, _ = read_strands(guides_obj, dg)
+    with gexport.as_made([hair, guides_obj]):
+        dg = context.evaluated_depsgraph_get()
+        hs, hp, _ = read_strands(hair, dg)
+        gs, gp, _ = read_strands(guides_obj, dg)
     if not len(gs):
         raise Refused(f"{guides_obj.name} has no curves: make guides first")
     if len(hs) != len(hair.data.curves):
@@ -197,8 +199,8 @@ def clear_weights(hair) -> bool:
 
 def make_guides(context, hair, settings, unit_scale: float, progress=None) -> tuple[object, int, int]:
     """Make (or remake) the guides of one hair object. Returns (guides object, guides, strands)."""
-    dg = context.evaluated_depsgraph_get()
-    sizes, world, radius = read_strands(hair, dg)
+    with gexport.as_made([hair]):
+        sizes, world, radius = read_strands(hair, context.evaluated_depsgraph_get())
     if not len(sizes):
         raise Refused(f"{hair.name} has no strands")
     if settings.mode == "TOTAL":

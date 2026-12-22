@@ -207,10 +207,18 @@ class MFB_OT_refresh_library(bpy.types.Operator):
 
     def execute(self, context):
         s = _settings(context)
+        chosen, filled = s.character, bool(s.head_dna or s.body_dna)
         entries = library_entries(s, refresh=True)
-        if entries and s.character not in {e.path for e in entries}:
-            s.character = entries[0].path
-            select_character(s, entries[0].path)
+        paths = [e.path for e in entries]
+        if paths and (chosen not in paths or not filled):       # the menu shows its first row picked before anyone did
+            chosen = chosen if chosen in paths else paths[0]
+            s.character = chosen
+            select_character(s, chosen)
+        elif paths and s.character != chosen:                   # the menu keeps a row number, and rows were added
+            keep = {k: getattr(s, k) for k in ("head_dna", "body_dna", "textures", "name")}
+            s.character = chosen
+            for k, v in keep.items():
+                setattr(s, k, v)
         self.report({"INFO"}, f"{len(entries)} characters found")
         return {"FINISHED"}
 

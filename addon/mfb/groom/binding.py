@@ -21,7 +21,9 @@ import numpy as np
 from bpy.props import BoolProperty, EnumProperty, PointerProperty, StringProperty
 from mathutils.bvhtree import BVHTree
 
+from ..blender import meshio as MIO
 from ..core import groom_binding as core
+from . import export as gexport
 
 UE_SCRIPT = Path(__file__).resolve().parents[1] / "ue" / core.SCRIPT
 TARGETS = (("FACE", "Face", "The groom attaches to the character's face skeletal mesh (scalp hair, brows, beard)"),
@@ -82,8 +84,20 @@ def made_on(context, b, entries) -> tuple:
     return None, f"The hair has no surface mesh and the scene has {what}: pick the mesh it was made on in Made On"
 
 
-def _world_mesh(obj, depsgraph) -> bpy.types.Mesh:
-    """A new mesh: `obj` as it shows (modifiers, shape keys and pose applied), in world space."""
+def _rest(entries) -> bool:
+    """Whether the groom is written at rest: hair that moves with the character's skin is, whatever its pose."""
+    return gexport.follows_skin([e.obj for e in entries])
+
+
+def _world_mesh(obj, depsgraph, rest: bool = False) -> bpy.types.Mesh:
+    """A new mesh: `obj` as it shows (modifiers, shape keys and pose applied), or with `rest` as it was made (none of
+    them), in world space."""
+    if rest:
+        me = bpy.data.meshes.new_from_object(obj)
+        MIO.set_positions(me, MIO.basis_positions(obj.data))
+        me.transform(obj.matrix_world)
+        me.update()
+        return me
     ev = obj.evaluated_get(depsgraph)
     me = bpy.data.meshes.new_from_object(ev, depsgraph=depsgraph)
     me.transform(ev.matrix_world)
@@ -111,10 +125,10 @@ def roots_world(entries, depsgraph) -> np.ndarray:
     return np.concatenate(out) if out else np.zeros((0, 3))
 
 
-def root_distances(mesh_obj, entries, depsgraph) -> np.ndarray:
-    """Each strand root's distance to the mesh as it shows, in scene units (inf where none is found)."""
+def root_distances(mesh_obj, entries, depsgraph, rest: bool = False) -> np.ndarray:
+    """Each strand root's distance to the mesh as it shows (or at rest), in scene units (inf where none is found)."""
     roots = roots_world(entries, depsgraph)
-    me = _world_mesh(mesh_obj, depsgraph)
+    me = _world_mesh(mesh_obj, depsgraph, rest)
     try:
         if not len(me.polygons):
             return np.full(len(roots), np.inf)
@@ -129,12 +143,13 @@ def root_distances(mesh_obj, entries, depsgraph) -> np.ndarray:
     return out
 
 
-def write_source_fbx(context, mesh_obj, path: Path) -> None:
-    """Write `mesh_obj` as it shows, in world space and centimetres, skinned to a one-bone skeleton (bone "root"),
-    with Export to Unreal's FBX settings, so the mesh lands where the groom does and imports as a skeletal mesh."""
+def write_source_fbx(context, mesh_obj, path: Path, rest: bool = False) -> None:
+    """Write `mesh_obj` as it shows, or at rest as the groom of attached hair is, in world space and centimetres,
+    skinned to a one-bone skeleton (bone "root"), with Export to Unreal's FBX settings, so the mesh lands where the
+    groom does and imports as a skeletal mesh."""
     from ..blender.ctx import set_mode
     from ..blender.export_ue import export_character_fbx
-    me = _world_mesh(mesh_obj, context.evaluated_depsgraph_get())
+    me = _world_mesh(mesh_obj, context.evaluated_depsgraph_get(), rest)
     arm_data = bpy.data.armatures.new("mfb_binding_skeleton")
     arm = bpy.data.objects.new("mfb_binding_skeleton", arm_data)
     ob = bpy.data.objects.new(path.stem[:63], me)
@@ -177,7 +192,10 @@ def check_kit(context, b, entries) -> tuple:
     warnings = []
     if mesh is not None:
         unit = context.scene.unit_settings.scale_length or 1.0
-        far, total, worst = core.root_report(root_distances(mesh, entries, context.evaluated_depsgraph_get()) * unit)
+        rest = _rest(entries)
+        with gexport.as_made([e.obj for e in entries]):
+            gaps = root_distances(mesh, entries, context.evaluated_depsgraph_get(), rest)
+        far, total, worst = core.root_report(gaps * unit)
         note = core.root_message(mesh.name, far, total, worst)
         if note:
             warnings.append(note)
@@ -194,7 +212,7 @@ def write_kit(context, b, entries, abc_path) -> tuple:
     out = abc_path.parent
     written = []
     if b.transfer:
-        write_source_fbx(context, mesh, out / names["source"])
+        write_source_fbx(context, mesh, out / names["source"], _rest(entries))
         written.append(names["source"])
     (out / names["kit"]).write_text(json.dumps(kit, indent=1), encoding="utf-8")
     shutil.copy(UE_SCRIPT, out / names["script"])

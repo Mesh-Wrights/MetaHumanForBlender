@@ -64,7 +64,7 @@ middle is past the next knuckle takes the next joint. The finger is measured on 
 from the joints' line; the ring is centred on the finger, not on that line. The ring's object is moved, turned and
 scaled evenly (its mesh isn't changed), parented to the rig with an Armature modifier. **Refit** sizes the selected
 rings, or all those of a selected rig, again with their options, after Body Shape changes the fingers. Rings are
-exported with the character; body animation from Blender doesn't reach Unreal yet.
+exported with the character.
 **Refit to Character** (under Bind to Body): copies the selected garments, made on one character
 (**From**), onto another character's body (**To**), each vertex at the same distance from the skin, and
 binds the copies to its rig; the garments don't change. Both LOD 0 bodies need the same faces in the same
@@ -116,8 +116,7 @@ over frames in a row, deeper than **Min Depth (mm)** (0.5 mm): the panel lists t
 them, with the depth and the deepest frame. Vertices nearest an open edge are counted apart, never as contacts.
 Clicking a contact goes to its frame and colours its vertices on the body (`MFB Hand Contact`, left out of Export to
 Unreal; the next check removes it). The report is stored on the armature (`mfb_hand_contacts`); the frame and the
-pose are given back. It only reports: fixing means changing the animation, and body animation doesn't reach Unreal
-yet.
+pose are given back. It only reports: fixing means changing the animation.
 **Find Covered Skin** (under Bind to Body): marks the LOD 0 body's skin that the selected garments
 cover, in the vertex group `MFB Hidden Skin` (1 = hidden), for Export to Unreal to write the mask Unreal
 removes it with. Select the whole outfit but its see-through garments, in the rest pose.
@@ -164,7 +163,7 @@ body at rest (Basis, skin weights, finger and toe joints), so any MetaHuman body
 and `<rig> Toenails`, bound to the rig, each nail weighted fully to its last joint (`index_03_l`, `bigtoe_02_l`...),
 with the `MFB Nails` material and the same UVs on every nail (top left half, underside right half, edge along the
 bottom). Making them again replaces those nails in the same object and keeps its material. Export to Unreal writes
-them with the character (Body Only and Selected Meshes Only too); body animation doesn't reach Unreal yet. Check
+them with the character (Body Only and Selected Meshes Only too). Check
 long nails in a fist with the Penetration Report.
 **Garment Atlas** (under Bind to Body): packs the selected garments into one material for Unreal, one
 draw call. Their UV islands go into one square, at the same texels per metre of surface, turned to fit and
@@ -449,7 +448,7 @@ Body**: the body DNA gets the shape.
   little finger come from the hand's rest frames. The character's own action is set aside (kept by the
   add-on) while it plays; **Remove** deletes the animation and gives back that action, the hand
   joints' rotations and the end frame. Run the Penetration Report over its frames to check gloves and
-  rings. Body animation doesn't reach Unreal yet.
+  rings.
 - Each apply writes a working copy of its own, so undo gives back the DNA too.
 
 **Finger Controls** (under Body Shape): **Add Finger Controls** puts sliders on each hand, custom
@@ -463,7 +462,7 @@ with the sliders. The body rig reads the turned joints: the hand's helper joints
 keys them all at the current frame. **Bake to Bones** keys the finger joints on every frame of the
 scene's range with what the sliders give (once, without keys, when nothing of the hands is animated),
 then removes the sliders; do it before exporting the animation. **Remove** takes them off without
-baking. Body animation doesn't reach Unreal yet.
+baking.
 
 **Grip a Prop** (under Body Shape): place the hand on an object, select the object and the character,
 then **Grip**. Each finger picked (thumb, index, middle, ring, pinky) curls toward the palm until its
@@ -474,7 +473,7 @@ the body rig runs and a finger its knuckle bulges take past the Gap opens back t
 starts in the object opens out of it first. **Hand**: the nearer one, or left or right. **Parent Prop
 to Hand** parents the object to the hand bone where it is; **Key** keys the finger joints at the
 current frame. **Release** gives the hand its pose before the grip and the object its parent. One
-frame at a time; fingers don't collide with each other. Body animation doesn't reach Unreal yet.
+frame at a time; fingers don't collide with each other. Gripping another prop with the hand releases the first.
 
 ## Hand Poses
 Pick a pose (Rest, Relaxed, Fist, Point, Open, Pinch, Thumbs Up, Cylinder, Ball or Flat Grip, then
@@ -484,8 +483,7 @@ to key the finger joints' rotations at the current frame. Only the 15 finger joi
 from their rest pose in their own frames, so a pose works on any MetaHuman body; the live body rig
 moves the hand's helper joints. **Save Pose** stores a hand's pose in your pose file
 (`hand_poses.json` in Blender's config folder, or the file picked in the panel); **Remove**,
-**Export Poses** and **Import Poses** (JSON, to share) change that file at once, without undo. For
-animation in Blender: body animation doesn't go to Unreal yet.
+**Export Poses** and **Import Poses** (JSON, to share) change that file at once, without undo.
 
 ## Retarget
 Plays a Mixamo, BVH or mocap clip on the body. Import the clip with **File → Import** (Motion Capture
@@ -521,8 +519,7 @@ Each finger segment scales along its own bone from its knuckle, the palm from th
 follows the joints it is skinned to. Then **Apply Body** (Match Joints and Update Lower LODs on)
 moves the finger joints and updates the lower LODs. The sliders count from the hands the body had
 when one was first moved, also after Apply Body; a sculpt made since is kept. **Reset Hands** puts
-them back to 1. Body animation isn't sent to Unreal yet; animations made for the old hands aren't
-retargeted.
+them back to 1. Animations made for the old hands aren't retargeted.
 
 ## Body Game LOD
 Inside Body Shape. Set **Body LOD** to the level of detail the game shows the body at: the report gives, per body
@@ -531,7 +528,7 @@ MetaHuman body: no finger helper joints, no finger correctives). **Preview** sho
 preview if the character wasn't assembled with it, left out of the export), run by the body rig at that LOD; helper
 joints it doesn't move go to rest. Click it again to go back; every bone gets its pose back. It shares one preview with
 the face's Game LOD (starting one ends the other), and the Expression Editor has the same row for a character with one
-skeleton. Pose Editor edits of the body and Apply Body end it. Body animation doesn't reach Unreal yet.
+skeleton. Pose Editor edits of the body and Apply Body end it.
 
 ## Pose Editor
 - **Unpack RigLogic** for the body (or the neck correctives of the head).
@@ -583,7 +580,7 @@ which reads the joints as the constraints leave them, so the correctives see the
 IK** switch a limb with the pose kept (the slider is the switch: 1 IK, 0 FK; keyed with Auto Keying).
 **Bake and Remove Controls** keys the joints on the scene's frame range in the character's own action, then
 removes the controls; **Remove Controls** removes them without keys. The skeleton and DNA never change, and the
-controls stay out of Export to Unreal, which doesn't write body animation yet. Remove the controls before Body
+controls stay out of Export to Unreal; bake before exporting Body Animation. Remove the controls before Body
 Shape's Apply Body with Match Joints; the Pose Editor's Edit Selected refuses drivers the controls move.
 
 ## Groom Exporter

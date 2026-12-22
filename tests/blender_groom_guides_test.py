@@ -256,6 +256,7 @@ gi.include = True
 hair2 = make_hair("hair_back", [st + np.array([0, 0.25, 0]) for st in strands[:20]], scalp)
 bpy.ops.mfb.groom_refresh()
 h2 = next(it for it in s.items if it.obj == hair2)
+gi = next(it for it in s.items if it.obj == g)           # the refresh made the rows anew
 h2.group_id, h2.include, gi.group_id = 6, True, 6       # group 6 has hair, so only the guide weights' rule refuses
 check("refused: the guides are in another group",
       refused(lambda: bpy.ops.mfb.groom_export(filepath=str(bad)), "group 5") and not bad.exists())

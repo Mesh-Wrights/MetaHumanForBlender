@@ -25,7 +25,7 @@ from mathutils import Matrix
 
 from ..core import retarget as R
 from ..core.skeleton import euler_to_matrix
-from . import rig
+from . import keying, rig
 
 CUSTOM = "CUSTOM"
 _PRESETS = R.presets()
@@ -274,6 +274,9 @@ def _check(context, arm, src) -> None:
         raise _Refused(f"{src.name} isn't in this scene: pick the clip's armature again")
     if rig.baked(arm):
         raise _Refused(rig.baked_message(arm))
+    why = keying.problem(arm)
+    if why:
+        raise _Refused(why)
     for o in context.scene.objects:
         if o.type == "ARMATURE" and o.get(rig.PROP_EDITING):
             raise _Refused(f"Finish editing the pose of {o.name} in the Pose Editor first")

@@ -19,6 +19,8 @@ import bpy
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty,
                        StringProperty)
 
+from mathutils import Quaternion
+
 from . import ctx, rig
 from . import expression_ui as XU
 from . import meshio as MIO
@@ -145,8 +147,7 @@ def _turn_drivers(arm, dna, raw) -> None:
     for joint, (x, y, z, w) in quats.items():
         pb = arm.pose.bones.get(joint)
         if pb is not None:
-            pb.rotation_mode = "QUATERNION"
-            pb.rotation_quaternion = (w, x, y, z)
+            rig.set_rotation(pb, Quaternion((w, x, y, z)))
 
 
 def _held(arm) -> str:
@@ -155,6 +156,8 @@ def _held(arm) -> str:
         owner = _rig_of(arm, part)
         if owner is not None and owner.get(rig.PROP_EDITING):
             return "Finish editing the pose in the Pose Editor first"
+        if owner is not None and rig.baked(owner):
+            return rig.baked_message(owner)
     return ""
 
 

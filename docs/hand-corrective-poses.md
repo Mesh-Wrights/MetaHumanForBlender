@@ -77,8 +77,8 @@ moves on the hand.
 The poses go into the body's DNA, like every Pose Editor edit: **Export to Unreal** writes them in
 `<name>_body.dna`. In Unreal, the body's RigLogic runs them when the hand is posed there.
 
-- **Body animation doesn't go to Unreal yet.** A hand you animate in Blender stays in Blender; in
-  Unreal, the poses work with the hand animation you make there.
+- **They work with any hand animation in Unreal,** made there or sent with **Export to Unreal**'s
+  **Body Animation**.
 - **MetaHuman Creator can't take them back.** **Validate for MetaHuman Creator** warns of added
   poses and solvers: Creator builds its own correctives, so a DNA with new poses is for Unreal,
   not for Creator.

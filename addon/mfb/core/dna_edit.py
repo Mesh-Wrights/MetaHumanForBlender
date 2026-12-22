@@ -190,11 +190,7 @@ def set_joint_column(dna: DNA, control: int, deltas: dict[int, np.ndarray], tole
             attr = int(joint) * ATTRS + k
             rows = np.nonzero(g.output_indices == attr)[0]
             if not len(rows):
-                g.output_indices = np.append(g.output_indices, attr).astype(np.uint16)
-                g.values = np.concatenate([g.values, np.zeros((1, g.values.shape[1]), np.float32)], axis=0)
-                g.lods = np.minimum(g.lods.astype(np.int64) + 1, len(g.output_indices)).astype(np.uint16) \
-                    if len(g.lods) else g.lods
-                row = len(g.output_indices) - 1
+                row = _new_row(g, int(joint), attr)
             else:
                 row = rows[0]
             g.values[row, col] = vals[k]
@@ -203,6 +199,25 @@ def set_joint_column(dna: DNA, control: int, deltas: dict[int, np.ndarray], tole
     _drop_empty_columns(dna, control)
     dna.behavior.joint_row_count = max(dna.behavior.joint_row_count, len(dna.definition.joint_names) * ATTRS)
     update_joint_col_count(dna)
+
+
+def _new_row(g: JointGroup, joint: int, attr: int) -> int:
+    """Add a row of zeros for `attr` to a joint group; returns where. A LOD runs the group's first g.lods[lod] rows,
+    so the row goes in where the last LOD it is for ends: at every LOD the rows that ran still do, and no other
+    starts to. It is for the LODs the joint's other rows run at, all of them for a joint with none."""
+    lods = g.lods.astype(np.int64)
+    mine = np.nonzero(g.output_indices.astype(np.int64) // ATTRS == joint)[0]
+    runs = np.nonzero(lods > mine[0])[0] if len(mine) else []
+    if not len(runs):
+        runs = np.arange(len(lods))
+    row = int(lods[runs].min()) if len(runs) else len(g.output_indices)
+    g.output_indices = np.insert(g.output_indices, row, attr).astype(np.uint16)
+    g.values = np.insert(g.values, row, 0.0, axis=0).astype(np.float32)
+    lods[runs] += 1
+    others = np.setdiff1d(np.arange(len(lods)), runs)
+    lods[others] += lods[others] > row                  # LODs out of order: they keep the rows they had
+    g.lods = lods.astype(np.uint16)
+    return row
 
 
 def _drop_empty_columns(dna: DNA, control: int) -> None:

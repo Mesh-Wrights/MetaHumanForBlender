@@ -297,10 +297,20 @@ def _keep_world(obj, parent, parent_type: str = "OBJECT", parent_bone: str = "")
     obj.matrix_world = world
 
 
+def need_rest(surface) -> None:
+    """Turn Rest Position on on a skin mesh hair moves with, remembering that this did it."""
+    if not surface.add_rest_position_attribute:
+        surface.add_rest_position_attribute = True
+        surface[PROP_REST_BY] = True
+
+
 def _release_rest(surface) -> None:
-    """Turn Rest Position off again on `surface` when Attach turned it on and no attached hair grows from it now."""
+    """Turn Rest Position off again on `surface` when Attach turned it on and no hair that moves with it (attached, or
+    the eyelashes) grows from it now."""
+    from .eyelash import PROP as LASHES
     if surface is not None and surface.get(PROP_REST_BY) and not any(
-            is_attached(o) and o.data.surface == surface for o in bpy.data.objects):
+            o.type == "CURVES" and o.data.surface == surface and (is_attached(o) or LASHES in o)
+            for o in bpy.data.objects):
         surface.add_rest_position_attribute = False
         del surface[PROP_REST_BY]
 
@@ -379,9 +389,7 @@ def attach(context, arm, hairs: list, skin: str = "AUTO") -> tuple[dict, list[st
         before = curves.surface if PROP_ATTACH in hair else None
         curves.surface = mesh_obj
         curves.surface_uv_map = surf_uv = uv_map_of(mesh_obj)
-        if not mesh_obj.add_rest_position_attribute:
-            mesh_obj.add_rest_position_attribute = True
-            mesh_obj[PROP_REST_BY] = True
+        need_rest(mesh_obj)
         _keep_world(hair, mesh_obj)
         muted = {m["name"] for m in state["muted"]}
         for mod in hair.modifiers:                   # one deformer only: Blender's own would move the hair twice
@@ -401,6 +409,21 @@ def attach(context, arm, hairs: list, skin: str = "AUTO") -> tuple[dict, list[st
         hair.update_tag()
         done[hair.name] = key
     return done, notes
+
+
+def moved(hair, src_mesh, dst_mesh, rig_name: str) -> None:
+    """The hair went from one character's skin to another's (Refit Groom): the skin it moves with now holds its rest
+    position, and Detach gives back the new character's parent and surface."""
+    if any(deforms_on_surface(m) for m in hair.modifiers):
+        need_rest(dst_mesh)
+    if is_attached(hair):
+        state = hair[PROP_ATTACH].to_dict()
+        for key in ("surface", "prev_surface", "parent"):
+            if state.get(key) == src_mesh.name:
+                state[key] = dst_mesh.name
+        state["rig"] = rig_name
+        hair[PROP_ATTACH] = state
+    _release_rest(src_mesh)
 
 
 def detach(hairs: list) -> int:

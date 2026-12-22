@@ -79,6 +79,12 @@ try:
         damaged = next(v for v in H.versions(tmp, cid) if v.id == v3.id)
         check("one whose version.json is damaged too", "can't be read" in damaged.problem, damaged.problem)
 
+        kept = H.save(tmp, cid, "Ada", "with layers", {"head": head}, now=1_700_000_500, layers={"a1": 0.5, "b2": 1.0})
+        read = next(v for v in H.versions(tmp, cid) if v.id == kept.id)
+        check("a version keeps which edit layers its head holds", read.layers == {"a1": 0.5, "b2": 1.0}, read.layers)
+        check("one saved without them says it doesn't know", next(
+            v for v in H.versions(tmp, cid) if v.id == v1.id).layers is None)
+
         H.delete(v1)
         check("Delete removes the version and its read-only files", not v1.path.exists()
               and v1.id not in [v.id for v in H.versions(tmp, cid)])

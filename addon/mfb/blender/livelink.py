@@ -16,7 +16,7 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, St
 from mathutils import Matrix
 
 from ..core import livelink as LL
-from . import rig
+from . import keying, rig
 from .build import FOLLOW
 
 GROUP = rig.FACE_ROOT                   # the F-curve group of the raw attributes, as Key Face's
@@ -122,6 +122,8 @@ def problem(arm) -> str:
         return f"{arm.name} has no {rig.FACE_ROOT} bone to hold the face's raw attributes"
     if arm.get(rig.PROP_EDITING) == "head":
         return f"{arm.name}: finish editing the pose in the Pose Editor first"
+    if keying.action_problem(arm):
+        return keying.action_problem(arm)
     for owner in {arm, *(o for o, _ in head_bones(arm).values())}:
         for idb in (owner, owner.data):
             if idb.library is not None or idb.override_library is not None:
@@ -284,8 +286,13 @@ class MFB_OT_live_link_face_import(bpy.types.Operator):
             rests = {name: np.array(owner.data.bones[pb.name].matrix_local.to_3x3())
                      for name, (owner, pb) in bones.items()}
             turns = LL.bone_turns(values, rests)
+            why = next(filter(None, (keying.problem(owner, [pb.name]) for owner, pb in bones.values())), "")
+            if why:
+                self.report({"ERROR"}, f"{why}, or turn Head Turn off")
+                return {"CANCELLED"}
 
         try:
+            rig.drop_life_from_root(arm)        # Raw Attributes starts from the board's values, without the life
             arm[rig.PROP_DRIVE] = "RAW"
             rig.drop_seed_keys(arm)
             count = key_take(arm, frames, raw, turns)

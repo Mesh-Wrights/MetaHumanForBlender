@@ -75,9 +75,8 @@ Don't paint in it: add a colour attribute of your own under another name.
 
 ## In Unreal
 
-The check runs in Blender only, and it changes nothing. Body animation doesn't reach Unreal yet:
-**Export to Unreal** sends the face animation, not the body's. Contacts you fix in the body
-animation stay in Blender for now.
+The check runs in Blender only, and it changes nothing. The contacts you fix in the body's keys go to
+Unreal with **Export to Unreal**'s **Body Animation**.
 
 ## If something doesn't work
 

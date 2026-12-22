@@ -24,7 +24,7 @@ from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, CollectionProperty, IntProperty, PointerProperty, StringProperty
 from mathutils import Matrix
 
-from . import build, game_lod, pose_ui, rig
+from . import build, edit_layers, game_lod, pose_ui, rig
 from . import meshio as MIO
 from .assemble import dna_role
 from .ctx import set_mode
@@ -451,21 +451,35 @@ def _restore_mesh(journal, m: _MeshPlan, remove: list) -> None:
     me.update()
 
 
+def _off(matrix, length: float, want, want_length: float, tol: float) -> bool:
+    """Whether a bone's rest frame is further than `tol` from the wanted one, or turned (TURNED)."""
+    have = np.array(matrix)
+    return bool(np.abs(have[:3, 3] - want[:3, 3]).max() > tol or np.abs(have[:3, :3] - want[:3, :3]).max() > TURNED
+                or abs(length - want_length) > tol)
+
+
 def _restore_bones(journal, arm, rest: dict, tol: float) -> None:
     """Give the armature's bones the rest frames `rest` ({name: (matrix, length)}) where they have moved further than
     `tol` from them or turned (TURNED); the others stay as they are, and bones it doesn't name too."""
-    changed = []
+    changed, moved = [], {}
     with _editing(arm):
         for eb in arm.data.edit_bones:
             if eb.name not in rest:
                 continue
             m, length = rest[eb.name]
-            have = np.array(eb.matrix)
-            if (np.abs(have[:3, 3] - m[:3, 3]).max() > tol or np.abs(have[:3, :3] - m[:3, :3]).max() > TURNED
-                    or abs(eb.length - length) > tol):
-                changed.append((eb.name, eb.matrix.copy(), eb.length))
+            if _off(eb.matrix, eb.length, m, length, tol):
+                was = eb.matrix.copy()
+                changed.append((eb.name, was, eb.length))
                 eb.length = length
                 eb.matrix = Matrix(m.tolist())
+                moved[eb.name] = eb.matrix @ was.inverted()
+        for eb in arm.data.edit_bones:                  # bones added with Extra Bones go with the joint they hang from
+            up = eb.parent if eb.get(rig.PROP_EXTRA) else None
+            while up is not None and up.get(rig.PROP_EXTRA):
+                up = up.parent
+            if up is not None and up.name in moved:
+                changed.append((eb.name, eb.matrix.copy(), eb.length))
+                eb.matrix = moved[up.name] @ eb.matrix
     if changed:
         journal.add(lambda arm=arm, changed=changed: _put_bones(arm, changed))
 
@@ -518,20 +532,30 @@ def restore(context, char: Character, version: H.Version, save_first: bool = Fal
     """Put a version back on the character (see the module). Returns what happened, for the status line; raises
     _Refused when it can't, before anything changed, or the error that stopped it, once everything is given back."""
     plans = _plan(char, version)
+    rests = _rest(char, plans)
+    for a, (rest, tol) in rests.items():
+        if (any(pb.constraints.get(rig.CONTROLLED) is not None for pb in a.pose.bones)
+                and any(_off(b.matrix_local, b.length, *rest[b.name], tol) for b in a.data.bones if b.name in rest)):
+            raise _Refused(f"The joints of {a.name} follow its Body Animation Controls, built for where the joints are "
+                           f"now, and this version has them elsewhere: Bake and Remove Controls first, and add them "
+                           f"again after")
+    shaped = _shaped_hands(char)
     for a in char.armatures:                            # its meshes would be built from the DNA it was started with
         if game_lod.previewing(a):
             game_lod.stop(a)
     saved = ""
     if save_first:
         saved = label(save(char, f"Before restoring {version.time or version.id}"))
-    items = [(p.part.arm, p.part.kind, p.file) for p in plans if p.part.kind is not None]
+    # a part the version has as it is now keeps its file: it wasn't changed, and Keep My Edits must not think it was
+    items = [(p.part.arm, p.part.kind, p.file) for p in plans
+             if p.part.kind is not None and not H.same_bytes(p.file, p.part.path)]
     paths = pose_ui.copy_working_copies(items)
     journal, remove = _Journal(), []
     try:
         for p in plans:
             for m in p.meshes:
                 _restore_mesh(journal, m, remove)
-        for a, (rest, tol) in _rest(char, plans).items():
+        for a, (rest, tol) in rests.items():
             _restore_bones(journal, a, rest, tol)
     except BaseException:
         try:
@@ -541,6 +565,8 @@ def restore(context, char: Character, version: H.Version, save_first: bool = Fal
         raise
     _remove_keys(remove)
     pose_ui.use_working_copies(items, paths)
+    _hands_start_again(shaped, any(kind == "body" for _a, kind, _f in items))
+    off = edit_layers.restored(char.parts["head"].arm, version.layers, version.time) if "head" in char.parts else 0
     for a in char.armatures:
         try:
             rig.update_rig(a, force=True)
@@ -548,7 +574,24 @@ def restore(context, char: Character, version: H.Version, save_first: bool = Fal
             print(f"[mfb] {a.name}: the rig didn't run after the restore: {exc}")
     _refresh_editors(context, char)
     done = f"Restored {label(version)}"
+    if off:
+        done += f"; {off} edit layer{'s' if off != 1 else ''} it doesn't have {'are' if off != 1 else 'is'} off now"
     return f"{done} (the state before it saved as {saved})" if saved else done
+
+
+def _shaped_hands(char: Character) -> list:
+    """[(armature, body mesh, its Basis)] for the bodies Hand Shape keeps the hands' rest on."""
+    from . import hand_shape_ui
+    return [(o.parent, o, MIO.basis_positions(o.data)) for o in char.meshes("body") if hand_shape_ui.PROP_REST in o]
+
+
+def _hands_start_again(shaped, body_changed: bool) -> None:
+    """Hand Shape's sliders start from the body the version has, at 1: the rest they started from was of the body
+    before, and against it the version's hands would look like a sculpt."""
+    from . import hand_shape_ui
+    for arm, obj, before in shaped:
+        if body_changed or not np.array_equal(before, MIO.basis_positions(obj.data)):
+            hand_shape_ui.start_again(arm, obj)
 
 
 def _refresh_editors(context, char: Character) -> None:
@@ -572,7 +615,8 @@ def save(char: Character, note: str) -> H.Version:
         if not Path(part.path).is_file():
             raise _Refused(f"The {role} DNA of {char.name} ({part.path}) is missing")
         files[role] = part.path
-    return H.save(folder, character_id(char, create=True), char.name, note, files)
+    layers = edit_layers.held(char.parts["head"].arm) if "head" in char.parts else None
+    return H.save(folder, character_id(char, create=True), char.name, note, files, layers=layers)
 
 
 # --------------------------------------------------------------------------- the list

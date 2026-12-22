@@ -39,6 +39,7 @@ class Version:
     files: dict[str, str] = field(default_factory=dict)     # role: file name in the version's folder
     size: int = 0                   # bytes on disk
     problem: str = ""               # why it can't be restored, or ""
+    layers: dict[str, float] | None = None      # {edit layer id: how much of it the head DNA holds}; None: not known
 
     @property
     def id(self) -> str:
@@ -73,6 +74,8 @@ def _read(folder: Path) -> Version:
         data = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
         v.note, v.time, v.name = str(data.get("note", "")), str(data.get("time", "")), str(data.get("name", ""))
         v.files = {str(k): str(f) for k, f in dict(data["files"]).items()}
+        if data.get("layers") is not None:
+            v.layers = {str(k): float(x) for k, x in dict(data["layers"]).items()}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         v.problem = f"its {MANIFEST} can't be read ({exc})"
     v.size = sum(f.stat().st_size for f in folder.iterdir() if f.is_file())
@@ -121,8 +124,9 @@ def _remove(path: Path) -> None:
 
 
 def save(blend_folder: str | Path, character_id: str, name: str, note: str, files: dict[str, str | Path],
-         now: float | None = None) -> Version:
-    """Save a version: a copy of each DNA file of `files` ({role: path}), with `note`. All or nothing: if a file can't
+         now: float | None = None, layers: dict[str, float] | None = None) -> Version:
+    """Save a version: a copy of each DNA file of `files` ({role: path}), with `note` and the edit layers the head
+    DNA holds (`layers`, {id: how much}). All or nothing: if a file can't
     be copied, nothing is left behind and the error is raised."""
     if not files:
         raise ValueError("No DNA file to save")
@@ -154,6 +158,8 @@ def save(blend_folder: str | Path, character_id: str, name: str, note: str, file
             if (part / names[role]).stat().st_size != Path(src).stat().st_size:
                 raise OSError(f"The copy of {src} is incomplete")
         manifest = {"note": note, "time": time.strftime("%Y-%m-%d %H:%M:%S", stamp), "name": name, "files": names}
+        if layers is not None:
+            manifest["layers"] = layers
         (part / MANIFEST).write_text(json.dumps(manifest, indent=1), encoding="utf-8")
         for f in part.iterdir():
             os.chmod(f, stat.S_IREAD)                   # never written again

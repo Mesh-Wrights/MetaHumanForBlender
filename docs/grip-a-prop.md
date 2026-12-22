@@ -63,8 +63,10 @@ release at a later one. With **Hand** on **Nearest**, it opens every hand that g
   palm. Leave the fingers that have nothing to hold off.
 - **The thumb curls the way it is bent.** It doesn't turn across the palm to oppose the fingers: pose
   `thumb_01` across the palm first for a grip that needs it, then **Grip** with the thumb on.
-- **Body animation doesn't reach Unreal yet.** A keyed grip plays in Blender. Exporting the body's
-  animation to Unreal isn't part of [Export to Unreal](export-to-unreal.md) yet.
+- **One prop per hand.** Gripping another prop with the same hand releases the first: it gets its
+  parent back and stays where it is.
+- **In Unreal:** a keyed grip goes with [Export to Unreal](export-to-unreal.md)'s **Body Animation**.
+  The prop isn't part of it: attach it to the hand in Unreal.
 
 ## If something doesn't work
 

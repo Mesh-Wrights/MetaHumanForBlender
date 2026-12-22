@@ -15,9 +15,14 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 from ..core import hat_hair as H
+from . import export as gexport
 
 SUFFIX = "_hat"
+PROP_GROW = "mfb_grow"  # grow.PROP_GROW
 RAY_START_MM = 2.0      # rays to the hat start this far under the skin, so a hat lying on it is still found
+
+
+POSED_MM = 1.0          # hair that moves with the skin by more than this is posed: the copy would keep the pose
 
 
 class Refused(Exception):
@@ -197,9 +202,22 @@ def _bake(context, obj, name: str):
     return cd, left
 
 
-def make_copy(context, hair, world, hidden=None):
+def _posed(context, hairs, mm: float) -> list[str]:
+    """The hair objects that show away from where they were made: they move with a posed character."""
+    def points():
+        return [read_strands(context, h)[1] for h in hairs]
+    with gexport.every_strand(hairs):
+        shown = points()
+        with gexport.as_made(hairs):
+            rest = points()
+    return [h.name for h, a, b in zip(hairs, shown, rest)
+            if a.shape == b.shape and len(a) and np.linalg.norm(a - b, axis=1).max() * mm > POSED_MM]
+
+
+def make_copy(context, hair, world, hidden=None, held=()):
     """`<hair>_hat`: a copy of the hair object with the strands at `world` (P, 3); without the strands `hidden`
-    (C,) bool if given. Linked where the hair is. Returns (copy, notes)."""
+    (C,) bool if given. Linked where the hair is. `held`: the names of modifiers turned off while the hair is read
+    (gexport.as_made), which the copy keeps, on. Returns (copy, notes)."""
     notes = []
     name = hair.name + SUFFIX
     if _baked(hair):
@@ -213,7 +231,12 @@ def make_copy(context, hair, world, hidden=None):
     copy.data = data
     copy.name = name
     if _baked(hair):
-        copy.modifiers.clear()                              # their work is in the copy's strands now
+        for m in [m for m in copy.modifiers if m.name not in held]:
+            copy.modifiers.remove(m)                        # their work is in the copy's strands now
+    for name in held:
+        copy.modifiers[name].show_viewport = True
+    if PROP_GROW in copy:
+        del copy[PROP_GROW]                                 # growing the style again replaces the hair, not this copy
     mw = np.array(hair.matrix_world, np.float64)
     local = (np.asarray(world, np.float64) - mw[:3, 3]) @ np.linalg.inv(mw[:3, :3]).T
     data.position_data.foreach_set("vector", local.astype(np.float32).ravel())
@@ -230,8 +253,8 @@ def _list_copy(context, hair, copy) -> None:
     one file, the two would make one groom."""
     from . import ui as gui
     s = context.scene.mfb_groom
+    gui.refresh(context)                                    # makes the rows anew: look for them after it
     orig = next((it for it in s.items if it.obj == hair), None)
-    gui.refresh(context)
     it = next((it for it in s.items if it.obj == copy), None)
     if it is None:
         return
@@ -245,7 +268,27 @@ def _list_copy(context, hair, copy) -> None:
 
 def run(context, hairs, hat, scalp_obj, opts: H.Options, remove_hidden: bool):
     """Hat Hair on each hair. Returns ([(hair, copy, core result, removed)], notes). Refused if no hair is under the
-    hat: nothing is made then."""
+    hat, or if hair is posed with its character (a groom is made at rest): nothing is made then."""
+    posed = _posed(context, hairs, mm_per_unit(context))
+    if posed:
+        raise Refused(f"{', '.join(posed)} moves with the posed character, and the copy would keep the pose: put the "
+                      f"character (and the hat) at rest first")
+    shown = {h.name: [m.name for m in h.modifiers if m.show_viewport] for h in hairs}
+    with gexport.as_made(hairs):
+        held = {h.name: [n for n in shown[h.name] if not h.modifiers[n].show_viewport] for h in hairs}
+        done, notes = _run(context, hairs, hat, scalp_obj, opts, remove_hidden, held)
+    for hair, copy, _res, _removed in done:
+        _list_copy(context, hair, copy)
+        hair.hide_set(True)
+    for o in context.selected_objects:
+        o.select_set(False)
+    for _hair, copy, _res, _removed in done:
+        copy.select_set(True)
+    context.view_layer.objects.active = done[0][1]
+    return done, notes
+
+
+def _run(context, hairs, hat, scalp_obj, opts: H.Options, remove_hidden: bool, held: dict):
     mm = mm_per_unit(context)
     wm = context.window_manager
     hat_pts, hat_tris = _triangles(context, hat)
@@ -279,19 +322,11 @@ def run(context, hairs, hat, scalp_obj, opts: H.Options, remove_hidden: bool):
                 notes.append(f"every strand of {hair.name} is under the hat: kept them all, as a groom needs "
                              "strands")
                 hidden = None
-            copy, more = make_copy(context, hair, res.points, hidden)
+            copy, more = make_copy(context, hair, res.points, hidden, held[hair.name])
             notes += more + [f"{hair.name}: {n}" for n in res.notes]
             done.append((hair, copy, res, int(hidden.sum()) if hidden is not None else 0))
     finally:
         wm.progress_end()
-    for hair, copy, _res, _removed in done:
-        _list_copy(context, hair, copy)
-        hair.hide_set(True)
-    for o in context.selected_objects:
-        o.select_set(False)
-    for _hair, copy, _res, _removed in done:
-        copy.select_set(True)
-    context.view_layer.objects.active = done[0][1]
     return done, notes
 
 
