@@ -89,6 +89,9 @@ jobs:
       - name: Wrap maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/wrap_core_test.py
+      - name: Eyes and Mouth Fit maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/eye_mouth_fit_core_test.py
       - name: Garment Refit maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/refit_core_test.py

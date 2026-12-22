@@ -8,6 +8,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves.
 3. **Expression Editor**, one page per tab:
    - [**Neutral Pose**](neutral-pose.md): reshape the face at rest; joints and lower LODs follow.
+     [Check the eyes and the mouth](neutral-pose.md#check-the-eyes-and-the-mouth): lids on the eyeballs, lips over
+     the teeth.
    - [**Expression Poses**](expression-poses.md): change how each expression moves the face.
    - [**Skin Weights**](skin-weights.md): paint how much each face joint moves the skin.
    - [**Joints Matching**](joints-matching.md): fit the joints to the face, and copy joint motion
