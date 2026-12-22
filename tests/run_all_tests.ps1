@@ -89,6 +89,8 @@ Run-Suite "Penetration maths" { & $py tests\penetration_core_test.py }
 Run-Suite "Penetration Report (Blender)" { & $blender -b --factory-startup --python tests\blender_penetration_test.py -- $arch "$out\penetration" }
 Run-Suite "Push Out maths" { & $py tests\pushout_core_test.py }
 Run-Suite "Push Out (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_pushout_test.py -- $arch "$out\pushout" }
+Run-Suite "Layer Check maths" { & $py tests\layers_core_test.py }
+Run-Suite "Layer Check (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_layers_test.py -- $arch "$out\layers" }
 Run-Suite "Hidden Skin maths" { & $py tests\hidden_skin_core_test.py }
 Run-Suite "Hidden Skin (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_hidden_skin_test.py -- $arch "$out\hidden_skin" }
 Run-Suite "Garment Refit maths" { & $py tests\refit_core_test.py }

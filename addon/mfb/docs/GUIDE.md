@@ -67,6 +67,17 @@ its colour attribute are refreshed. For meshes bound with Bind to Body (one Arma
 linear skinning) or not bound at all (current frame only); any other is left out, by name, and the rest
 are pushed (the reasons are in the Info log). With Subdivision or Solidify off in the viewport, the mesh
 itself is pushed: what they render around it can still go under.
+**Layer Check** (under Bind to Body): select the inner garments, then the outer one last (active). Finds the
+inner vertices that poke out through the outer garment, at the current frame or over a **Frame Range**: how
+many, the furthest one in mm and its frame, stored on the outer garment (`mfb_layer_report`); optionally
+colours the inner garments (`MFB Layer Check`, left out of Export to Unreal). The outer garment's faces must
+face out; where it doesn't cover a vertex (past its hem, cuffs or open front) the vertex is uncovered, not
+checked, unless it lies beside the cloth within 45 degrees of its normal. An outer garment inside out, or the
+selection the wrong way round, is refused, and so is a Solidify on it. **Push In**: Push Out's move against the
+outer garment turned inside out: the inner vertices that poke out go back under it by **Gap (mm)**, the cloth
+around with them; **Move: Outer Garment** moves the outer garment out over them instead. What moves must be a
+garment Push Out can push; the other is read as it shows (shape keys included). The layers are measured again
+for the report; one undo step.
 **Find Covered Skin** (under Bind to Body): marks the LOD 0 body's skin that the selected garments
 cover, in the vertex group `MFB Hidden Skin` (1 = hidden), for Export to Unreal to write the mask Unreal
 removes it with. Select the whole outfit but its see-through garments, in the rest pose.
