@@ -140,6 +140,8 @@ Surface and width go to the other character, in its units (metres or centimetres
 - **"No grooms chosen for export".** Tick at least one row in the list.
 - **"Group ID … has only guide curves".** Give the guides the same group ID as the hair they
   guide.
+- **The groom doesn't follow the face or body in Unreal.** It needs a Groom Binding: tick
+  **Binding** and see [Groom Binding](groom-binding.md).
 - **"&lt;object&gt;: no radius attribute, using 0.10 mm".** The hair has no width of its own; set
   **Default Width (mm)** to the width you want.
 - **"… no surface with UVs, root UVs set to 0".** Give the hair a surface mesh with UVs (the hair

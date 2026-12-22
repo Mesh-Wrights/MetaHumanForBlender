@@ -74,6 +74,9 @@ jobs:
       - name: Unreal face curves script
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/face_curves_script_test.py
+      - name: Groom Binding Kit
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/groom_binding_core_test.py
       - name: Normals maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/normals_core_test.py

@@ -12,6 +12,7 @@ from . import attach as gattach
 from . import check as gcheck
 from . import export as gexport
 from . import presets
+from . import binding as gbinding   # the Binding sub-panel and Export Groom's kit
 
 
 SKINS = (("AUTO", "Auto", "The head or the body: whichever most of the hair's roots are nearest"),
@@ -183,6 +184,7 @@ class MFB_OT_groom_export(bpy.types.Operator, ExportHelper):
                 self.report({"WARNING"}, found)
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        gbinding.after_export(self, context, entries_from_settings(s), self.filepath)
         for w in rep.warnings:
             self.report({"WARNING"}, w)
         if found:
@@ -348,9 +350,11 @@ def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.mfb_groom = PointerProperty(type=MFB_GroomSettings)
+    gbinding.register()                 # after MFB_PT_groom, its sub-panel's parent
 
 
 def unregister():
+    gbinding.unregister()
     del bpy.types.Scene.mfb_groom
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
