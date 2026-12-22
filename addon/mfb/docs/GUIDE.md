@@ -258,6 +258,19 @@ Unreal's groom attributes (cm, Y-up by default). Every strand carries its group'
 Guides must share a group ID with the hair they guide: Unreal does not import a group of guides
 on their own, so the exporter refuses that.
 
+**Refit Groom** moves the selected hair with the skin it grows from: after the head or the body changed
+shape (Neutral From Mesh, Any Topology, Apply Neutral, Body Shape), with **From** set to *Skin As It Was*
+and the DNA file the skin had, or onto another character of the same topology (*Another Character*). The
+skin is the LOD 0 head, or the LOD 0 body for body hair (**Skin**: Auto takes the hair's Surface), at rest.
+Each root keeps its place on the skin, by its surface UV or its nearest point, and its height above it;
+each strand turns with the skin around its root, then, over **Follow Skin For** (30 mm), with the whole
+head, so long hair moves as one piece. Segments keep their lengths. Points that end up under the skin are
+lifted out to **Lift Gap** (0.2 mm); points that were under it before stay. Between characters the hair's
+parent, Surface and widths go to the other character, in its units. **Result**: Replace, or a copy to
+compare. The hair records the DNA it was refit to, which From offers next time; without one, the DNA the
+character was assembled from. Roots more than 5 mm from the skin move with the whole head, and the status
+bar says how many.
+
 ## Export to Unreal
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and
 `mfb_import_face_curves.py`. In Unreal, select the Animation Sequence (only that one: the script changes and

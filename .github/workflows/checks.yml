@@ -92,6 +92,9 @@ jobs:
       - name: Garment Refit maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/refit_core_test.py
+      - name: Groom Refit maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/groom_refit_core_test.py
       - name: Mirror maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/mirror_core_test.py
@@ -176,6 +179,9 @@ jobs:
       - name: Refit to Character
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_refit_test.py
+      - name: Refit Groom
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_refit_test.py
       # starts Blenders of its own: one per file of a batch, and one with the extension built and installed
       - name: Batch Export
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
