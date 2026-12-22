@@ -5,7 +5,8 @@ the finger and toe joints, its UVs, and the joints of its rig at rest. Apply rea
 (the original: Apply never paints over its own earlier result), paints a copy, and saves it next to the .blend
 (textures/<material>_nails_basecolor.png) or packs it into an unsaved one. The body material shows it through the
 image node Transfer Texture's machinery adds and records (texture_transfer._plug), so the base colour texture itself
-is never changed, and Restore gives it back.
+is never changed, and Restore gives it back. When Hand Detail or Neck Seam Match changes the texture under the nails,
+the nails are painted again over the new one with the settings of the last Apply, which the material records (repaint).
 
 Gloss: the polish cover is saved too (textures/<material>_nails_mask.png, Non-Color), and drives a Mix node between
 the material's own Roughness and the polish's (1 - Gloss) into the Principled BSDF's Roughness. That is Blender's
@@ -17,7 +18,9 @@ whose output fed Roughness before (marked `mfb_nails_from`), which Restore links
 """
 from __future__ import annotations
 
+import json
 import uuid
+from types import SimpleNamespace
 
 import bpy
 import numpy as np
@@ -31,7 +34,7 @@ from . import texture_marks as TM
 from . import texture_transfer as TT
 from .look import own_material
 
-PROP = TM.NAILS            # on the body material: what Apply made; on its gloss nodes: "<token>:<role>"
+PROP = TM.NAILS               # on the body material: what Apply made; on its gloss nodes: "<token>:<role>"
 FROM = PROP + "_from"         # on the node whose output fed Roughness before Apply
 IMAGE_NODE = "MFB Nails Base Color"
 SUFFIX_COLOUR = "_body_basecolor.png"
@@ -75,6 +78,10 @@ class MFB_NailsState(bpy.types.PropertyGroup):
     strength: FloatProperty(name="Strength", subtype="FACTOR", min=0.0, max=1.0, default=0.3,
                             description="How far the palms and soles move towards the tint. The skin's detail stays")
     status: StringProperty()
+
+
+SETTINGS = ("fingernails", "toenails", "style", "colour", "colour2", "coverage", "tip", "gloss", "accent", "palms",
+            "soles", "tint", "strength")
 
 
 def _st(context) -> MFB_NailsState:
@@ -244,6 +251,77 @@ def _new_image(name, rgb_or_grey, colour: bool):
     return img
 
 
+def _paint(mat, data, image, st, made: list) -> tuple:
+    """(the painted base colour, its polish mask, where it was saved, core.nails' stats) of nails and palms painted
+    over the image `image`. Both images are new, saved and added to `made`; the material isn't changed."""
+    w, h = image.size
+    if not w or w != h:
+        raise Refused(f"{image.name} is {w} x {h}: the body's base colour texture must be square, and found")
+    rgb, cover, stats = NL.paint(TT._image_rgb(image, h, w), data, settings(st))
+    if not stats["nails"] and not stats["palms"] and not stats["soles"]:
+        raise Refused(f"No nail, palm or sole found on the body of {mat.name}: nothing was painted")
+    size = min(h, MAX_MASK)
+    if size != h:
+        cover = T.resample(cover[..., None], size, size)[..., 0]
+    out = _new_image(f"{mat.name}_nails_basecolor", rgb, True)
+    made.append(out)
+    del rgb
+    mask = _new_image(f"{mat.name}_nails_mask", cover, False)
+    made.append(mask)
+    try:
+        where = TT._save(out)
+        TT._save(mask)
+    except (OSError, RuntimeError) as exc:
+        raise Refused(f"Couldn't save the painted texture: {exc}") from exc
+    return out, mask, where, stats
+
+
+def _show(mat, out, mask, st) -> None:
+    """Show painted nails in the material, and record what they were painted with."""
+    TT._plug(mat, out)
+    node = TT._parts(mat)["owned"]["image"]
+    node.name = node.label = IMAGE_NODE
+    old = dict(mat[PROP]) if mat.get(PROP) is not None else {}
+    token = old.get("token") or uuid.uuid4().hex[:12]
+    values = {k: v if isinstance(v := getattr(st, k), (bool, str, float)) else list(v) for k in SETTINGS}
+    mat[PROP] = {**{k: v for k, v in old.items() if k == "from_socket"}, "token": token, "image": out.name,
+                 "mask": mask.name, "style": st.style, "settings": json.dumps(values)}
+    _gloss(mat, token, mask, 1.0 - st.gloss)
+
+
+def _painted_body(mat):
+    """(the armature, the LOD 0 body) of the character whose body has this material."""
+    for arm in bpy.data.objects:
+        if arm.type == "ARMATURE":
+            body, _ = PB._lod0([arm], "body")
+            if body is not None and own_material(body) == mat:
+                return arm, body
+    raise Refused(f"{mat.name}: the body its nails and palms were painted for is gone: Restore them under Nails and "
+                  f"Palms first")
+
+
+def check_repaint(mat) -> None:
+    """Raises Refused when the nails of a material can't be painted again over another texture (repaint)."""
+    over = TM.done_over_nails(TT._parts(mat)["owned"]["image"])
+    if over:
+        raise Refused(f"{mat.name}: an older version of the add-on put the result of {over} over the painted nails and "
+                      f"palms. Restore it there first, then do this again")
+    if "settings" not in mat[PROP]:
+        raise Refused(f"{mat.name}: its nails and palms were painted by an older version of the add-on. Click Apply "
+                      f"under Nails and Palms once more first, or Restore")
+    _painted_body(mat)
+
+
+def repaint(mat, image, made: list):
+    """Paint a material's nails and palms again as they were, over another image than now (Hand Detail's, Neck Seam
+    Match's, or the original). Returns the function that shows them; until then nothing is changed. New images are
+    added to `made`. Raises Refused when it can't."""
+    check_repaint(mat)
+    st = SimpleNamespace(**json.loads(mat[PROP]["settings"]))
+    out, mask, _, _ = _paint(mat, body_data(*_painted_body(mat)), image, st, made)
+    return lambda: _show(mat, out, mask, st)
+
+
 def apply(context, arm, st) -> dict:
     """Paint the body's base colour as the panel says. Returns what to report; raises Refused with nothing changed."""
     if arm is None:
@@ -266,7 +344,7 @@ def apply(context, arm, st) -> dict:
             "Restore Base Colour", "Restore"))
     if state == "valid" and mat.get(PROP) is None:
         raise Refused(f"{mat.name} shows a texture Transfer Texture made: restore its base colour first")
-    over = TM.done_over(TT._parts(mat)["owned"]["image"]) if state == "valid" else ""
+    over = TM.done_over_nails(TT._parts(mat)["owned"]["image"]) if state == "valid" else ""
     if over:
         raise Refused(f"{over} was made over the painted nails and palms, and applying them again would wipe it: "
                       f"restore it there, Apply here, then do it again")
@@ -275,48 +353,20 @@ def apply(context, arm, st) -> dict:
         raise Refused(f"{mat.name} has no base colour texture to paint on: assemble the body with Textures on")
     if "Roughness" not in bsdf.inputs:
         raise Refused(f"{mat.name}'s Principled BSDF has no Roughness input")
-    w, h = base.image.size
-    if not w or w != h:
-        raise Refused(f"{base.image.name} is {w} x {h}: the body's base colour texture must be square, and found")
     data = body_data(arm, body)
     wm = context.window_manager
-    wm.progress_begin(0, 3)
+    wm.progress_begin(0, 2)
+    made: list = []
     try:
         wm.progress_update(1)
-        rgb, cover, stats = NL.paint(TT._image_rgb(base.image, h, w), data, settings(st))
-        wm.progress_update(2)
-        if not stats["nails"] and not stats["palms"] and not stats["soles"]:
-            raise Refused(f"No nail, palm or sole found on {body.name}: nothing was painted")
-        size = min(h, MAX_MASK)
-        if size != h:
-            cover = T.resample(cover[..., None], size, size)[..., 0]
-        out = _new_image(f"{mat.name}_nails_basecolor", rgb, True)
-        del rgb
-        mask = _new_image(f"{mat.name}_nails_mask", cover, False)
-        made = [out, mask]
-        try:
-            where = TT._save(out)
-            TT._save(mask)
-            rec = mat.get(PROP)
-            token = rec.get("token") if rec is not None else None
-            TT._plug(mat, out)
-        except Refused:
-            for img in made:
-                bpy.data.images.remove(img)
-            raise
-        except (OSError, RuntimeError) as exc:
-            for img in made:
-                bpy.data.images.remove(img)
-            raise Refused(f"Couldn't save the painted texture: {exc}") from exc
+        out, mask, where, stats = _paint(mat, data, base.image, st, made)
+        _show(mat, out, mask, st)
+    except Refused:
+        for img in made:
+            bpy.data.images.remove(img)
+        raise
     finally:
         wm.progress_end()
-    node = TT._parts(mat)["owned"]["image"]
-    node.name = node.label = IMAGE_NODE
-    token = token or uuid.uuid4().hex[:12]
-    keep = dict(mat[PROP]) if mat.get(PROP) is not None else {}
-    mat[PROP] = {**{k: v for k, v in keep.items() if k == "from_socket"}, "token": token, "image": out.name,
-                 "mask": mask.name, "style": st.style}
-    _gloss(mat, token, mask, 1.0 - st.gloss)
     return {"image": out.name, "where": where, "body": body.name, **stats}
 
 

@@ -48,9 +48,9 @@ the earlier polish doesn't add up.
 **Restore** removes the added nodes and shows the original texture and roughness again. The painted
 images stay in the file and on disk. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes an Apply or a Restore too.
 
-Neck Seam Match and [Hand Detail](hand-detail.md) can lie over or under the nails in the same texture. **Apply**
-again keeps what Hand Detail painted over them. Restore them in the reverse order, the last one first: a Restore
-out of order says which one goes before it.
+Neck Seam Match and [Hand Detail](hand-detail.md) change the texture under the nails. When you use or restore them
+after an Apply, the nails are painted again on top, as they were. So the order doesn't matter, and **Restore** here
+keeps what the other two did.
 
 ## In Unreal
 
@@ -86,6 +86,8 @@ archetype and a MetaHuman Creator export) share one LOD 0 layout: 30,455 vertice
   joints, including the `_03_in` joints on the palm side of the last knuckles.
 - **"The nodes Nails and Palms added … were changed".** A node it added was copied or rewired.
   Click **Restore**, then **Apply**.
+- **"… was made over the painted nails and palms".** An older version of the add-on put a neck match or painted
+  hands over the nails. Restore it where the message says, click **Apply**, then do it again.
 - **Some nails aren't painted.** The warning names them: that digit has no skin weighted to its
   joints, or the body was edited there. Assemble the body again.
 - **The painted texture is gone after moving the .blend file.** It is in the `textures` folder next

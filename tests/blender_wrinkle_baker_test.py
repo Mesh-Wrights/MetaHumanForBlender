@@ -217,7 +217,9 @@ try:
     is_deep = layers["head_cm1_color"].image.is_float
     r = run(bpy.ops.mfb.wrinkle_bake)
     from_deep = pixels(layers["head_cm1_color"].image)[..., :3]
-    check("the same colours from a 16-bit colour map", is_deep and r == {"FINISHED"}
+    from_deep = np.where(from_deep <= 0.0031308, from_deep * 12.92, 1.055 * from_deep ** (1 / 2.4) - 0.055)
+    check("the same colours from a 16-bit colour map, in 16 bits", is_deep and r == {"FINISHED"}
+          and layers["head_cm1_color"].image.is_float
           and np.abs(from_deep - col).max() < 3 / 255, f"off by {np.abs(from_deep - col).max() * 255:.1f}/255")
 
     r = run(bpy.ops.mfb.wrinkle_restore)

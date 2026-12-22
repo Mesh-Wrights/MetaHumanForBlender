@@ -32,7 +32,8 @@ hair curves on the character with Principled Hair BSDF (Cycles) in their materia
 EEVEE; eye shell, eye edge and cartilage hidden. Each slot's own material comes back on Simple, unless it was
 changed meanwhile (then it stays, named). **Light Setup**: Studio, Outdoor or Dark lights (collection `MFB
 Unreal Look Lights`) and a world of their own, with the ACES view transform (Unreal's tonemapper matches ACES)
-and exposure 0; **Scene** gives back the world and colour settings and removes them. Also as **Unreal Look**
+and exposure 0; **Scene** gives back the world and colour settings and removes them (not your own objects in that
+collection). The tools that change textures ask for Simple first. Also as **Unreal Look**
 under Advanced → Build. It approximates: the export has no specular, roughness, fuzz or scatter maps, so those
 are fixed values; Unreal's eye refraction is a coat and a bump here. Slower than the simple look in EEVEE: use
 Simple while sculpting.
@@ -131,7 +132,8 @@ the body's base colour texture: `<material>_nails_basecolor.png` in `textures/` 
 material shows through an added node. The nails are found on the character's own LOD 0 body at each Apply, from its
 finger and toe joints, skin weights and UVs; nothing comes from Epic's textures. **Coverage**, **Tip** and **Accent
 Nails** shape the polish; **Gloss** sets its roughness in Blender through the nail mask
-(`<material>_nails_mask.png`). Each Apply paints from the original texture. **Restore** removes the added nodes;
+(`<material>_nails_mask.png`). Each Apply paints from the original texture. When Neck Seam Match or Hand Detail
+changes that one, the nails are painted again on top. **Restore** removes the added nodes;
 `Body_Basecolor` is never overwritten. Export to Unreal writes the painted texture and the mask beside the FBX:
 the colour reaches Unreal, the gloss doesn't.
 
@@ -277,7 +279,8 @@ original. Shapes, joints or poses you added, twist/swing setups and Pose Editor 
   of the body's texture (or the head's, with its wrinkle colour maps, or both halfway) by a gain per
   colour channel, the whole difference at the seam fading out over the **Band**, measured across
   the mesh. The copy is saved in `textures/` next to the .blend and the material shows it; no file
-  is overwritten, and **Restore** shows the originals again. Normal, roughness and specular maps
+  is overwritten, and **Restore** shows the originals again. What Hand Detail, Wrinkle Maps and Nails
+  and Palms did to the same textures stays, in any order. Normal, roughness and specular maps
   stay as they are.
 - **Expression Poses**: pick an expression, **Sculpt Expression**, sculpt the copy, **Apply
   Sculpt**. The sculpt becomes the expression's corrective shape. Propagation can keep the
@@ -508,7 +511,8 @@ body's normal map (**Strength**, **Green Channel**), its cavity map (**Cavity**:
 gets creases in red and ridges in green, a grey one darker creases), and the paint into the base
 colour, faded across the wrist by the skin weights; the rest of each texture stays as it was. The
 results are new images in `textures/` next to the .blend, shown by the body material; baking the
-copy again replaces its last bake. **Restore Body Textures** puts the originals back. The detail is
+copy again replaces its last bake. Painted nails stay on top. A 16-bit texture gives a 16-bit result.
+**Restore Body Textures** puts the originals back. The detail is
 static, and Export to Unreal doesn't write textures: import them over the body's in Unreal.
 
 ## Hand Shape

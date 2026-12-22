@@ -272,8 +272,11 @@ How a bake changes the textures:
 - Sculpt more and click **Bake** again: the bake replaces the last one of that copy, it doesn't add
   the earlier detail twice. The face can be in any pose then: the bake uses the pose the copy was
   made in.
+- A 16-bit texture gives a 16-bit result, so soft detail doesn't show steps.
 - **Restore Wrinkle Maps** puts the original textures back in the material. The baked files stay
   on disk.
+- [Neck Seam Match](neutral-pose.md#match-the-head-and-body-textures-at-the-neck) can be used before
+  or after a bake. Each can be done again, or restored, and the other's change stays.
 
 Wrinkle maps only show at LOD 0 and 1, in Unreal and in the [game LOD preview](#see-the-face-as-the-game-shows-it).
 
