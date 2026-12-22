@@ -34,7 +34,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    and hands and a few easy controls.
 10. [**DNA History**](dna-history.md): save versions of a character's DNA and put one back in the scene.
 11. [**Groom Exporter**](groom-exporter.md): attach hair to the character so it follows the face
-    and body, export hair as Alembic grooms for Unreal, and
+    and body, export hair as Alembic grooms for Unreal, with
+    [physics guides](groom-exporter.md#physics-guides) made from your hair, and
     [refit hair](groom-exporter.md#refit-hair-to-a-changed-head-or-another-character) when the head changes
     or to put it on another character.
     - [**Grow Hair**](grow-hair.md): start a scalp, brow, beard or peach fuzz groom from ready-made regions.

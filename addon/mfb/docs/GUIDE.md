@@ -486,6 +486,15 @@ the PNGs in the slot order of Unreal's **Card Default** layout, and a JSON file,
 asset's **Cards** panel (Guide Type **Generated**). The cards carry a `hair` vertex group, so
 **Bind to Body** can hand them to the head joint instead.
 
+**Physics Guides** (under the Groom Exporter) makes the guide strands Unreal simulates: for each selected hair object
+it groups the strands into clumps (k-means on each strand's shape, its curls smoothed out), one per guide (a
+**Total**, or **Per cm²** of the area the roots cover), and puts one smooth guide through the middle of each in
+`<hair>_guides`, parented to the hair and listed as guides in its group. Brows, lashes and fuzz are left out unless
+asked. **Write Guide Weights** stores each strand's three nearest guides and their weights on the hair; Export Groom
+writes them as `groom_closest_guides` (the guides' `groom_id` in the file) and `groom_guide_weights`, and refuses a
+file where the guides aren't exported in the hair's group or only some hair has weights, as Unreal would then read
+the rest wrong. Unreal uses them with the group's Guide Type on Imported Guides.
+
 ## Export to Unreal
 **Import Animation** (Animation Round Trip) brings animation from Unreal onto the character: a face
 curves file (`mfb_export_face_curves.py` writes one from an Animation Sequence in Unreal; **Save Unreal

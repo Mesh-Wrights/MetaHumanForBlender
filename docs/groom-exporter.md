@@ -133,6 +133,40 @@ and its height above it. The strands keep their length. Between characters, the 
 Surface and width go to the other character, in its units (metres or centimetres). Press
 <kbd>Ctrl+Z</kbd> to take a refit back.
 
+## Physics guides
+
+Unreal's hair physics moves guide strands, and the rest of the hair follows them. A file without
+guides gets guides that Unreal picks from the hair, which may be a short stray hair. **Make Guides**
+makes one smooth guide through the middle of each clump of your hair instead. Open **Physics
+Guides** under the Groom Exporter's list.
+
+1. **Select the hair** (one or more Curves objects) in the viewport.
+2. **Set how many guides:** **Per cm²** gives that many guides per square centimetre of the area the
+   roots cover (2 by default). **Total** gives that many guides per hair object.
+3. **Set Points per Guide** (16). Unreal resamples guides for its physics anyway.
+4. **Brows, Lashes and Fuzz** stays off: eyebrows, eyelashes and peach fuzz are rarely simulated,
+   so they are left out. Turn it on to make guides for them too.
+5. **Write Guide Weights** (optional): also store, for each strand, its three nearest guides and
+   how much each one counts.
+6. **Click Make Guides.** The guides go in a new Curves object, `<hair>_guides`, which moves with
+   the hair. It is in the list as guides, with the hair's group ID and name. The status bar says
+   how many guides it made. Making them again replaces that object's guides.
+7. **Click Export Groom.** The guides and the hair go in the same file.
+
+Curly hair gets guides along the middle of its curls, not along each curl. Press <kbd>Ctrl+Z</kbd>
+to take guides back.
+
+**Write Weights** writes guide weights for the selected hair later, for example after you comb the
+guides. It uses the hair's own guides, or the guides object you select last. **Clear Weights**
+removes them. Making guides again without Write Guide Weights clears the old weights, which were for the
+guides they replace.
+
+In Unreal, keep the group's **Guide Type** on **Imported Guides** (the default) so it simulates
+these guides. With **Generated Guides** Unreal makes its own guides and ignores these. Unreal uses
+guide weights only with Imported Guides, and only when the file has strand IDs: Export Groom writes
+them when there are guide weights, even with **Strand IDs** off. Unreal 5.7 follows the first two of
+each strand's three guides.
+
 ## If something doesn't work
 
 - **The list is empty, or your hair is missing.** Click **Refresh.** Only Curves objects are
@@ -164,6 +198,18 @@ Surface and width go to the other character, in its units (metres or centimetres
   strands, such as Interpolate Hair Curves, changes them). Click Check again.
 - **Check takes a while on a big groom.** It measures every point against the skin; the progress
   shows at the mouse pointer. Export Groom runs it too.
+- **"Only brows, lashes or fuzz are selected".** Make Guides leaves those out. Turn on **Brows,
+  Lashes and Fuzz** to make guides for them.
+- **"… has guide weights for …, but … isn't exported as guides in group …".** Tick the guides
+  object in the list, mark it as guides and give it the hair's group ID. Or select the hair and click
+  **Clear Weights** under Physics Guides.
+- **"… has guide weights and … has none".** Once any strand in a file has guide weights, Unreal reads
+  every strand with them, so hair without them would all follow one guide. Write weights for that
+  hair too, export it in another file, or clear the weights.
+- **"… changed since …'s guide weights were written".** The guides have fewer curves than when the
+  weights were written. Select the hair and click **Write Weights** again.
+- **"… its modifiers change the number of strands".** Guide weights are stored per strand, so apply
+  the modifiers that add or remove strands first.
 - **"Not in this scene: …" after Open.** The preset names hair objects this scene doesn't have;
   the rest of the preset is still applied.
 - **"… don't have the same faces on the same vertices".** Refit Groom works between heads (or

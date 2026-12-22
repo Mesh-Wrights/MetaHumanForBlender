@@ -71,6 +71,9 @@ jobs:
       - name: Hidden Skin maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/hidden_skin_core_test.py
+      - name: Physics Guides maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/groom_guides_core_test.py
       - name: Unreal face curves script
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/face_curves_script_test.py
@@ -239,6 +242,9 @@ jobs:
       - name: Groom Exporter
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_test.py -- "$env:OUT\groom"
+      - name: Physics Guides
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_guides_test.py -- "$env:OUT\groom_guides"
       - name: Hair Cards
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_hair_cards_test.py -- "$env:OUT\hair_cards"
