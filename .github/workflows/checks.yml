@@ -158,6 +158,9 @@ jobs:
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: Grip a Prop maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/grip_core_test.py
       - name: Contact Sheet layout
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/contact_sheet_core_test.py

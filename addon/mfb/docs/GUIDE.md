@@ -443,6 +443,17 @@ scene's range with what the sliders give (once, without keys, when nothing of th
 then removes the sliders; do it before exporting the animation. **Remove** takes them off without
 baking. Body animation doesn't reach Unreal yet.
 
+**Grip a Prop** (under Body Shape): place the hand on an object, select the object and the character,
+then **Grip**. Each finger picked (thumb, index, middle, ring, pinky) curls toward the palm until its
+skin is the **Gap** (mm) from the object's surface, the thumb last: its three joints close together,
+and when a segment touches, its joint and the ones before it stop while the next keep closing. Only
+each finger's own vertices of the LOD 0 body are measured, against the object as it shows; once set,
+the body rig runs and a finger its knuckle bulges take past the Gap opens back to it. A finger that
+starts in the object opens out of it first. **Hand**: the nearer one, or left or right. **Parent Prop
+to Hand** parents the object to the hand bone where it is; **Key** keys the finger joints at the
+current frame. **Release** gives the hand its pose before the grip and the object its parent. One
+frame at a time; fingers don't collide with each other. Body animation doesn't reach Unreal yet.
+
 ## Hand Poses
 Pick a pose (Rest, Relaxed, Fist, Point, Open, Pinch, Thumbs Up, Cylinder, Ball or Flat Grip, then
 your own), the hand (**Left**, **Right**, **Both**: the other hand gets it mirrored) and a

@@ -57,3 +57,7 @@ def unregister():
 
 
 _MODULES += (nail_maker,)       # Nail Maker: after ui, whose Character Assembler panel holds its own
+
+# Grip a Prop: its panel sits under Body Shape (body_ui), so it registers after it
+from .blender import grip  # noqa: E402
+_MODULES += (grip,)

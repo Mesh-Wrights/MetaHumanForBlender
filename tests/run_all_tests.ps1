@@ -67,6 +67,8 @@ Run-Suite "Head normals (Blender)" { & $blender -b --factory-startup --python te
 Run-Suite "Neck seam (Blender)" { & $blender -b --factory-startup --python tests\blender_neck_seam_test.py -- "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" "$out\neck_seam" }
 Run-Suite "Body Shape maths" { & $py tests\body_core_test.py "$arch\SKM_Body.dna" }
 Run-Suite "Body Shape (Blender)" { & $blender -b --factory-startup --python tests\blender_body_shape_test.py -- "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" "$out\body_shape" }
+Run-Suite "Grip a Prop maths" { & $py tests\grip_core_test.py }
+Run-Suite "Grip a Prop (Blender)" { & $blender -b --factory-startup --python tests\blender_grip_test.py -- $arch "$out\grip" }
 Run-Suite "Hand Shape maths" { & $py tests\hand_shape_core_test.py "$arch\SKM_Body.dna" }
 Run-Suite "Hand Shape (Blender)" { & $blender -b --factory-startup --python tests\blender_hand_shape_test.py -- "$arch" "$out\hand_shape" }
 Run-Suite "Hand Detail maths" { & $py tests\hand_detail_core_test.py }

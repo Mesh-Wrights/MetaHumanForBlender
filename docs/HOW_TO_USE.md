@@ -45,6 +45,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
      body's textures.
    - [**Hand Shape**](hand-shape.md): longer fingers, bigger knuckles, a wider palm, with sliders, on
      both hands at once.
+   - [**Grip a Prop**](grip-a-prop.md): close a hand around an object, each finger stopping where it
+     touches.
 6. [**Body Motion Retarget**](motion-retarget.md): play a Mixamo, BVH or mocap clip on the body.
 7. [**Hand Poses**](hand-poses.md): put a hand in a fist, point, relax or grip in one click, and
    save your own hand poses.
