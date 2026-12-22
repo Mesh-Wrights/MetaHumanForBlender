@@ -95,12 +95,42 @@ jobs:
       - name: Mirror maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/mirror_core_test.py
+      - name: Extra Bones maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/extra_bones_core_test.py
+      - name: Animation Round Trip maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/anim_import_core_test.py
+      - name: Unreal face curves export script
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/ue_export_face_curves_test.py
+      - name: Clothing Correctives maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/correctives_core_test.py
+      - name: Wrinkle Map Baker maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/wrinkles_core_test.py
+      - name: DNA History folder
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/history_core_test.py
+      - name: Expression Transfer maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/transfer_core_test.py
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
       - name: Hand Pose maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/hand_pose_core_test.py
+      - name: Clean Up DNA Copies rules
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/dna_cleanup_core_test.py
+      - name: Send to Unreal link and Unreal script
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/unreal_sync_core_test.py
+      - name: Live Link Face maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/livelink_core_test.py
 
   blender:
     runs-on: windows-latest          # as release.yml
@@ -179,6 +209,10 @@ jobs:
       - name: Refit to Character
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_refit_test.py
+      # without the archetype folder: fake DNA files and .blend files Blender saves
+      - name: Clean Up DNA Copies
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_dna_cleanup_test.py -- "$env:OUT\dna_cleanup"
       # starts Blenders of its own: one per file of a batch, and one with the extension built and installed
       - name: Batch Export
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
