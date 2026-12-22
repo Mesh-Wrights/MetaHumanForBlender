@@ -146,6 +146,9 @@ class MFB_AssemblerSettings(bpy.types.PropertyGroup):
                             description="Skin, eye, teeth and lash materials with wrinkle maps, "
                                         "using textures found in the textures folder")
     lights: BoolProperty(name="Light Rig", default=False, description="Add key, fill and rim area lights")
+    unreal_look: BoolProperty(name="Unreal Look", default=False,
+                              description="Show the character with materials close to Unreal's at once (Unreal "
+                                          "Look, under Character Assembler); its own materials are kept")
     units: EnumProperty(name="Units", items=(("M", "Metres", "Blender default; 1 unit = 1 m"),
                                              ("CM", "Centimetres", "1 unit = 1 cm, like Unreal")),
                         default="M")
@@ -233,7 +236,8 @@ class MFB_OT_assemble(bpy.types.Operator):
             name=s.name, lods=lods,
             mesh_filter={m.name for m in s.meshes if m.use} if s.filter_meshes and len(s.meshes) else None,
             combine_skeletons=s.combine_skeletons, blend_shapes=s.blend_shapes, face_board=s.face_board,
-            new_scene=s.new_scene, metres=s.units == "M", materials=s.materials, lights=s.lights)
+            new_scene=s.new_scene, metres=s.units == "M", materials=s.materials, lights=s.lights,
+            unreal_look=s.materials and s.unreal_look)
         t = time.perf_counter()
         try:
             result = asm.assemble(opts)
@@ -405,6 +409,9 @@ class MFB_PT_assembler(bpy.types.Panel):
         col.prop(s, "blend_shapes")
         col.prop(s, "face_board")
         col.prop(s, "materials")
+        sub = col.row()
+        sub.enabled = s.materials
+        sub.prop(s, "unreal_look")
         col.prop(s, "lights")
         col.prop(s, "new_scene")
         layout.prop(s, "units", expand=True)

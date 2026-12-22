@@ -30,7 +30,8 @@ which opens it as a floating panel. Work in **Object Mode**.
 4. **Open Advanced** if you need more control:
    - Set the DNA and texture paths by hand, or use **Load MetaHuman Folder**.
    - Choose the name, which LODs to build, and single meshes.
-   - Switch blend shapes, the face board, materials or the light rig on or off.
+   - Switch blend shapes, the face board, materials or the light rig on or off. Tick **Unreal Look**
+     to show the character with the [Unreal Look](unreal-look.md) at once.
    - Build into a new scene, or choose the scene units.
 5. **Click Assemble.** The status bar says *Assembled &lt;name&gt;: &lt;N&gt; meshes in &lt;t&gt;s*.
 
@@ -42,7 +43,8 @@ which opens it as a floating panel. Work in **Object Mode**.
 
 - **The armature:** the face joints are in a hidden bone collection called *Face Joints*.
 - **The meshes:** with shape keys and skin weights.
-- **Materials:** with wrinkle maps.
+- **Materials:** with wrinkle maps. To see the skin, eyes and hair close to how Unreal shows them,
+  use [Unreal Look](unreal-look.md).
 - **The face board and eye aim controls.**
 - **A live rig:** RigLogic drives the face and body, including the correctives and twist joints,
   so the character moves the way it does in Unreal.

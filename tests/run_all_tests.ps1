@@ -126,6 +126,8 @@ Run-Suite "Unreal face curves script" { & $py tests\face_curves_script_test.py }
 Run-Suite "Unreal Check rules" { & $py tests\unreal_check_core_test.py }
 Run-Suite "Send to Unreal link and Unreal script" { & $py tests\unreal_sync_core_test.py }
 Run-Suite "Unreal Check (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_check_test.py -- $arch "$out\unreal_check" $tmpl }
+Run-Suite "Unreal Look maths" { & $py tests\look_core_test.py }
+Run-Suite "Unreal Look (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_look_test.py -- $arch "$out\look" }
 Run-Suite "Attach Hair maths" { & $py tests\hair_attach_core_test.py }
 Run-Suite "Attach Hair (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_attach_hair_test.py -- $arch "$out\attach_hair" $tmpl }
 Run-Suite "Clean Up DNA rules" { & $py tests\dna_cleanup_core_test.py }
