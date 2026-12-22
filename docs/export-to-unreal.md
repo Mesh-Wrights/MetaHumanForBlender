@@ -245,6 +245,18 @@ on the skeletal mesh or the animation is closed first, so it shows the new versi
 
 A skeletal mesh holds one DNA. With a head, it gets the head DNA, which drives the face. The body DNA is in
 the `Saved` folder if you need it.
+## Nail polish and palms
+
+When the body shows a texture painted by [Nails and Palms](nails-and-palms.md), the export writes it
+beside the FBX: `<name>_body_basecolor.png`, and the nail mask, `<name>_body_nail_mask.png` (white on
+the polish).
+
+1. Import `<name>_body_basecolor.png` in Unreal and use it in place of the body's base colour texture
+   in the character's body material.
+2. The polish's **Gloss** stays in Blender: Unreal gets the colour only. To make the polish shine,
+   import the mask with **sRGB** off and use it in your own change to the material.
+
+After **Restore**, the export writes neither file.
 
 ## Export from a script
 
@@ -386,6 +398,8 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
   import, a dialog open) or have closed. Try again when it is idle.
 - **"There is no … yet to put the DNA and face curves on".** The first send needs **Character FBX** on, to make
   the skeletal mesh.
+- **"No painted body base colour written: the nodes Nails and Palms added … were changed".** Click
+  **Restore** in [Nails and Palms](nails-and-palms.md), then **Apply** again, and export.
 - **"No assembled character found".** Assemble the character with the
   [Character Assembler](character-assembler.md) first.
 - **No head DNA, no `_face_curves.json`, or only body meshes.** The character has two armatures:

@@ -435,6 +435,11 @@ follow its joint from then on, their weights on the chain moving there, and its 
 When **Body Shape** moves the body's joints, bones you added under a joint move with it.
 
 In Unreal, see [Extra bones in Unreal](export-to-unreal.md#extra-bones-in-unreal).
+## Paint the nails: Nails and Palms
+
+**Nails and Palms** (under the Character Assembler) paints nail polish on the fingernails and
+toenails, and tints the palms and soles, on a copy of the body's base colour texture. Each nail is
+found on the body for you. See [Nails and Palms](nails-and-palms.md).
 
 ## If something doesn't work
 
