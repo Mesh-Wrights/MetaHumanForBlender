@@ -551,9 +551,28 @@ def extra_part_meshes(arm, meshes) -> list:
     return out
 
 
+def lod_split(arm, scene, meshes, selected=None, lod_files: bool = False) -> tuple[list, dict, list]:
+    """How LOD Files splits the meshes the export writes: (those of LOD 0, {level: its meshes}, the garment LODs left
+    out). With `lod_files`, each mesh goes to its level (a garment LOD's, or a character mesh's), and a selection
+    brings the LODs of the selected garments along (garment_lod.py). Without it, everything but the garment LODs stays
+    in the one FBX, as before they existed."""
+    from . import garment_lod as GL
+    if not lod_files:
+        return ([m for m in meshes if GL.lod_record(m) is None], {},
+                [m for m in meshes if GL.lod_record(m) is not None])
+    meshes = list(meshes)
+    if selected is not None:
+        picked, have = set(selected), set(meshes)
+        meshes += [o for o in export_meshes(arm, scene)[0] if o not in have and GL.source_of(o) in picked]
+    levels: dict[int, list] = {}
+    for m in meshes:
+        levels.setdefault(GL.mesh_lod(m), []).append(m)
+    return levels.pop(0, []), dict(sorted(levels.items())), []
+
+
 def export_unreal(context, arm, directory, *, character: bool = True, animation: bool = True, dna: bool = True,
                   selected=None, skeleton: str = "FULL", frame_start: int = -1, frame_end: int = -1,
-                  extra_part: bool = True, body_animation: bool = False) -> Exported:
+                  extra_part: bool = True, body_animation: bool = False, lod_files: bool = False) -> Exported:
     """Export to Unreal for one rig, without the status bar: what the operator writes, and its warnings.
 
     Every check comes before the first file is written, so a refused export (Refused) writes nothing: the frames,
@@ -564,14 +583,20 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     in <name>_extra_part.fbx, with the skeleton and the extra bones, and the character FBX leaves them and the extra
     bones out; without it (or with no such mesh) the character FBX holds them, Body Only keeping the extra bones.
     body_animation: also write the rig's own bone animation as <name>_body_anim.fbx (export_animation_fbx).
+    lod_files: write each lower level of detail to <name>_LOD<n>.fbx, for Unreal's LOD Import (lod_split);
+    without it, garment LODs are left out.
     """
     from .build import PROP_DNA_PATH, PROP_ROLE, SHAPE_CHANNELS
     warnings = []
     meshes, skipped = export_meshes(arm, context.scene, selected) if character else ([], [])
+    meshes, lower, unwritten = lod_split(arm, context.scene, meshes, selected, lod_files) if character else ([], {}, [])
     joints = None
     if character:
-        if selected is not None and not meshes:
+        if selected is not None and not meshes and not lower:
             raise Refused(f"No selected mesh is deformed by {arm.name}: nothing was exported")
+        if lower and not meshes:
+            raise Refused("LOD Files needs the LOD 0 meshes too, for Unreal to add the levels to: select the garments "
+                          "themselves. Nothing was exported")
         if skeleton == "BODY":
             try:
                 joints = body_joints(arm)
@@ -623,7 +648,7 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     # a DNA that can't be read would leave the morph targets without the names Unreal's RigLogic looks for; the
     # meshes of a character share a few, read once each
     named = {}
-    for m in meshes:
+    for m in [*meshes, *(o for ms in lower.values() for o in ms)]:
         if m.get(SHAPE_CHANNELS) and m.get(PROP_DNA_PATH):
             named.setdefault(str(m[PROP_DNA_PATH]), m.name)
     for path, mesh in named.items():
@@ -646,6 +671,11 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
         lost = export_character_fbx(p, arm, meshes, joints, strict=True)
         written.append(p.name)
         files.append(p.name)
+        for lod, ms in lower.items():
+            p = out / f"{name}_LOD{lod}.fbx"
+            lost.update(export_character_fbx(p, arm, ms, joints, strict=True))
+            written.append(p.name)
+            files.append(p.name)
         if part:
             p = out / f"{name}_extra_part.fbx"
             lost.update(export_character_fbx(p, arm, part, part_joints, strict=True))
@@ -686,11 +716,22 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
         warnings.append(f"No head mesh in the FBX: {' and '.join(left)} left out, with nothing to drive")
     elif animation and not has_head:
         warnings.append(f"No face curves written: {arm.name} has no head")
-    bare = [m.name for m in meshes if not skinned(m, arm, strict=True)]
+    every = [*meshes, *(o for ms in lower.values() for o in ms)]
+    if any(m.get(PROP_ROLE) == "body" for m in meshes):
+        alone = [f"LOD {lod}" for lod, ms in lower.items() if not any(m.get(PROP_ROLE) == "body" for m in ms)]
+        if alone:
+            warnings.append(f"No body mesh in {', '.join(alone)}: assemble the character with those LODs, or export "
+                            "the clothes on their own (Selected Meshes Only, Body Only) to give them to the body in "
+                            "Unreal")
+    if unwritten:
+        warnings.append(f"Left out {len(unwritten)} garment LOD{'s' if len(unwritten) > 1 else ''} "
+                        f"({', '.join(sorted(m.name for m in unwritten)[:4])}{', ...' if len(unwritten) > 4 else ''}): "
+                        "turn on LOD Files to write them to <name>_LOD<n>.fbx")
+    bare = [m.name for m in every if not skinned(m, arm, strict=True)]
     if bare:
         warnings.append(f"Written without skin weights (no Armature modifier on {arm.name} using vertex "
                         f"groups, or no weight on its bones): {', '.join(bare)}")
-    envelopes = [m.name for m in meshes if uses_envelopes(m, arm, strict=True)]
+    envelopes = [m.name for m in every if uses_envelopes(m, arm, strict=True)]
     if envelopes:
         warnings.append(f"Bone envelopes don't go into the FBX, only vertex group weights: {', '.join(envelopes)}")
     if skipped:
@@ -728,6 +769,11 @@ class MFB_OT_export_unreal(bpy.types.Operator):
         name="Extra Bones Part", default=True,
         description="Write the meshes bound to extra bones (Extra Bones) as <name>_extra_part.fbx, with the skeleton "
                     "and those bones, for a component of its own in Unreal; the character FBX leaves them out")
+    lod_files: BoolProperty(
+        name="LOD Files",
+        description="Write each lower level of detail (garment LODs, and the character's LOD meshes) to "
+                    "<name>_LOD<n>.fbx, for LOD Import in Unreal's Skeletal Mesh Editor; <name>.fbx keeps LOD 0. "
+                    "Off: garment LODs are left out")
     # -1: the scene's start or end; the minimum, so no other negative value stands for it
     frame_start: IntProperty(name="Start", default=-1, min=-1)
     frame_end: IntProperty(name="End", default=-1, min=-1)
@@ -766,7 +812,7 @@ class MFB_OT_export_unreal(bpy.types.Operator):
             done = export_unreal(context, arm, bpy.path.abspath(self.directory), character=self.character,
                                  animation=self.animation, dna=self.dna, selected=selected, skeleton=self.skeleton,
                                  frame_start=self.frame_start, frame_end=self.frame_end, extra_part=self.extra_part,
-                                 body_animation=self.body_animation)
+                                 body_animation=self.body_animation, lod_files=self.lod_files)
         except Refused as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}

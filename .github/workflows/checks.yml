@@ -62,6 +62,9 @@ jobs:
       - name: Bind maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/bind_core_test.py
+      - name: Garment LODs maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/garment_lod_core_test.py
       - name: Penetration maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/penetration_core_test.py
