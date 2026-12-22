@@ -52,8 +52,9 @@ every piece of the selected garments, with each one's options.
 is a shape key named after the body's RBF pose (`lowerarm_l_in_90`; the panel lists the poses the body
 is in, or the strongest is taken), added at rest through the garment's skinning and divided by the
 pose's weight. The body rig plays it at its pose's weight, live; Export to Unreal writes it as a morph
-target of that name (drive its curve in Unreal, e.g. with a Pose Driver). Sculpting again adds to it;
-the X removes it. Refused: a pose below 0.1, a garment other modifiers move.
+target of that name (drive its curve in Unreal, e.g. with a Pose Driver). Sculpting again adds to it, and a copy
+kept with **Keep Copy** adds only what is new on it; the X removes it. Refused: a pose below 0.1, a garment other
+modifiers move.
 
 **Ring Fit** (under Character Assembler): slides the selected rings onto a finger (**Hand**, **Finger**, **Segment**:
 **Base**, **Middle** or **Tip**; the thumb has no middle), sized to the finger there with a **Gap** (0.3 mm), at

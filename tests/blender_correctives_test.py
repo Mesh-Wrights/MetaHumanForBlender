@@ -5,8 +5,9 @@ blender -b --factory-startup --python tests/blender_correctives_test.py -- <Arch
 A garment (the body pushed out 5 mm) is bound to the rig and the left elbow is bent into one of the body's poses
 (lowerarm_l_in_90). Sculpt Garment makes the copy in that pose; the test pushes the copy out near the elbow (the fix)
 and applies it. Checks: in the pose the garment shows the sculpted shape; at rest the fix plays nothing and the
-garment is as before; half way it plays by the pose's weight; sculpting again adds to the fix; refusals change
-nothing; Remove takes it off; Export to Unreal writes the fix as a morph target named after the pose.
+garment is as before; half way it plays by the pose's weight; sculpting again adds to the fix, and a kept copy applied
+again only what is new on it; refusals change nothing; Remove takes it off; Export to Unreal writes the fix as a morph
+target named after the pose.
 """
 import sys
 import traceback
@@ -186,6 +187,28 @@ try:
     err = np.abs(shown(garment) - sculpted2).max()
     check("a second sculpt adds to the fix", r == {"FINISHED"} and err < 0.01 * mm, f"{err / mm:.5f} mm")
     check("Keep Copy keeps the copy, hidden", copy.name in bpy.data.objects and copy.hide_get())
+    kept = MIO.key_positions(kb, np.float64)
+    for time in ("again", "a third time"):
+        activate(copy)
+        r = run(bpy.ops.mfb.corrective_apply)
+        moved = np.abs(MIO.key_positions(kb, np.float64) - kept).max()
+        check(f"applying the kept copy {time}, unchanged, leaves the key as it is", r == {"FINISHED"}
+              and moved < 0.001 * mm, f"{moved / mm:.5f} mm")
+    MIO.set_positions(cme, MIO.positions(cme, np.float64) + push)
+    cme.update()
+    sculpted3 = shown(copy)
+    activate(copy)
+    r = run(bpy.ops.mfb.corrective_apply)
+    err = np.abs(shown(garment) - sculpted3).max()
+    check("sculpting more on the kept copy: the garment shows the copy's shape", r == {"FINISHED"} and err < 0.01 * mm,
+          f"{err / mm:.5f} mm")
+    activate(garment)
+    run(bpy.ops.mfb.corrective_remove, pose=POSE)
+    activate(copy)
+    r = run(bpy.ops.mfb.corrective_apply)
+    err = np.abs(shown(garment) - sculpted3).max()
+    check("... and also once Remove Corrective took the fix off", r == {"FINISHED"} and err < 0.01 * mm,
+          f"{err / mm:.5f} mm")
     bpy.data.objects.remove(copy)
 
     # --- export: the fix is a morph target named after the pose

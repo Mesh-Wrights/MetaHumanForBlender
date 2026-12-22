@@ -481,7 +481,8 @@ the body's own corrective joints. The character needs its body, assembled with t
    `CORRECTIVE_<garment>`, selected; the garment is hidden.
 5. **Sculpt the fix** on the copy (Sculpt Mode, or Edit Mode). Don't add or remove vertices.
 6. **Click Apply.** The fix becomes a shape key on the garment, named after the pose, and the copy is
-   deleted (**Keep Copy** keeps it, hidden).
+   deleted. **Keep Copy** keeps it, hidden: show it, sculpt more and click **Apply** again, which adds
+   only what you changed since.
 
 The body's rig now gives that shape key its pose's weight whenever the body moves: the fix shows fully
 in the pose, fades as the joint goes back, and plays nothing at rest. Animation and the Pose Editor
