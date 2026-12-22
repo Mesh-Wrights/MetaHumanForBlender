@@ -234,6 +234,17 @@ Body**: the body DNA gets the shape.
   world space.
 - Each apply writes a working copy of its own, so undo gives back the DNA too.
 
+### Hand Shape
+Sliders under Body Shape reshape the hands of the body's LOD 0 mesh at once: **Finger Length** (and
+**Index**, **Middle**, **Ring**, **Pinky** on top of it), **Thumb Length**, **Knuckle Size**, **Finger
+Thickness**, **Palm Width** and **Palm Length**, on **Both** hands, **Left Only** or **Right Only**.
+Each finger segment scales along its own bone from its knuckle, the palm from the wrist; the skin
+follows the joints it is skinned to. Then **Apply Body** (Match Joints and Update Lower LODs on)
+moves the finger joints and updates the lower LODs. The sliders count from the hands the body had
+when one was first moved, also after Apply Body; a sculpt made since is kept. **Reset Hands** puts
+them back to 1. Body animation isn't sent to Unreal yet; animations made for the old hands aren't
+retargeted.
+
 ## Pose Editor
 - **Unpack RigLogic** for the body (or the neck correctives of the head).
 - Pick a solver and a pose; **Edit Selected** poses the drivers and holds the rig still; move the
