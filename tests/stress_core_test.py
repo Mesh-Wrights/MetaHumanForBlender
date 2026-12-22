@@ -12,6 +12,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _plainpath  # noqa: E402,F401  (mfb.core without Blender)
+from mfb.core import dna_edit as E  # noqa: E402
 from mfb.core import expression as X  # noqa: E402
 from mfb.core import stress as S  # noqa: E402
 from mfb.core import wrap as W  # noqa: E402
@@ -187,6 +188,30 @@ found = S.Tester(bent, 0, body).run(bp)
 check("a body with a crumpled elbow: the arm's poses break, the leg's don't", found
       and any(x.pose.name.startswith(("lowerarm_l", "upperarm_l")) for x in found)
       and not any(x.pose.name.startswith(("calf_", "thigh_")) for x in found), ", ".join(x.pose.name for x in found[:6]))
+
+# --- a driver joint added since (in the Pose Editor, say): the reference has no raw controls for it
+added = copy.deepcopy(body)
+half = np.sqrt(0.5)
+E.add_pose(added, E.add_solver(added, "spine_03_test", ["spine_03"]), "spine_03_turned", (0, 0, half, half))
+turned = named(S.poses(added, (S.JOINT_POSE,)), "spine_03_turned")
+t = S.Tester(added, 0, body)
+try:
+    found, why = t.measure(turned).problems, ""
+except IndexError as exc:
+    found, why = None, str(exc)
+check("a driver joint the reference has no controls for: tested, no problem", found == 0, why or str(found))
+mine, moved = t.edited.points(turned)
+theirs, _ = t.reference.points(turned, t.edited.names)
+check("... as the joint turns there too", moved.any() and np.abs(mine - theirs).max() < 1e-6, f"{moved.sum()} vertices")
+
+# --- a reference that numbers its controls otherwise: the pose is found by name
+n = len(added.definition.raw_control_names) - 4
+bend = next(p for p in S.poses(added, (S.JOINT_POSE,)) if p.name.startswith("lowerarm_l"))
+order = [*range(n, n + 4), *range(n)]
+shifted = S.Pose(bend.name, bend.kind, tuple((order.index(i), v) for i, v in bend.raw))
+own, others = t.edited._own(shifted, [added.definition.raw_control_names[i] for i in order])
+check("a pose of a DNA that numbers its controls otherwise sets the same controls", sorted(own) == sorted(bend.raw)
+      and not others)
 
 # --- speed: the whole face, against its reference
 start = time.perf_counter()

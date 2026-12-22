@@ -236,7 +236,8 @@ try:
     check("driver joints added since the test: a line still shows its own pose", abs(q.w) < 0.999
           and len(changed.definition.raw_control_names) == count + 4, st.status)
     bpy.ops.mfb.stress_rest()
-    st.results[st.results.find(name)].raw = json.dumps([[f"{joints[0]}.q{c}", v] for c, v in zip("xyzw", (.5, 0, 0, .866))])
+    st.results[st.results.find(name)].raw = json.dumps(
+        [[f"{joints[0]}.q{c}", v] for c, v in zip("xyzw", (.5, 0, 0, .866))])
     other = copy.deepcopy(tested)                   # the version before, with another joint added in its place
     E.ensure_quat_raw_controls(other, joints[1])
     pose_ui.replace_dna(body_arm, "body", other)

@@ -142,7 +142,7 @@ class Poser:
         if m is None:
             raise ValueError(f"The DNA's mesh {mesh_index} wasn't read")
         self.dna, self.rig = dna, RigLogic(dna)
-        self.raw_count = len(d.raw_control_names)
+        self.names = list(d.raw_control_names)
         self.degrees = dna.descriptor.rotation_unit == "degrees"
         self.rest = np.asarray(m.positions, np.float64)
         n = len(self.rest)
@@ -168,14 +168,33 @@ class Poser:
         # raw control -> (joint, quaternion part) for the joints RigLogic reads as quaternions
         index = {name: j for j, name in enumerate(d.joint_names)}
         self.quat_joints = [(index.get(name, -1), idx) for name, idx in self.rig.quat_inputs]
+        self.joint_index = index
 
-    def points(self, pose: Pose) -> tuple[np.ndarray, np.ndarray]:
-        """(the mesh's points in the pose, (P,) bools: the vertices the pose moves)."""
-        raw = np.zeros(self.raw_count)
+    def _own(self, pose: Pose, names) -> tuple[list[tuple[int, float]], dict[int, list[float]]]:
+        """(what a pose sets here, {joint: quaternion} for the joints it turns that have no raw controls here). `names`
+        are the raw controls of the DNA the pose is from: another DNA can number them otherwise, or lack those that
+        Hand Corrective Poses added."""
+        if names is None or names == self.names:
+            return list(pose.raw), {}
+        at = {n: i for i, n in enumerate(self.names)}
+        own, turned = [], {}
         for i, v in pose.raw:
+            joint, _, part = names[i].rpartition(".")
+            if names[i] in at:
+                own.append((at[names[i]], v))
+            elif part in _QUAT_PARTS and joint in self.joint_index:
+                turned.setdefault(self.joint_index[joint], [0.0, 0.0, 0.0, 1.0])[_QUAT_PARTS.index(part)] = v
+        return own, turned
+
+    def points(self, pose: Pose, names=None) -> tuple[np.ndarray, np.ndarray]:
+        """(the mesh's points in the pose, (P,) bools: the vertices the pose moves). `names`: the raw controls the
+        pose counts in, when it is another DNA's."""
+        own, others = self._own(pose, names)
+        raw = np.zeros(len(self.names))
+        for i, v in own:
             raw[i] = v
         quats = np.tile([0.0, 0.0, 0.0, 1.0], (len(self.quat_joints), 1))
-        set_by_pose = {i for i, _ in pose.raw}
+        set_by_pose = {i for i, _ in own}
         for q, (_, idx) in enumerate(self.quat_joints):
             if set_by_pose & set(idx):
                 quats[q] = raw[list(idx)]
@@ -190,6 +209,8 @@ class Poser:
         for q, (j, _) in enumerate(self.quat_joints):
             if j >= 0 and not np.allclose(quats[q], (0, 0, 0, 1)):
                 local[j, :3, :3] = local[j, :3, :3] @ quat_matrix(quats[q])     # relative to its neutral
+        for j, q in others.items():
+            local[j, :3, :3] = local[j, :3, :3] @ quat_matrix(q)
         world = np.empty_like(local)
         world[self.levels[0]] = local[self.levels[0]]
         for level in self.levels[1:]:                       # parents first: each level at once
@@ -302,7 +323,7 @@ class Tester:
         """What a pose does to the edited mesh; `marks` keeps each vertex's problem, for colouring."""
         points, moved = self.edited.points(pose)
         if self.reference is not None:
-            ref_points, ref_moved = self.reference.points(pose)
+            ref_points, ref_moved = self.reference.points(pose, self.edited.names)
             moved = moved | ref_moved
         result = Result(pose)
         if marks:
