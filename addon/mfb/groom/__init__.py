@@ -7,6 +7,7 @@ Entry points for the add-on: `from .groom import register as register_groom, unr
 from . import check, grow
 from . import guides  # Physics Guides: a sub-panel of the Groom Exporter
 from . import ui
+from . import eyelash
 
 
 def register():
@@ -14,9 +15,11 @@ def register():
     grow.register()
     check.register()
     guides.register()
+    eyelash.register()
 
 
 def unregister():
+    eyelash.unregister()
     guides.unregister()
     check.unregister()
     grow.unregister()

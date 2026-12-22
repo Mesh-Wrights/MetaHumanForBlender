@@ -131,6 +131,9 @@ jobs:
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: Eyelash Maker maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/eyelash_core_test.py
       - name: Hair Cards maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/hair_cards_core_test.py

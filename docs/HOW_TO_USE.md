@@ -41,6 +41,7 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
     - [**Grow Hair**](grow-hair.md): start a scalp, brow, beard or peach fuzz groom from ready-made regions.
     - [**Groom Check**](groom-exporter.md#groom-check): find what will go wrong with a groom before
       you export it.
+    - [**Eyelash Maker**](eyelash-maker.md): grow strand eyelashes along the lids that close with the blink.
 12. [**Hair Cards**](hair-cards.md): make game hair cards, with their textures, from Blender hair.
 13. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
     animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).

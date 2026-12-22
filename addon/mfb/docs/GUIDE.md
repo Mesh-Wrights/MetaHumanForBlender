@@ -495,6 +495,17 @@ writes them as `groom_closest_guides` (the guides' `groom_id` in the file) and `
 file where the guides aren't exported in the hair's group or only some hair has weights, as Unreal would then read
 the rest wrong. Unreal uses them with the group's Guide Type on Imported Guides.
 
+## Eyelash Maker
+In the Groom Exporter. **Make Eyelashes** grows strand lashes along the upper and lower lid edges of the
+selected character's LOD 0 head (found by their UVs, as the wrap finds them), outward from the eyeballs and
+curled away from them, with a Count, Length and Curl per lid and a curve from the inner corner to the outer one
+(Inner Corner, Peak, Outer Corner) for length, curl and density. Styles: Natural, Long, Sparse Lower. The lashes
+are one Curves object, `<rig>_Eyelashes`, parented to the head and attached to it (root UVs, the head's Rest
+Position and a Deform Curves on Surface modifier), so they close with the blink. They are listed in the Groom
+Exporter as group `Eyelashes`; the head's lash mesh is hidden while they are there. Made again, they replace the
+last ones; **Remove Eyelashes** gives back what Make changed. In Unreal, a groom follows blend shapes only with
+**Support Compute Skin Cache** on.
+
 ## Export to Unreal
 **Import Animation** (Animation Round Trip) brings animation from Unreal onto the character: a face
 curves file (`mfb_export_face_curves.py` writes one from an Animation Sequence in Unreal; **Save Unreal
