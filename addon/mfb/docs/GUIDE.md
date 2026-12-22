@@ -35,6 +35,16 @@ they sit on, so they follow the cloth. Select the pieces, then the garment last.
 Part** (on) is for hard pieces: each separate part takes the weights of one point. Turn it off for soft
 pieces. **Update** copies the weights again after the garment's are painted, for the selected pieces and
 every piece of the selected garments, with each one's options.
+**Ring Fit** (under Character Assembler): slides the selected rings onto a finger (**Hand**, **Finger**, **Segment**:
+**Base**, **Middle** or **Tip**; the thumb has no middle), sized to the finger there with a **Gap** (0.3 mm), at
+**Slide** between the knuckles (on the base segment, from where the finger leaves the palm), with their top (the
+stone) towards the back of the hand, turned by **Turn**. Each ring is weighted fully to the segment's joint
+(`ring_01_l`), so it turns with it and never stretches; several go side by side, **Spacing** apart, and one whose
+middle is past the next knuckle takes the next joint. The finger is measured on the LOD 0 body at rest, by rays
+from the joints' line; the ring is centred on the finger, not on that line. The ring's object is moved, turned and
+scaled evenly (its mesh isn't changed), parented to the rig with an Armature modifier. **Refit** sizes the selected
+rings, or all those of a selected rig, again with their options, after Body Shape changes the fingers. Rings are
+exported with the character; body animation from Blender doesn't reach Unreal yet.
 **Refit to Character** (under Bind to Body): copies the selected garments, made on one character
 (**From**), onto another character's body (**To**), each vertex at the same distance from the skin, and
 binds the copies to its rig; the garments don't change. Both LOD 0 bodies need the same faces in the same

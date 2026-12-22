@@ -114,6 +114,12 @@ weights blend the rotations of the bones. A piece doesn't follow the garment's s
 modifiers (Cloth, Corrective Smooth) or a later edit of its shape: move the piece yourself, then click
 Update.
 
+### Rings: Ring Fit
+
+A ring bound with Bind to Body bends with the knuckle. [**Ring Fit**](ring-fit.md) (under **Character
+Assembler**) puts rings on a finger instead: sized to it, and weighted fully to the finger segment's joint,
+so they turn with it and keep their shape.
+
 ### Dress another character: Refit to Character
 
 **Refit to Character** (under **Bind to Body**) makes a copy of your garments, made on one character,
