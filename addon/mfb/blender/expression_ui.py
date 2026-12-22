@@ -1951,6 +1951,17 @@ def _seam_gap(dna, seam) -> float:
                 for k, s in seam.items() if len(s.verts)), default=0.0) * _cm_per_unit(dna)
 
 
+def _neck_edge_moved(space, mesh, old, new) -> float:
+    """How far (cm) an edit moved the neck edge of a head assembled without a body, at most: the lowest open edge of
+    `mesh` (its positions `old` before, `new` after)."""
+    loops = X.boundary_loops(mesh.faces, mesh.layout_positions)
+    if not loops:
+        return 0.0
+    height = _to_blender(space, old)[:, 2]
+    neck = min(loops, key=lambda loop: float(height[loop].mean()))
+    return float(np.linalg.norm(np.asarray(new)[neck] - np.asarray(old)[neck], axis=1).max())
+
+
 def _normals_off(dna, space, seam, body, body_space) -> bool:
     """Whether a seam vertex of the head and the body's no longer have one normal where the files they were assembled
     from gave them one."""
@@ -2293,7 +2304,13 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
         if trunk and trunk.moved and trunk.left:
             op.report({"WARNING"}, f"{', '.join(trunk.left)} didn't follow the neck: no head LOD meets it, and it has "
                                    f"no open edge all along the neck of the body's most detailed LOD")
-        if lost:
+        alone = 0.0
+        if st.neck == "KEEP" and not seam and not lost:         # nothing to keep it to: said, or it shows in Unreal
+            alone = _neck_edge_moved(space, dna.meshes[mi], old, dna.meshes[mi].positions) * cm
+        if alone > SEAM_GAP_CM:
+            op.report({"WARNING"}, f"The neck edge moved up to {alone:.3f} cm: {arm.name} has no body for Keep Seam to "
+                                   f"hold it to, so the head won't meet the body it goes on. Assemble it with that body")
+        elif lost:
             op.report({"WARNING"}, f"The neck seam wasn't checked: {lost}")
         elif gap > SEAM_GAP_CM:
             op.report({"WARNING"}, f"The neck seam is up to {gap:.3f} cm off the body. Apply again with Neck on "

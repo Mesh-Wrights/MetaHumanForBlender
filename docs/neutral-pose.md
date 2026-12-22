@@ -47,7 +47,8 @@ Save your .blend file first: your changes go into a working copy of the DNA next
      - **Free**: neither. Your change is applied as it is, and a warning says how far it leaves the
        head off the body.
 
-     A head assembled alone has no seam: leave it on Keep Seam.
+     A head assembled alone has no seam, so nothing holds its neck: a warning says how far the edge moved. If
+     the head goes on a body later, in MetaHuman Creator too, assemble it with that body first.
 5. **Click Apply Neutral.** The status line says how far the face moved and how many LODs and
    joints were updated. If you changed nothing, it only puts the neck seam right where it isn't (the
    files of a MetaHuman can have a tiny gap there), and says so. Edits you made by hand to the
