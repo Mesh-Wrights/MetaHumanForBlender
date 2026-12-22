@@ -64,6 +64,8 @@ Run-Suite "Body Shape maths" { & $py tests\body_core_test.py "$arch\SKM_Body.dna
 Run-Suite "Body Shape (Blender)" { & $blender -b --factory-startup --python tests\blender_body_shape_test.py -- "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" "$out\body_shape" }
 Run-Suite "Fit Report maths" { & $py tests\fit_core_test.py $tmpl "$arch\SKM_Face.dna" }
 Run-Suite "Fit Report (Blender)" { & $blender -b --factory-startup --python tests\blender_fit_report_test.py -- $tmpl "$out\fit_report" }
+Run-Suite "Character Blend maths" { & $py tests\blend_core_test.py "$arch\SKM_Face.dna" $tmpl }
+Run-Suite "Character Blend (Blender)" { & $blender -b --factory-startup --python tests\blender_blend_test.py -- "$arch\SKM_Face.dna" $tmpl "$out\blend" "$arch\SKM_Body.dna" }
 Run-Suite "Wrap maths" { & $py tests\wrap_core_test.py "$arch\SKM_Face.dna" $tmpl }
 Run-Suite "Wrap any topology (Blender)" { & $blender -b --factory-startup --python tests\blender_wrap_test.py -- $tmpl "$out\wrap" "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" }
 Run-Suite "Transfer Texture maths" { & $py tests\texture_core_test.py }
