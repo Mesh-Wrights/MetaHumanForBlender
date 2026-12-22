@@ -315,6 +315,17 @@ ends with Blender if it crashes, and what a batch leaves behind then is removed 
 backup of a character's earlier files. In a script, `bpy.ops.mfb.batch_export()` raises a `RuntimeError` when no
 file could be exported.
 
+**Send to Unreal** (under Export to Unreal; off until **Allow Send to Unreal** is on in the add-on's preferences)
+exports the character into the open Unreal project's `Saved/MetaHumanForBlender/<name>/` and has the editor import
+it, through Unreal's Python remote execution (Enable Remote Execution in the project's Python settings), only with
+an editor on this computer. Into `<Folder>/<name>/` the character FBX becomes the skeletal mesh `<name>`, the head
+DNA goes on it (the body DNA without a head), and the face curves go on the Animation Sequence `<name>_FaceAnim`;
+sending again updates the same assets, sets the animation's length to the new curves and removes face curves it
+no longer has. **Unreal Project** picks the editor by its project (empty: the only one open; the search button
+fills it in). Unreal checks first that no asset in the folder has unsaved changes, and changes nothing if one
+has; it closes asset editors open on what it updates, and saves what it changed. Blender waits on a thread, so
+it stays usable; Esc stops waiting. `ue/mfb_unreal_sync.py` is the script the editor runs.
+
 ## Not included
 - Machine-learning joint matching (needs Epic's model, which cannot be redistributed).
 - Upgrading an MH.4 rig to the MH.6 rig definition: it rebuilds the rig from Epic's MH.6 template

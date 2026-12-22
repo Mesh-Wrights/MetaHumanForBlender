@@ -12,4 +12,4 @@ tags = ["Rigging", "Import-Export"]
 
 [permissions]
 files = "Read DNA files and textures, write exported files"
-network = "Check for Updates reads the latest release on GitHub"
+network = "Check for Updates on GitHub; Send to Unreal on this computer"

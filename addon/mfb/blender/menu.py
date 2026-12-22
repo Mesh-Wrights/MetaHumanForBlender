@@ -68,6 +68,11 @@ class MFB_AddonPreferences(bpy.types.AddonPreferences):
         name="Check for Updates Daily", default=True,
         description="Once a day, when Blender's Allow Online Access is on, look for a newer version on GitHub "
                     "and offer to install it")
+    allow_unreal_sync: BoolProperty(
+        name="Allow Send to Unreal", default=False,
+        description="Let Send to Unreal (Export to Unreal panel) export the character and have the Unreal Editor "
+                    "open on this computer import it, through Unreal's Python Remote Execution. Off: the add-on "
+                    "never talks to Unreal")
     batch: PointerProperty(type=MFB_PG_batch)     # Batch Export's list and settings, kept between sessions
 
     def draw(self, context):
@@ -76,6 +81,7 @@ class MFB_AddonPreferences(bpy.types.AddonPreferences):
         row = layout.row()
         row.prop(self, "check_daily")
         row.operator("mfb.check_updates", icon="FILE_REFRESH")
+        layout.prop(self, "allow_unreal_sync")
         box = layout.box()
         box.label(text=f"MetaHuman for Blender {addon_version()}", icon="INFO")
         for name, ok, detail in environment_report():

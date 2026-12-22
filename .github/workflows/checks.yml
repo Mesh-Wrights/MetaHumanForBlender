@@ -98,6 +98,9 @@ jobs:
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: Send to Unreal link and Unreal script
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/unreal_sync_core_test.py
 
   blender:
     runs-on: windows-latest          # as release.yml

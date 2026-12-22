@@ -16,7 +16,7 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 5. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
 6. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
 7. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
-   animation back to Unreal.
+   animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
 picture, and ends with what to do if something doesn't work. On the [website](https://mesh-wrights.github.io/MetaHumanForBlenderSite/docs/), click a picture or an
