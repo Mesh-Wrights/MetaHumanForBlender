@@ -552,6 +552,11 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     head = not character or any(m.get(PROP_ROLE) == "head" for m in meshes)
     has_head = bool(arm.get("mfb_head_dna"))
     curves = animation and has_head and head
+    if head and has_head and (dna or character):
+        from .edit_layers import export_warning      # the list says one thing, the working copy another
+        waiting = export_warning(arm)
+        if waiting:
+            warnings.append(waiting)
     if body_animation:
         if not (arm.animation_data and arm.animation_data.action):
             raise Refused(f"Body Animation: {arm.name} has no animation of its own (an action): nothing was exported")
