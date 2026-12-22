@@ -21,7 +21,9 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    save your own hand poses.
 7. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
 8. [**DNA History**](dna-history.md): save versions of a character's DNA and put one back in the scene.
-9. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
+9. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal, and
+   [refit hair](groom-exporter.md#refit-hair-to-a-changed-head-or-another-character) when the head changes
+   or to put it on another character.
 10. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
     animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).
 11. [**Clean Up DNA Copies**](clean-up-dna-copies.md): find the DNA working copies no .blend file

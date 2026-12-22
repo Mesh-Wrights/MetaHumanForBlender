@@ -247,6 +247,7 @@ class MFB_PT_groom(bpy.types.Panel):
         row = layout.row(align=True)
         row.operator("mfb.groom_set_group", icon="GROUP")
         row.operator("mfb.groom_toggle_guides", icon="FORCE_CURVE")
+        layout.operator("mfb.refit_groom", icon="MOD_SHRINKWRAP")
         col = layout.column(heading="Export")
         col.prop(s, "export_root_uv")
         col.prop(s, "export_color")
