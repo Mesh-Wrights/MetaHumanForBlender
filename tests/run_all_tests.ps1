@@ -98,6 +98,8 @@ Run-Suite "Face board units (Blender)" { & $blender -b --factory-startup --pytho
 Run-Suite "LOD reach" { & $py tests\lod_reach_test.py $tmpl }
 Run-Suite "Game LOD preview (Blender)" { & $blender -b --factory-startup --python tests\blender_game_lod_test.py -- $tmpl "$out\game_lod" }
 Run-Suite "Groom Exporter (Blender)" { & $blender -b --factory-startup --python tests\blender_groom_test.py -- "$out\groom" }
+Run-Suite "Hat Hair maths" { & $py tests\hat_hair_core_test.py }
+Run-Suite "Hat Hair (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_hat_hair_test.py -- "$out\hat_hair" }
 Run-Suite "Eyelash Maker maths" { & $py tests\eyelash_core_test.py }
 Run-Suite "Eyelash Maker (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_eyelash_test.py -- $arch "$out\eyelash" }
 Run-Suite "Physics Guides maths" { & $py tests\groom_guides_core_test.py }

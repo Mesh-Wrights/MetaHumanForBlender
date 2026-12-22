@@ -515,6 +515,13 @@ Exporter as group `Eyelashes`; the head's lash mesh is hidden while they are the
 last ones; **Remove Eyelashes** gives back what Make changed. In Unreal, a groom follows blend shapes only with
 **Support Compute Skin Cache** on.
 
+**Hat Hair** (under the Groom Exporter): select the hair and a hat, hood or helmet and click it to
+make `<hair>_hat`, a copy that fits under it. Strands under the hat (where a ray out from the skin
+meets it) are pressed under its inner side less the **Gap**, keeping their layers; the rest of each
+strand bends in under the brim and then falls as before. The length the hat takes comes back below
+the brim, unless **Shorten Up To** lets strands keep it off. Roots stay; strands wholly under the
+hat can be removed. The original is hidden and the copy listed unticked: export it on its own.
+
 ## Export to Unreal
 **Import Animation** (Animation Round Trip) brings animation from Unreal onto the character: a face
 curves file (`mfb_export_face_curves.py` writes one from an Animation Sequence in Unreal; **Save Unreal
