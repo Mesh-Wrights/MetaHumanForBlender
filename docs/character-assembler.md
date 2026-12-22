@@ -30,7 +30,8 @@ which opens it as a floating panel. Work in **Object Mode**.
 4. **Open Advanced** if you need more control:
    - Set the DNA and texture paths by hand, or use **Load MetaHuman Folder**.
    - Choose the name, which LODs to build, and single meshes.
-   - Switch blend shapes, the face board, materials or the light rig on or off.
+   - Switch blend shapes, the face board, materials or the light rig on or off. Tick **Unreal Look**
+     to show the character with the [Unreal Look](unreal-look.md) at once.
    - Build into a new scene, or choose the scene units.
 5. **Click Assemble.** The status bar says *Assembled &lt;name&gt;: &lt;N&gt; meshes in &lt;t&gt;s*.
 
@@ -42,7 +43,8 @@ which opens it as a floating panel. Work in **Object Mode**.
 
 - **The armature:** the face joints are in a hidden bone collection called *Face Joints*.
 - **The meshes:** with shape keys and skin weights.
-- **Materials:** with wrinkle maps.
+- **Materials:** with wrinkle maps. To see the skin, eyes and hair close to how Unreal shows them,
+  use [Unreal Look](unreal-look.md).
 - **The face board and eye aim controls.**
 - **A live rig:** RigLogic drives the face and body, including the correctives and twist joints,
   so the character moves the way it does in Unreal.
@@ -113,6 +115,12 @@ across a large face, the two can part a little. Near a joint, a button can still
 weights blend the rotations of the bones. A piece doesn't follow the garment's shape keys, its other
 modifiers (Cloth, Corrective Smooth) or a later edit of its shape: move the piece yourself, then click
 Update.
+
+### Rings: Ring Fit
+
+A ring bound with Bind to Body bends with the knuckle. [**Ring Fit**](ring-fit.md) (under **Character
+Assembler**) puts rings on a finger instead: sized to it, and weighted fully to the finger segment's joint,
+so they turn with it and keep their shape.
 
 ### Dress another character: Refit to Character
 
@@ -303,6 +311,65 @@ follows the push, as it follows any edit. Once the meshes and the report are wri
 every frame again, and gives everything back if the skin, the rig or a mesh doesn't show as it should,
 because something on it depends on what was pushed or on the report.
 
+### Check layered clothes: Layer Check
+
+**Layer Check** (under **Bind to Body**, below Push Out) checks two layers of clothing against each
+other, a shirt under a jacket say, and finds where the inner one pokes out through the outer one, at
+the current frame or over a range of frames. **Push In** then moves it back under.
+
+1. **Select the inner garments, then the outer garment last**, in **Object Mode**. The outer garment
+   is the active object (its name is shown in the dialog).
+2. **Click Layer Check** and choose the options:
+   - **Frame Range**: check each frame from **Start** to **End**, every **Step** frames, as the
+     animation poses it. It starts on the frame range of the rig's action, or of the scene.
+   - **Count Crossing Faces**: also count the inner faces that cut through the outer garment with
+     none of their vertices poking out.
+   - **Colour the Inner Garments** and **Red At (mm)**: colour each inner garment at the worst frame,
+     in an `MFB Layer Check` colour attribute. Blue-grey is under the outer garment, yellow to red
+     pokes out (red at Red At and further), light grey is where the outer garment doesn't cover it.
+3. **Click OK.** The status bar says how many vertices poke out, the furthest one (its garment, its
+   vertex number, how far in mm) and its frame. The same figures are stored on the outer garment, as
+   `mfb_layer_report`.
+
+To move them back:
+
+1. **Select the same garments**, the outer garment last, and **click Push In**.
+2. Choose the options:
+   - **Move**: **Inner Garments** (the default) moves the inner vertices that poke out back under the
+     outer garment. **Outer Garment** moves the outer garment out over them instead.
+   - **Rig**, **Frame Range**, **Gap (mm)**, **Falloff (mm)**, **Protect** and **Crossing Faces**: as
+     for [Push Out](#move-the-garment-back-above-the-skin-push-out). The gap is how far apart the two
+     garments end where they crossed.
+3. **Click OK.** The status bar says how many vertices moved and how many still poke out. The details
+   are in the **Info** editor.
+
+A garment is open: at its hem, its cuffs, its neck, the front of a jacket. Where the outer garment
+doesn't cover the inner one (a shirt below the jacket's hem, out of its cuffs), the inner vertices
+are **uncovered**: they are counted apart and never moved. A vertex just past the outer garment's edge
+still counts when it lies beside the cloth rather than past it (within 45 degrees of the cloth's
+normal there): a collar poking out just below the jacket's neckline is found.
+
+Layer Check reads the outer garment's faces as facing out, as Blender's **Face Orientation** overlay
+shows them (blue outside). If most of an inner garment lies outside the outer one, it refuses: the
+outer garment is inside out, or you selected them the wrong way round. A garment with a thickness
+(a lining modelled in, or a **Solidify** modifier) faces in on its inside: turn Solidify off in the
+viewport to check against the cloth itself.
+
+Both garments are read as they show at each frame: the rig's pose, their shape keys (fixes that the
+pose plays, such as Clothing Correctives, included) and their modifiers. Push In moves what Push Out can move: a garment bound to the rig with plain linear
+skinning and no shape keys (or not bound, at the current frame). The other garment can have
+anything. Push In changes only the vertices of what moves, in one undo step. It measures the layers
+again for the report, and refreshes the `MFB Layer Check` colours where a garment has them. It
+checks the layers against each other only, not against the skin: run the Penetration Report after a
+Push In that moved an inner garment far in.
+
+### Check where the fingers go in: Hand Contact Check
+
+**Hand Contact Check** (under **Bind to Body**) finds where the character's fingers go into its
+face, its body, its other hand or the selected props, at one frame or over a range, and lists each
+contact: the finger, what it goes into, how deep, and the frame. Click a contact to go to its frame,
+with its vertices coloured. It only reports. See [Hand Contact Check](hand-contact-check.md).
+
 ### Hide the skin under an outfit: Find Covered Skin
 
 However well an outfit fits, some movement ends up pushing the skin through it. Unreal can remove the
@@ -350,8 +417,248 @@ group removes the mark. The export finds the mark by that name, so don't give it
 own: it would be used as the mark. When the group isn't as the tool left it, the export says so beside
 the mask's name.
 
+### Lower levels of detail for clothes: Make Garment LODs
+
+The character's body comes with lower levels of detail (LODs) for a game to show far from the camera.
+**Make Garment LODs** (under **Bind to Body**) makes the same levels for your clothes: lighter copies
+that follow the same joints as that level of the body and stay above it.
+
+1. **Bind the garments** with [Bind to Body](#dress-the-character-bind-to-body) (or a small piece with
+   Bind to Garment), and paint their weights if you want to.
+2. **Select the garments**, in **Object Mode**.
+3. **Click Make Garment LODs** and choose the options:
+   - **Levels**: how many lower levels to make, LOD 1 up to this. At most as many as the body has
+     (the MetaHuman body has LOD 1 to 3).
+   - **LOD 1 Keeps**, **LOD 2 Keeps**…: the share of the garment's faces each level keeps. They start
+     at what the body's own levels keep of its LOD 0 (25%, 11% and 3% for the MetaHuman body).
+   - **Keep Seams and Borders**: the vertices on an open edge (a collar, a hem, a cuff), a UV seam, a
+     seam you marked, or between two materials stay where they are, so the UVs and the edges hold. A
+     garment with many seams then keeps more faces than asked: the status bar says so.
+   - **Influences per Vertex**: joints kept per vertex. 0: what each level of the body allows (8 at
+     LOD 1 and 2, 4 at LOD 3 for the MetaHuman body).
+   - **Push Out**, **Gap (mm)**, **Falloff (mm)**: move the vertices that go under that level's body
+     above it, as [Push Out](#move-the-garment-back-above-the-skin-push-out) does (on by default).
+4. **Click OK.** The status bar gives the triangles of each level and how many vertices were pushed out.
+
+Each copy is named `<garment>_LOD<n>` and goes into the character's collection for that level
+(`<name>_LOD<n>`, made and hidden if the character has none, as the Character Assembler hides the
+levels it doesn't show). It is bound to the rig as the garment is:
+
+- **Fewer faces.** Blender's Decimate reduces a copy of the garment, as its shape keys put it.
+- **The garment's weights.** Each vertex takes the weights of the full garment at its nearest point.
+  A joint that the body drops at that level (the body DNA lists the joints each level keeps) gives
+  its weight to the nearest joint above it that stays, as Unreal does when a level removes bones.
+  Then the weights are cut to the level's number of joints per vertex.
+- **Above that level's body.** A lower body is coarser, so the garment's copy is checked against
+  it: the body of that level if you assembled it, else the one in the body DNA.
+
+Making the LODs of a garment again replaces those made before. The garment itself doesn't change, and
+**Ctrl+Z** takes the copies away. The copies have no shape keys. To change a level, change the garment
+and make its LODs again: an edit to a copy is lost the next time.
+
+[Export to Unreal](export-to-unreal.md#clothes-with-levels-of-detail) writes the copies with **LOD
+Files** on, each level in a file of its own, and leaves them out otherwise.
+
+### Fix how clothes bend: Clothing Correctives
+
+Skin weights alone make a garment fold flat or poke through where the body bends: a sleeve on a bent
+elbow, trousers on a bent knee. **Clothing Correctives** (its own panel under the Character Assembler)
+lets you sculpt how the garment should look in a pose. The fix then plays by itself as the body moves
+into that pose, in Blender and, as a morph target, in Unreal.
+
+The fix follows one of the body's own poses: the MetaHuman body knows how far each joint is into poses
+such as `lowerarm_l_in_90` (the left elbow bent 90° inwards) or `calf_r_back_120`. The same poses drive
+the body's own corrective joints. The character needs its body, assembled with the live rig.
+
+1. **Bind the garment** with [Bind to Body](#dress-the-character-bind-to-body).
+2. **Pose the body** so the garment looks wrong, for example bend the left elbow.
+3. **Select the garment.** The panel lists the poses the body is in now, with how far (1 is all the
+   way). Click one to pick it, or leave **Pose** empty to take the strongest.
+4. **Click Sculpt Garment.** You get a copy of the garment as it shows in that pose,
+   `CORRECTIVE_<garment>`, selected; the garment is hidden.
+5. **Sculpt the fix** on the copy (Sculpt Mode, or Edit Mode). Don't add or remove vertices.
+6. **Click Apply.** The fix becomes a shape key on the garment, named after the pose, and the copy is
+   deleted (**Keep Copy** keeps it, hidden).
+
+The body's rig now gives that shape key its pose's weight whenever the body moves: the fix shows fully
+in the pose, fades as the joint goes back, and plays nothing at rest. Animation and the Pose Editor
+play it too.
+
+- **Sculpt more:** pose the body again, click **Sculpt Garment**: the copy shows the fix as it is, and
+  **Apply** adds what you change. Several poses can each have their own fix.
+- **Remove a fix:** the panel lists the garment's correctives with the weight each plays at now; the X
+  removes one (its shape key).
+- The fix is sculpted at the pose's weight then: Sculpt Garment refuses a pose the body is in by less
+  than 0.1, where the fix would be scaled up more than ten times. Bend the joint further.
+- The garment must show as its shape keys and its Armature modifier put it. Turn other modifiers
+  (Subdivision, Solidify, Displace) off while you click Sculpt Garment, then on again.
+
+**In Unreal:** [Export to Unreal](export-to-unreal.md) writes each fix as a morph target of the garment,
+named after its pose (`lowerarm_l_in_90`). A morph target plays when a curve of its name is set. The
+MetaHuman body's rig doesn't make that curve for your garment, so drive it in the garment's
+Animation Blueprint: for example with a **Pose Driver** node on the pose's joint (`lowerarm_l`), with
+**Drive Output** set to **Drive Curves** and a target named after the morph target at the joint's
+rotation in the pose. To put the joint at that rotation, select the pose in the
+[Pose Editor](pose-editor.md) and click **Edit Selected** (then **Finish Editing**). That is also an
+easy way to pose the body exactly for step 2.
+
+### One material for the outfit: Garment Atlas
+
+Garments from different places come with their own materials and texture sizes. In Unreal, each
+material on a character costs at least one more draw call, and a crowd pays it many times over.
+**Garment Atlas** (under **Bind to Body**) packs the selected garments into one material: their UVs
+into one square, their textures into one set of images.
+
+1. **Select the garments**, in **Object Mode**. They don't need to be bound. The character's own
+   meshes can't be packed: their materials and UVs belong to the MetaHuman.
+2. **Click Garment Atlas** and choose the options:
+   - **Atlas Size**: the images' width and height, 512 to 4096 texels.
+   - **Maps**: the base colour is always packed. Tick **Normal**, **Roughness**, **Metallic** and
+     **Opacity** for those maps too. An input whose map is off gets one plain value in the new
+     material, and the status bar names the garments that lose something by it.
+   - **Margin**: the texels between islands, so that filtering and mipmaps in Unreal don't blend
+     them.
+   - **Keep Stacked Islands**: islands of one mesh and one material slot that lie over each other
+     (the two halves of a mirrored garment) stay together and keep sharing their texels. Off, every
+     island gets its own.
+   - **Normal Map for Unreal** (on): writes the normal map green down, as Unreal reads it. The new
+     material flips it back, so it looks the same in Blender.
+3. **Click OK.** The status bar gives the number of islands and how much of the atlas they cover,
+   and names any garment that keeps less than half of its detail.
+
+Each garment gets a new UV map, **MFB Atlas**, with its islands scaled to the same number of texels
+per metre of surface and turned to fit. Each texel of the atlas takes the garment's texture at the
+same point of its surface, so a garment keeps its look; a normal map turns with its island. The
+images are saved next to the .blend file, in `textures/` (or packed into a file that isn't saved
+yet), and one new material, **MFB Garment Atlas**, shows them on every garment. The garments stay
+separate objects. **Export to Unreal** writes MFB Atlas as the first UV map, the one Unreal's
+materials read; the meshes in Blender keep their UV maps in their order.
+
+**Restore** (beside Garment Atlas) gives the selected garments their old materials back: the slots,
+those linked to the object, each face's slot and the active UV maps, and removes MFB Atlas. It works
+after saving and opening the file again: the old materials are kept in the file. The atlas material
+and its images stay. To change the atlas, restore every garment in it and pack them again.
+
+What is read:
+
+- **Materials** whose surface is one **Principled BSDF**. Each input is a plain value, or an
+  **Image Texture** read through the UV map the mesh renders with: directly, through a **Mapping**
+  node, or through **Separate Color** (roughness and metallic packed in one image). The normal comes
+  through a **Normal Map** node in tangent space.
+- **The mesh without its modifiers**, as Export to Unreal writes it. Modifiers that only move the
+  vertices (Armature, Corrective Smooth, Surface Deform...) are fine; apply any other first.
+- **A repeating texture** (a fabric tiled ten times across a garment) can't repeat in an atlas: each
+  repeat takes its own texels. The status bar compares the texels per metre before and after.
+
+## Add ears, horns or a tail: Extra Bones
+
+MetaHumans have a fixed skeleton. **Extra Bones** adds bones of your own to an assembled character,
+for fantasy characters, animals and accessories that move: ears, horns, a tail, a ponytail. They
+stay out of the DNA files, so MetaHuman Creator still gets the joints it expects, and Export to Unreal
+writes them with the meshes bound to them. Open **Extra Bones** under **Character Assembler**.
+
+1. **Click Add Bones** and pick a preset: **Ears**, **Horns**, **Tail**, **Ponytail**, or **Custom**.
+   A dialog shows what the preset sets, to change before the bones are made:
+   - **Name:** the bones are named `<name>_01`, `<name>_02`…, with `_l` and `_r` for a pair.
+   - **Attach To:** the joint the chain hangs from (the head, the pelvis…).
+   - **Bones** and **Length (m):** how many bones, and how long the chain is.
+   - **Start (m):** where the chain starts, from that joint (X: the character's left, Y: back,
+     Z: up). Or tick **Start at 3D Cursor** and place the cursor first.
+   - **Direction**, **Curl (°)** and **Bend Toward:** where the chain points, how far it bends
+     over its length, and toward where.
+   - **Pair:** a chain on each side, the right one mirroring the left.
+
+   Click **OK**. The bones are in the rig's **Extra Bones** bone collection; move or turn them in
+   Edit Mode as you like.
+2. **Bind the mesh.** Select the tail (or ears, or horns) in Object Mode and click **Bind Selected**
+   under the chain's name. Each vertex takes its weights by how far along the chain it is, fading
+   from bone to bone; the part before the chain's start follows the joint it hangs from. For a pair,
+   the vertices on the character's left follow the left chain. **Blend** sets how smoothly the
+   weight passes on: at 0 each vertex follows one bone, for rigid pieces such as horns. The mesh's
+   other weights on the rig's bones are replaced. Paint the weights further in Weight Paint if you
+   like.
+3. **Animate the bones** in Pose Mode as any other bone: the face and body rigs leave them alone.
+4. **Let an expression move a bone (optional).** Click **Drive** under the chain, and pick the
+   **Bone**, the **Expression** (`browDownL`, `jawOpen`…: the face's raw attributes), the **Axis**
+   and the **Turn (°)** at the expression's full value. Ears that drop when the character frowns:
+   an ear's first bone, `browDownL`, X, -40°. The bone follows the face as the Face Board or the
+   raw attributes set it. The drives are listed under the chain; **X** removes one.
+
+**Remove Bones** (the **X** beside the chain's name) takes the chain off: the meshes bound to it
+follow its joint from then on, their weights on the chain moving there, and its drives and keys go.
+
+When **Body Shape** moves the body's joints, bones you added under a joint move with it.
+
+In Unreal, see [Extra bones in Unreal](export-to-unreal.md#extra-bones-in-unreal).
+
+## Paint the nails: Nails and Palms
+
+**Nails and Palms** (under the Character Assembler) paints nail polish on the fingernails and
+toenails, and tints the palms and soles, on a copy of the body's base colour texture. Each nail is
+found on the body for you. See [Nails and Palms](nails-and-palms.md).
+
+## Keep your edits on a new export: Keep My Edits
+
+Changed the character in MetaHuman Creator after you edited it in Blender (a new nose, say)? A new
+export is a new DNA file without your Blender work. **Keep My Edits** puts that work back on it: your
+sculpted expressions, neutral changes, joints, skin weights and the Pose Editor's driven joints.
+
+**Open it:** under **Character Assembler**, expand **Keep My Edits**.
+
+1. **Character**: the character you edited. With head and body on skeletons of their own, either
+   armature will do: both parts are read.
+2. **New Export**: the folder MetaHuman Creator exported the changed character to.
+3. **Click Find Edits.** The list shows each of your edits, ticked:
+   - **Neutral shape and joints**: the vertices and joints you moved at rest (Apply Neutral,
+     Update Lower LODs, the neck seam);
+   - **one line per expression** you sculpted or whose joints you changed, a corrective or a body pose
+     included;
+   - **Skin weights**: the vertices you weighted again.
+
+   Where the new export changed the same vertices or joints, the line says how many: both changes are
+   added there. Skin weights are the exception: on a vertex you weighted again, yours replace the new
+   export's.
+4. **Untick** what you don't want, and **click Reapply.** Each edit goes on the new export as a
+   difference, so what MetaHuman Creator changed stays. The result is written next to your .blend file
+   as `<name>_kept.dna` (the export folder is left as it was), and the Character Assembler is filled with
+   it, the new export's other DNA and its textures.
+5. **Click Assemble** to build the new version.
+
+The new character remembers the new export as the DNA it started from. Run Keep My Edits on it after the
+next change in MetaHuman Creator, and these edits come along again, with any you made since.
+
+Your edits are what the character's working copy changed against the DNA it was assembled from, so that
+file must still be there, as it was. **Export the new version to another folder** than the one you
+assembled from: a new export written over it can't be told apart from your edits, and is refused. Save
+the .blend file outside the export folder too.
+
+Keep My Edits knows the file was written over by a fingerprint it records with the character's first
+edit, and when Reapply reads the new export. **A character first edited with an earlier version of the
+add-on has no fingerprint**, so Keep My Edits can't check its original: it asks you to tick **Original
+Unchanged** first. Tick it only if no export was written over that file. If one was, put the earlier
+export back first (from a backup, or export it again from MetaHuman Creator's history). Otherwise the
+changes made in MetaHuman Creator since are taken for edits of yours, and undone.
+
+If the new export changes after **Find Edits**, Reapply asks for Find Edits again. If it changes between
+Reapply and Assemble, Assemble warns that the next Keep My Edits of that character will refuse it.
+
+Keep My Edits checks that the new export has the same joints, meshes, levels of detail, vertex counts,
+axes and units. Another character with the same rig passes that check: make sure the new export is the
+same character. **Not carried**, and listed under the edits: shapes, joints, controls or poses
+you added or removed, twist/swing setups you added, removed or changed, and the Pose Editor's solver and
+pose settings (set them again on the new character).
+
 ## If something doesn't work
 
+- **"... isn't bound to a body rig that runs"** (Sculpt Garment). Bind the garment with Bind to Body to
+  a character assembled with its body.
+- **"The body of ... is in none of its poses"** or **"barely in"**. Bend a joint further, or pick a pose
+  from the list.
+- **"... isn't shown as its shape keys and its Armature modifier put it"**. Turn the garment's other
+  modifiers off (and the Armature modifier's Preserve Volume and Multi Modifier), then try again.
+- **"... no longer has the vertices it had"** (Apply). The copy or the garment gained or lost vertices.
+  Sculpt without Dyntopo or Remesh, apply a Multires modifier on the copy first, or click Sculpt
+  Garment again.
 - **Assemble is greyed out.** Switch to Object Mode, and make sure **Head** or **Body** is ticked
   with a DNA file found for it. The tick boxes stay greyed out while their file is missing.
 - **"No MetaHumans in this folder".** The directory must hold the character folders directly
@@ -372,6 +679,28 @@ the mask's name.
   have other local axes in one file than in the other, for example a head exported with Unreal's
   Default axes beside a MetaHuman body. Export both with the same axes. A left-handed head in
   MetaHuman axes (`left, down, front`) on a right-handed body is fine.
+- **"… has no edits: it is as it was assembled".** Keep My Edits finds the edits in the working copy the
+  Expression Editor or Pose Editor wrote. A character you haven't edited has none: assemble the new export.
+- **"The new export's head can't take the edits: …".** The new export has other joints, meshes, LODs,
+  vertex counts, axes or units than the one you started from. Keep My Edits carries edits between exports
+  of the same character, written with the same settings.
+- **"… in the new export is the head DNA … was assembled from"** or **"… changed since … was assembled
+  from it".** The new export is the file the character started from, or was written over it. Put the
+  earlier export back where it was, export the new one to another folder, and pick that one.
+- **"This .blend file is saved in the new export's folder".** Save the .blend file elsewhere, so the
+  kept DNA doesn't land in the export.
+- **"Can't find … the head DNA … was assembled from"** or **"Can't read the head DNA … was assembled
+  from".** The file the character was assembled from has moved or was deleted: put it back where it was,
+  so the edits can be told apart from the rest.
+- **"… was first edited before Keep My Edits recorded what … was"** or **"Keep My Edits couldn't read …
+  when … was first edited".** Keep My Edits has no fingerprint to check the original against. Make sure
+  no export was written over it (put the earlier export back if one was), tick **Original Unchanged**,
+  and click **Find Edits** again.
+- **"The new export changed since Find Edits".** Click **Find Edits** again, so the list and its
+  warnings are for the files that are there now.
+- **"… changed since Keep My Edits made the kept DNA from it"** (when you click Assemble). The new export
+  was written over after Reapply. The character still builds, but the next Keep My Edits refuses that
+  export: put it back, or click **Reapply** again before Assemble.
 - **The character's picture is missing.** The gallery uses `<name>.png`, `<folder>.png`,
   `thumbnail.png` or `preview.png` from the character folder; the character still builds without one.
 - **Bind to Body is greyed out.** Switch to Object Mode, select your meshes, and assemble the
@@ -388,6 +717,31 @@ the mask's name.
   - *shape keys … are masked by vertex groups named after joints*: rename those groups, since
     binding replaces the groups named after joints;
   - *has a scale of zero*: fix the mesh's or the rig's scale.
+- **Add Bones refuses.** Nothing is added. *has a chain named … already* or *has a bone named …
+  already*: choose another **Name**, or remove that chain first. *can't name bones*: use letters,
+  digits and `_`, starting with a letter; names starting with `FACIAL_` or `CTRL_` are the face
+  rig's. *has no joint …*: pick a joint of the rig in **Attach To**. *Playing baked animation*:
+  un-bake first.
+- **Drive Bone refuses.** Only bones made with Add Bones can be driven, by an expression of the
+  character's face: assemble the character with its head.
+- **Garment Atlas refuses.** Nothing is changed. Fix what the status bar names, then pack again:
+  - *shows …, not one Principled BSDF* or *its … comes from …*: the tool reads image textures and
+    plain values. Bake that input to an image first (for example with **Bake** in Cycles), or connect
+    the image directly;
+  - *reads the UV map …*: every image of a garment must read the UV map it renders with (the one
+    with the camera icon in **Object Data → UV Maps**);
+  - *has modifiers that change its faces, UVs or materials*: apply them (or remove them);
+  - *shares its mesh with …*: make it single user (**Object → Relations → Make Single User**);
+  - *is packed already*: select every garment of that atlas, click **Restore**, then pack them all
+    together again;
+  - *has … UV maps, the most a mesh can have*: delete one for the atlas.
+- **A garment is left out, see-through.** Its material has an Alpha below 1, or an Alpha from an
+  image. One see-through garment makes the whole material masked or translucent in Unreal, which
+  costs more. Tick **Opacity** to pack it anyway, or give it its own material.
+- **"Less than half the detail".** The garment's textures had more texels per metre than the atlas
+  can give it. Pick a larger **Atlas Size**, or pack fewer garments together.
+- **Restore refuses: "faces changed since it was packed".** The faces' old slots can't be matched
+  any more. Undo the edit, restore, then make it again.
 - **Bind to Garment is greyed out.** Select the pieces, then the garment last, in Object Mode.
   **Update** needs a piece, or a garment that has pieces, in the selection.
 - **Refit to Character refuses.** Nothing is made. Fix what the status bar names, then refit again:
@@ -507,6 +861,21 @@ the mask's name.
 - **Push Out: "… other faces cross it now".** Pushing the faces out, or the cloth around them, made
   other faces cross the skin. They're counted apart from those that crossed before. Push again with
   Crossing Faces on, or subdivide them.
+- **Layer Check: "… of the vertices of … that … covers lie outside it".** Most of the inner garment
+  lies outside the outer one. Select the outer garment last, so that it is the active object. If you
+  did, its faces face in: turn on the **Face Orientation** overlay (blue is outside), and in Edit
+  Mode use **Mesh → Normals → Recalculate Outside**, or flip the red faces. A garment with a lining
+  modelled in faces in on its inside: check against a copy without the lining.
+- **Layer Check: "… has a Solidify modifier on in the viewport".** Turn Solidify off in the
+  viewport (its screen icon), check, then turn it on again.
+- **Layer Check counts vertices that don't poke out, at a cuff or a hem.** A vertex just past the
+  outer garment's edge counts when it lies beside the cloth rather than past it. Look at the colours:
+  what counts is where the inner garment shows through the outer one.
+- **Push In: "Left out: …" or "… has shape keys".** What moves must be a garment Push Out can push
+  (see Push Out above). Apply its shape keys, or choose **Move: Outer Garment** to move the other
+  one.
+- **Push In: "… still poke out".** Turn on **Crossing Faces**, or try **Move: Outer Garment**. Where
+  the outer garment's faces are much larger than the inner garment's, subdivide them.
 - **Push Out: some vertices stay under the skin, or are "short of the … mm gap".** The skin faces
   itself there (between the arm and the body at a bent elbow, between two fingers), or the pose folds
   the mesh so much that a move can't be carried back. Lower the gap, or fix those vertices by hand in
@@ -525,3 +894,15 @@ the mask's name.
   **Band End**, or mark only the hair with a vertex group (**Hair: Vertex Group**).
 
 Next, animate the face with the [Face Rig](face-rig.md).
+- **"… isn't bound to a character: bind it with Bind to Body first".** Make Garment LODs works on
+  garments with an Armature modifier on a rig that holds an assembled body.
+- **"… is a LOD of …: select the garment itself".** Select the garment the copies were made from: its
+  LODs are made again from it.
+- **"…'s body has 3 lower levels of detail (LOD 1 to 3): make at most 3".** Lower **Levels**.
+- **"… keeps … triangles for … asked".** The garment's seams, borders and material edges hold that
+  many. Turn **Keep Seams and Borders** off to go lower; the UVs can then stretch along the seams.
+- **"The body's lower levels come from its DNA, which differs from the LOD 0 body …".** You changed the
+  body in Blender without its lower levels. Assemble the character with those LODs, so that the copies
+  are checked against the body as it is.
+- **A copy pokes through the body in a pose.** Its weights are cut to fewer joints, as the body's at
+  that level are. Raise **Gap (mm)**, or paint the garment's weights and make the LODs again.

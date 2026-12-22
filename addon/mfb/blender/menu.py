@@ -18,8 +18,15 @@ MIN_BLENDER = (4, 2, 0)
 TOOLS = (("MFB_PT_assembler", "Character Assembler", "ARMATURE_DATA"),
          ("MFB_PT_expression", "Expression Editor", "SHAPEKEY_DATA"),
          ("MFB_PT_body", "Body Shape", "OUTLINER_OB_ARMATURE"),
+         ("MFB_PT_retarget", "Retarget", "ACTION_TWEAK"),
+         ("MFB_PT_hand_pose", "Hand Poses", "HAND"),
+         ("MFB_PT_body_controls", "Body Animation Controls", "CON_KINEMATIC"),
          ("MFB_PT_pose", "Pose Editor", "POSE_HLT"),
-         ("MFB_PT_groom", "Groom Exporter", "CURVES_DATA"))
+         ("MFB_PT_history", "DNA History", "RECOVER_LAST"),
+         ("MFB_PT_photo_match", "Photo Match", "IMAGE_REFERENCE"),
+         ("MFB_PT_groom", "Groom Exporter", "CURVES_DATA"),
+         ("MFB_PT_hair_cards", "Hair Cards", "OUTLINER_OB_HAIR"),
+         ("MFB_PT_dna_cleanup", "Clean Up DNA Copies", "TRASH"))
 
 
 def addon_version() -> str:
@@ -64,18 +71,28 @@ class MFB_AddonPreferences(bpy.types.AddonPreferences):
         name="MetaHumans Directory", subtype="DIR_PATH",
         description="Folder with your exported MetaHumans (one sub-folder per character); "
                     "the Character Assembler remembers it between sessions")
+    styles_dir: StringProperty(
+        name="Hairstyles Directory", subtype="DIR_PATH",
+        description="Folder where the Hairstyle Library saves and finds styles. Empty: the add-on's own user folder")
     check_daily: BoolProperty(
         name="Check for Updates Daily", default=True,
         description="Once a day, when Blender's Allow Online Access is on, look for a newer version on GitHub "
                     "and offer to install it")
+    allow_unreal_sync: BoolProperty(
+        name="Allow Send to Unreal", default=False,
+        description="Let Send to Unreal (Export to Unreal panel) export the character and have the Unreal Editor "
+                    "open on this computer import it, through Unreal's Python Remote Execution. Off: the add-on "
+                    "never talks to Unreal")
     batch: PointerProperty(type=MFB_PG_batch)     # Batch Export's list and settings, kept between sessions
 
     def draw(self, context):
         layout = self.layout
         layout.prop(self, "library")
+        layout.prop(self, "styles_dir")
         row = layout.row()
         row.prop(self, "check_daily")
         row.operator("mfb.check_updates", icon="FILE_REFRESH")
+        layout.prop(self, "allow_unreal_sync")
         box = layout.box()
         box.label(text=f"MetaHuman for Blender {addon_version()}", icon="INFO")
         for name, ok, detail in environment_report():

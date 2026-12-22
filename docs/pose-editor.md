@@ -1,6 +1,6 @@
 # Pose Editor
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Body Shape](body-shape.md). Next: [Groom Exporter](groom-exporter.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Hand Poses](hand-poses.md). Next: [Body Animation Controls](body-animation-controls.md).*
 
 The Pose Editor edits the RBF corrective poses that fix shoulders, elbows, knees, the neck and so on
 when they bend. Each **solver** watches one or more driver joints (say, the upper arm); each
@@ -46,6 +46,12 @@ use the **Twist Axis** from the solver settings.
 
 - **Generate Default Swing Twist Setup** builds the standard ones.
 - **–** (Delete Setup) removes the selected one.
+
+## Hand corrective poses
+
+The body has no corrective for a spread hand, a thumb across the palm or a wrist bent sideways.
+The **Hand Corrective Poses** panel adds those poses and fits their helper joints to a shape you
+sculpt: see [Hand Corrective Poses](hand-corrective-poses.md).
 
 ## Tools, Checks and Export
 
