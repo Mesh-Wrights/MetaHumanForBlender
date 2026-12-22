@@ -8,8 +8,14 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
                        PointerProperty, StringProperty)
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
+from . import attach as gattach
 from . import export as gexport
 from . import presets
+
+
+SKINS = (("AUTO", "Auto", "The head or the body: whichever most of the hair's roots are nearest"),
+         ("HEAD", "Head", "The character's head mesh (LOD 0)"),
+         ("BODY", "Body", "The character's body mesh (LOD 0)"))
 
 
 def _is_hair(_self, obj):
@@ -49,6 +55,8 @@ class MFB_GroomSettings(bpy.types.PropertyGroup):
     export_ids: BoolProperty(name="Strand IDs", default=True, description="groom_id per strand")
     default_radius_mm: FloatProperty(name="Default Width (mm)", default=0.1, min=0.0,
                                      description="Strand width when the hair has no radius attribute")
+    attach_skin: EnumProperty(
+        name="Grows From", items=SKINS, default="AUTO", description="Which skin Attach Hair ties each hair object to")
 
 
 def _settings(context) -> MFB_GroomSettings:
@@ -208,11 +216,65 @@ class MFB_OT_groom_preset_load(bpy.types.Operator, ImportHelper):
         return {"FINISHED"}
 
 
+class MFB_OT_groom_attach(bpy.types.Operator):
+    """Tie the selected hair Curves objects to the selected character's head or body skin: the strands follow the
+    face rig's blend shapes and the joints as you animate"""
+    bl_idname = "mfb.groom_attach"
+    bl_label = "Attach Hair"
+    bl_options = {"REGISTER", "UNDO"}
+
+    armature: StringProperty(name="Rig", description="The character's armature. Empty: the selected character, "
+                                                     "or the scene's only one", options={"SKIP_SAVE"})
+    skin: EnumProperty(name="Grows From", items=SKINS, default="AUTO",
+                       description="Which skin each hair object is tied to")
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == "OBJECT"
+
+    def execute(self, context):
+        hairs = gattach.selected_hair(context)
+        try:
+            arm = gattach.pick_character(context, self.armature)
+            done, notes = gattach.attach(context, arm, hairs, self.skin)
+        except gattach.Refused as e:
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
+        refresh(context)                             # list attached hair that wasn't listed yet
+        parts = [f"{name} to the {skin.lower()}" for name, skin in done.items()]
+        msg = f"Attached {', '.join(parts)} of {arm.name}"
+        self.report({"WARNING"} if notes else {"INFO"}, msg + (f". {'; '.join(notes)}" if notes else ""))
+        return {"FINISHED"}
+
+
+class MFB_OT_groom_detach(bpy.types.Operator):
+    """Take Attach Hair off the selected hair Curves objects: they stay where they are and stop following the skin"""
+    bl_idname = "mfb.groom_detach"
+    bl_label = "Detach"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == "OBJECT"
+
+    def execute(self, context):
+        hairs = gattach.selected_hair(context)
+        count = gattach.detach(hairs)
+        if not count:
+            self.report({"ERROR"}, "Select attached hair Curves objects to detach" if not hairs
+                        else "None of the selected hair is attached")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"Detached {count} hair object{'s' if count > 1 else ''}")
+        return {"FINISHED"}
+
+
 class MFB_UL_grooms(bpy.types.UIList):
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         row = layout.row(align=True)
         row.prop(item, "include", text="")
         row.label(text=item.obj.name if item.obj else f"{item.name} (missing)", icon="CURVES_DATA")
+        if gattach.is_attached(item.obj):
+            row.label(text="", icon="LINKED")
         row.prop(item, "group_id", text="")
         row.prop(item, "guides", text="", icon="FORCE_CURVE" if item.guides else "STRANDS", toggle=True)
 
@@ -247,6 +309,17 @@ class MFB_PT_groom(bpy.types.Panel):
         row = layout.row(align=True)
         row.operator("mfb.groom_set_group", icon="GROUP")
         row.operator("mfb.groom_toggle_guides", icon="FORCE_CURVE")
+        layout.operator("mfb.refit_groom", icon="MOD_SHRINKWRAP")
+        box = layout.box()
+        box.label(text="Attach to Character")
+        box.row().prop(s, "attach_skin", expand=True)
+        row = box.row(align=True)
+        op = row.operator("mfb.groom_attach", icon="LINKED")
+        op.skin = s.attach_skin
+        row.operator("mfb.groom_detach", icon="UNLINKED")
+        tree = gattach.node_group(create=False)
+        if tree is not None:                         # one setting for all attached hair in the file
+            box.prop(gattach.share_socket(tree), "default_value", text="Viewport Strands", slider=True)
         col = layout.column(heading="Export")
         col.prop(s, "export_root_uv")
         col.prop(s, "export_color")
@@ -259,8 +332,8 @@ class MFB_PT_groom(bpy.types.Panel):
 
 
 CLASSES = (MFB_GroomItem, MFB_GroomSettings, MFB_OT_groom_refresh, MFB_OT_groom_select, MFB_OT_groom_set_group,
-           MFB_OT_groom_toggle_guides, MFB_OT_groom_export, MFB_OT_groom_preset_save, MFB_OT_groom_preset_load,
-           MFB_UL_grooms, MFB_PT_groom)
+           MFB_OT_groom_toggle_guides, MFB_OT_groom_attach, MFB_OT_groom_detach, MFB_OT_groom_export,
+           MFB_OT_groom_preset_save, MFB_OT_groom_preset_load, MFB_UL_grooms, MFB_PT_groom)
 
 
 def register():
