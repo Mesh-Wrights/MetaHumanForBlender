@@ -43,10 +43,16 @@ PROP_SEEDS_DONE = "mfb_seed_keys_done"  # armature: True once drop_seed_keys has
                                         # 1.1.1, or it ran): keys on its face root are the user's
 PROP_AIM_SWITCH = "look_at"         # aim control: 0 = board drives eyes, 1 = aim target drives eyes
 PROP_FOLLOW = "follow_head"         # board / aim control: 0 = stay in world, 1 = follow head
+PROP_EXTRA = "mfb_extra"            # bone: the chain of extra bones (extra_bones.py) it belongs to; never in the DNA
 FACE_ROOT = "FACIAL_C_FacialRoot"
 EYE_BONES = ("FACIAL_L_Eye", "FACIAL_R_Eye")
 EYE_GUI = (("CTRL_L_eye.tx", "CTRL_L_eye.ty"), ("CTRL_R_eye.tx", "CTRL_R_eye.ty"))
 EYE_YAW, EYE_PITCH = 40.0, 30.0     # degrees for a full (1.0) eye control
+
+
+def extra_bones(arm) -> list[str]:
+    """The bones added with Extra Bones (not the DNA's), in the rig's order."""
+    return [b.name for b in arm.data.bones if b.get(PROP_EXTRA)]
 
 
 def head_dna_path(arm) -> str:

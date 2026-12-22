@@ -411,15 +411,31 @@ def _readable(path, what: str, full: bool = False):
         raise Refused(f"Can't read {what} {path} ({type(exc).__name__}: {exc}): nothing was exported") from exc
 
 
+def extra_part_meshes(arm, meshes) -> list:
+    """The meshes of `meshes` the FBX skins to the rig's extra bones (extra_bones.py): the extra part's."""
+    extra = set(rig.extra_bones(arm))
+    out = []
+    for m in meshes:
+        if not extra or not skinned(m, arm, strict=True):
+            continue
+        groups = {vg.index for vg in m.vertex_groups if vg.name in extra}
+        if groups and any(g.group in groups and g.weight > 0 for v in m.data.vertices for g in v.groups):
+            out.append(m)
+    return out
+
+
 def export_unreal(context, arm, directory, *, character: bool = True, animation: bool = True, dna: bool = True,
-                  selected=None, skeleton: str = "FULL", frame_start: int = -1, frame_end: int = -1) -> Exported:
+                  selected=None, skeleton: str = "FULL", frame_start: int = -1, frame_end: int = -1,
+                  extra_part: bool = True) -> Exported:
     """Export to Unreal for one rig, without the status bar: what the operator writes, and its warnings.
 
     Every check comes before the first file is written, so a refused export (Refused) writes nothing: the frames,
     a baked character, and every DNA file the export reads (the head and body DNA, and the DNA that names each
     mesh's morph targets). selected: None writes every mesh the rig deforms; a list of objects, only those of them
     (Selected Meshes Only). frame_start and frame_end: -1 for the scene's. Batch Export (batch_export.py) runs it
-    in a background Blender, for each file.
+    in a background Blender, for each file. extra_part: the meshes bound to the rig's extra bones (extra_bones.py) go
+    in <name>_extra_part.fbx, with the skeleton and the extra bones, and the character FBX leaves them and the extra
+    bones out; without it (or with no such mesh) the character FBX holds them, Body Only keeping the extra bones.
     """
     from .build import PROP_DNA_PATH, PROP_ROLE, SHAPE_CHANNELS
     warnings = []
@@ -433,6 +449,16 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
                 joints = body_joints(arm)
             except ValueError as exc:
                 raise Refused(f"{exc}: nothing was exported") from exc
+    extras = rig.extra_bones(arm)
+    part = extra_part_meshes(arm, meshes) if character and extra_part else []
+    part_joints = None
+    if part:                       # the extra part: its meshes with the skeleton and the extra bones
+        part_joints = (joints if joints is not None else [b.name for b in arm.data.bones if b.name not in extras]) \
+            + extras
+        meshes = [m for m in meshes if m not in part]
+        joints = joints if joints is not None else [b.name for b in arm.data.bones if b.name not in extras]
+    elif joints is not None:
+        joints = joints + extras   # Body Only keeps the bones added to the body
     # without a head mesh in the FBX, the head DNA and the face curves have nothing to drive
     head = not character or any(m.get(PROP_ROLE) == "head" for m in meshes)
     has_head = bool(arm.get("mfb_head_dna"))
@@ -482,6 +508,11 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
         lost = export_character_fbx(p, arm, meshes, joints, strict=True)
         written.append(p.name)
         files.append(p.name)
+        if part:
+            p = out / f"{name}_extra_part.fbx"
+            lost.update(export_character_fbx(p, arm, part, part_joints, strict=True))
+            written.append(f"{p.name} ({', '.join(m.name for m in part)})")
+            files.append(p.name)
         from . import hidden_skin
         mask = out / f"{name}{hidden_skin.SUFFIX}"
         masked, why = hidden_skin.export_mask(arm, meshes, joints, mask, hidden_skin.PB.mm_per_unit(context))
@@ -540,6 +571,10 @@ class MFB_OT_export_unreal(bpy.types.Operator):
         description="Write only the selected meshes the rig deforms in the character FBX. With no head mesh "
                     "among them, the head DNA and the face curves are left out")
     skeleton: EnumProperty(name="Skeleton", items=SKELETONS, default="FULL")
+    extra_part: BoolProperty(
+        name="Extra Bones Part", default=True,
+        description="Write the meshes bound to extra bones (Extra Bones) as <name>_extra_part.fbx, with the skeleton "
+                    "and those bones, for a component of its own in Unreal; the character FBX leaves them out")
     # -1: the scene's start or end; the minimum, so no other negative value stands for it
     frame_start: IntProperty(name="Start", default=-1, min=-1)
     frame_end: IntProperty(name="End", default=-1, min=-1)
@@ -577,7 +612,7 @@ class MFB_OT_export_unreal(bpy.types.Operator):
         try:
             done = export_unreal(context, arm, bpy.path.abspath(self.directory), character=self.character,
                                  animation=self.animation, dna=self.dna, selected=selected, skeleton=self.skeleton,
-                                 frame_start=self.frame_start, frame_end=self.frame_end)
+                                 frame_start=self.frame_start, frame_end=self.frame_end, extra_part=self.extra_part)
         except Refused as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
