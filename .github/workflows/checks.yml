@@ -125,6 +125,9 @@ jobs:
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: Neck Seam Match maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/neck_match_core_test.py
       - name: Retarget maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/retarget_core_test.py

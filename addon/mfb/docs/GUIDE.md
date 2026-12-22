@@ -172,7 +172,14 @@ Unreal (Copy Pose From Mesh from the body).
   region or an `MFB Texture Region` vertex group, into a new texture the head material shows
   through a few added nodes; where no source lies within the ray distance, the head keeps its own
   colour. The wrinkle maps keep working, `Head_Basecolor` is never overwritten, and **Restore Base
-  Colour** removes the added nodes.
+  Colour** removes the added nodes. **Neck Seam Match**, under it, makes the head's and the body's
+  base colour meet at the neck without a line: **Check** measures how far they differ along the
+  seam and colours the band on both meshes (`MFB Neck Seam Difference`); **Match** changes a copy
+  of the body's texture (or the head's, with its wrinkle colour maps, or both halfway) by a gain per
+  colour channel, the whole difference at the seam fading out over the **Band**, measured across
+  the mesh. The copy is saved in `textures/` next to the .blend and the material shows it; no file
+  is overwritten, and **Restore** shows the originals again. Normal, roughness and specular maps
+  stay as they are.
 - **Expression Poses**: pick an expression, **Sculpt Expression**, sculpt the copy, **Apply
   Sculpt**. The sculpt becomes the expression's corrective shape. Propagation can keep the
   combination shapes as they were (locked expressions are never changed). It keeps each

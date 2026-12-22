@@ -13,6 +13,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    [import an iPhone Live Link Face recording](face-rig.md#import-a-live-link-face-recording).
 3. **Expression Editor**, one page per tab:
    - [**Neutral Pose**](neutral-pose.md): reshape the face at rest; joints and lower LODs follow.
+     [**Neck Seam Match**](neutral-pose.md#match-the-head-and-body-textures-at-the-neck) makes the
+     head's and the body's textures meet at the neck without a line.
    - [**Expression Poses**](expression-poses.md): change how each expression moves the face.
    - [**Skin Weights**](skin-weights.md): paint how much each face joint moves the skin.
    - [**Joints Matching**](joints-matching.md): fit the joints to the face, and copy joint motion
