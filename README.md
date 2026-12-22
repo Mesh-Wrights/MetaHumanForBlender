@@ -5,13 +5,13 @@
 > This is an independent project. It has no affiliation with Epic Games, the maker of Unreal Engine
 > and MetaHuman, or with the Blender Foundation, and is not endorsed or sponsored by either.
 
-![A MetaHuman woman with long dark blonde hair in Blender, smiling, posed from the face board beside it: the main board laid out like a face, with panels for lips, tongue and cheeks, and a second head of fine tweaker controls](docs/images/face_board.jpg)
+![A MetaHuman as a clay sculpture with dark green hair and a basted linen jacket, smiling beside sliders for its brows, eyes and mouth](docs/images/readme_hero.jpg)
 
 MetaHuman for Blender is a free, open-source Blender add-on for MetaHuman characters. It brings a
 MetaHuman from its DNA files into Blender with its face and body rigs running live, lets you edit and
 animate it with Blender's own tools, and sends it back to Unreal Engine 5.
 
-**[See all features](https://mesh-wrights.github.io/MetaHumanForBlender/#features)** ·
+**[See all features](https://mesh-wrights.github.io/MetaHumanForBlenderSite/#tools)** ·
 **[Download the latest release](https://github.com/Mesh-Wrights/MetaHumanForBlender/releases)** ·
 **[How to use it](docs/HOW_TO_USE.md)**
 

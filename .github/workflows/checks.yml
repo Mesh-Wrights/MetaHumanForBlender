@@ -9,7 +9,7 @@
 #
 # A suite passes when it exits 0, prints a [PASS], and prints no [FAIL] or Traceback
 # (tests/ci_run_suite.py). Nothing here downloads, caches or uploads Epic files, and nothing is tagged,
-# published or deployed: that stays in release.yml and pages.yml.
+# published or deployed: that stays in release.yml.
 name: Checks
 
 on:
