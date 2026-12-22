@@ -306,8 +306,7 @@ bone; the script imports it and sets it as the binding's source mesh, which Unre
 channel 0 of the first material section. Leave it off for hair made on this character: a source only helps when the
 shapes differ. The export warns when strand roots are more than 5 mm from Made On. **Binding Attribute** sets the
 binding's Target Binding Attribute: a vertex attribute (Enabled for Render) of the skeletal mesh in Unreal, above 0
-where the groom may bind. A kit that can't be written is reported; the groom is still exported. User page:
-`docs/groom-binding.md`.
+where the groom may bind. A kit that can't be written is reported; the groom is still exported.
 
 **Batch Export** (under Export to Unreal) runs the export on a list of .blend files, with the same
 settings, each file's character into a folder of its own in the Output Folder. Add files with **+**, or a
