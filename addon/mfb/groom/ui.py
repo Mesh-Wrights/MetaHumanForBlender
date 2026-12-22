@@ -86,6 +86,20 @@ def refresh(context) -> None:
     s.index = min(s.index, max(len(s.items) - 1, 0))
 
 
+def list_copy(context, hair, copy) -> None:
+    """List a copy of hair with the original's group, not ticked: exported with the original into one file, the two
+    would make one groom."""
+    s = _settings(context)
+    refresh(context)                                        # makes the rows anew: look for them after it
+    orig = next((it for it in s.items if it.obj == hair), None)
+    it = next((it for it in s.items if it.obj == copy), None)
+    if it is None:
+        return
+    it.include = False
+    if orig is not None:
+        it.group_id, it.group_name, it.guides = orig.group_id, orig.group_name, orig.guides
+
+
 class MFB_OT_groom_refresh(bpy.types.Operator):
     """Find the hair (Curves) objects in the scene"""
     bl_idname = "mfb.groom_refresh"
@@ -162,7 +176,7 @@ def options_from_settings(s: MFB_GroomSettings) -> gexport.ExportOptions:
     return gexport.ExportOptions(up_axis=s.up_axis, scale=s.unit_scale, root_uv=s.export_root_uv,
                                  color=s.export_color, strand_ids=s.export_ids, roughness=s.export_roughness,
                                  clump_ids=s.export_clumps,
-                                 default_radius=s.default_radius_mm / 1000.0)
+                                 default_radius=s.default_radius_mm / 2000.0)
 
 
 class MFB_OT_groom_export(bpy.types.Operator, ExportHelper):
@@ -274,11 +288,14 @@ class MFB_OT_groom_detach(bpy.types.Operator):
 
     def execute(self, context):
         hairs = gattach.selected_hair(context)
-        count = gattach.detach(hairs)
+        notes = []
+        count = gattach.detach(hairs, notes)
         if not count:
             self.report({"ERROR"}, "Select attached hair Curves objects to detach" if not hairs
                         else "None of the selected hair is attached")
             return {"CANCELLED"}
+        for note in notes:
+            self.report({"WARNING"}, note)
         self.report({"INFO"}, f"Detached {count} hair object{'s' if count > 1 else ''}")
         return {"FINISHED"}
 

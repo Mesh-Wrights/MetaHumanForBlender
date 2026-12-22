@@ -18,9 +18,9 @@ a groom is made at rest.
 
 ## Make hat hair, step by step
 
-1. **Select the hair and the hat.** Select several hair objects to make a copy of each (the scalp
-   hair and its guides, for example). If the hair's Surface isn't the head, select the head too,
-   and click the hat last so it is the active object.
+1. **Select the hair and the hat.** Select several hair objects to make a copy of each. If the hair
+   has guide weights (Physics Guides), select its guides too. If the hair's Surface isn't the head,
+   select the head too, and click the hat last so it is the active object.
 2. **Set the Gap**: the room left between the hair and the inside of the hat, in mm. 1 mm by
    default.
 3. **Set Shorten Up To**: how much shorter a strand may come out.
@@ -77,5 +77,7 @@ move, and no hair goes under the skin.
   doesn't test strands against each other. Try a bigger Gap.
 - **"… moves with the posed character …".** The copy would keep the pose. Put the character at rest, then
   click **Hat Hair** again.
+- **"… has no guide weights: they were for …'s guides".** You copied the hair without its guides. Select them
+  with the hair, or click **Make Guides** for the copy.
 - **The copy keeps Attach Hair.** It follows the face or body as the original does. Other modifiers (Blender's
   hair node groups) are applied to the copy's strands.

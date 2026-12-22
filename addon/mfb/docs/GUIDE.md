@@ -626,8 +626,9 @@ Each root keeps its place on the skin, by its surface UV or its nearest point, a
 each strand turns with the skin around its root, then, over **Follow Skin For** (30 mm), with the whole
 head, so long hair moves as one piece. Segments keep their lengths. Points that end up under the skin are
 lifted out to **Lift Gap** (0.2 mm); points that were under it before stay. Between characters the hair's
-parent, Surface and widths go to the other character, in its units. **Result**: Replace, or a copy to
-compare. The hair records the DNA it was refit to, which From offers next time; without one, the DNA the
+parent, Surface and widths go to the other character, in its units, and Attach Hair, Grow Hair and Eyelash
+Maker take it for that character's. **Result**: Replace, or a copy to compare, listed but not ticked. The hair records
+the DNA it was refit to, which From offers next time; without one, the DNA the
 character was assembled from. Roots more than 5 mm from the skin move with the whole head, and the status
 bar says how many.
 
@@ -637,7 +638,7 @@ hairline, sideburns, brows, beard, moustache, stubble or peach fuzz. The regions
 every MetaHuman head shares, so they fit every character. Pick a **Style**, change **Density** (strands per cm²),
 **Length** and **Width** (mm), then click **Grow Hair**: a hair Curves object on the head's LOD 0, set up for
 Blender's hair tools (the head as surface, with its UV map), listed in the Groom Exporter with the region's group ID
-and name. The region goes into a vertex group on the head (`MFB Hair <Region>`): **Paint Region** paints it, Grow
+(a free one when another group has it) and name. The region goes into a vertex group on the head (`MFB Hair <Region>`): **Paint Region** paints it, Grow
 Hair grows from it, **Reset Region** draws it again. Growing the same style again replaces that hair. Dense hair
 shows a **Viewport Share** of its strands; Export Groom writes them all.
 
@@ -666,7 +667,8 @@ it groups the strands into clumps (k-means on each strand's shape, its curls smo
 asked. **Write Guide Weights** stores each strand's three nearest guides and their weights on the hair; Export Groom
 writes them as `groom_closest_guides` (the guides' `groom_id` in the file) and `groom_guide_weights`, and refuses a
 file where the guides aren't exported in the hair's group or only some hair has weights, as Unreal would then read
-the rest wrong. Unreal uses them with the group's Guide Type on Imported Guides.
+the rest wrong. A copy from Hat Hair or Refit Groom follows the copy of its guides when both were selected, and has
+no weights otherwise. Unreal uses them with the group's Guide Type on Imported Guides.
 
 ## Eyelash Maker
 In the Groom Exporter. **Make Eyelashes** grows strand lashes along the upper and lower lid edges of the
@@ -690,7 +692,7 @@ hat can be removed. The original is hidden and the copy listed unticked: export 
 Inside the Groom Exporter. **Save Style** keeps the selected hair (one or more Curves objects) as a `.mfbhair`
 file in the styles folder (Preferences, or the add-on's user folder), with a rendered thumbnail: each strand by its
 root's UV on the MetaHuman head, which every MetaHuman head shares, its points in the skin's frame there, in metres,
-and its attributes and material names. **Add** puts the chosen style on the selected character's head (or the
+and its attributes (but not guide weights) and material names. **Add** puts the chosen style on the selected character's head (or the
 scene's only one), in its units: the strands grow from the same places, turned with the skin, and hair within
 **Fit Within** of the skin keeps its height above it. The new hair is a child of the head, with the head as its
 surface.

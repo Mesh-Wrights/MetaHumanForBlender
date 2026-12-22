@@ -22,7 +22,7 @@ from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble, scan_folder  # noqa: E402
 from mfb.blender.bind import character_mesh  # noqa: E402
-from mfb.groom import binding  # noqa: E402
+from mfb.groom import attach, binding  # noqa: E402
 from mfb.groom.ui import entries_from_settings, refresh  # noqa: E402
 
 folder, out = sys.argv[sys.argv.index("--") + 1:][:2]
@@ -164,6 +164,36 @@ try:
             bpy.data.meshes.remove(data)
         elif isinstance(data, bpy.types.Armature):
             bpy.data.armatures.remove(data)
+
+    # --- hair attached to a posed face: the mesh is written at rest, as the groom is ---
+    def source_points():
+        names = set(bpy.data.objects.keys())
+        bpy.ops.mfb.groom_export(filepath=str(d / "Rest.abc"))
+        bpy.ops.import_scene.fbx(filepath=str(d / "Rest_binding_source.fbx"))
+        new = [bpy.data.objects[n] for n in set(bpy.data.objects.keys()) - names]
+        mesh = next(o for o in new if o.type == "MESH")
+        co, keys = np.array([v.co[:] for v in mesh.data.vertices]), mesh.data.shape_keys
+        for o in new:
+            bpy.data.objects.remove(o)
+        return co, keys
+    head.shape_key_add(name="Basis")
+    smile = head.shape_key_add(name="Smile")
+    smile.data.foreach_set("co", (np.array([v.co[:] for v in head.data.vertices]) + [0, 0, 0.01]).ravel())
+    smile.value = 0.0
+    attach.attach(ctx, arm, [hair], "HEAD")
+    at_rest, _ = source_points()
+    smile.value = 1.0
+    arm.pose.bones["head"].rotation_mode = "XYZ"
+    arm.pose.bones["head"].rotation_euler.z = 0.6
+    ctx.view_layer.update()
+    posed, keys = source_points()
+    check("attached hair on a posed face: the mesh is the one written at rest, without shape keys",
+          posed.shape == at_rest.shape and np.abs(posed - at_rest).max() < 1e-6 and keys is None,
+          f"{np.abs(posed - at_rest).max():.2e}")
+    attach.detach([hair])
+    smile.value = 0.0
+    arm.pose.bones["head"].rotation_euler.z = 0.0
+    ctx.view_layer.update()
 
     # --- how the Made On mesh is found ---
     hair.data.surface = None

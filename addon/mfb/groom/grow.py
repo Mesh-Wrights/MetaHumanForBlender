@@ -26,8 +26,9 @@ from bpy.props import EnumProperty, FloatProperty, IntProperty, PointerProperty
 
 from ..blender import meshio as MIO
 from ..blender.bind import character_mesh
+from ..blender.build import PROP_ROLE
 from ..core import hair_regions as H
-from . import export as gexport
+from . import attach, export as gexport
 from . import ui as gui
 
 PROP_GROW = "mfb_grow"              # on a grown hair object: what grew it (head, style, region, settings)
@@ -236,13 +237,30 @@ def viewport_share(obj) -> float:
 # --------------------------------------------------------------------------- growing
 
 
-def _find_grown(context, head, style: str):
+def _find_grown(context, head, style: str, but=None):
+    """The hair of this style grown on `head` (not `but`): by its surface, or by the head's name where that is gone or
+    is the character's body (Attach Hair)."""
     for o in context.scene.objects:
         rec = o.get(PROP_GROW)
-        if o.type == "CURVES" and rec and rec.get("head") == head.name and rec.get("style") == style \
-                and o.data.surface in (head, None):         # another character's now, when it was refit there
+        if o.type != "CURVES" or o == but or not rec or rec.get("style") != style:
+            continue
+        surface = o.data.surface
+        if surface == head or (rec.get("head") == head.name
+                               and (surface is None or surface.get(PROP_ROLE) == "body")):
             return o
     return None
+
+
+def moved(context, hair, head) -> None:
+    """The grown hair, or a copy of it, is on `head` now (Refit Groom): growing its style there grows it again, unless
+    that head has hair of the style already, as it has where the copy is next to the hair it was made from."""
+    record = hair.get(PROP_GROW)
+    if record is None:
+        return
+    if _find_grown(context, head, record.get("style"), but=hair) is not None:
+        del hair[PROP_GROW]
+    else:
+        record["head"] = head.name
 
 
 def _curves_data(name: str, grown: H.Grown, head, uv_name: str):
@@ -304,6 +322,8 @@ def grow(context, style_name: str, *, density=None, length_mm=None, width_mm=Non
         if prev.users == 0:
             bpy.data.hair_curves.remove(prev)
         obj = old
+        if any(attach.deforms_on_surface(m) for m in obj.modifiers):
+            attach.need_rest(head)              # it was attached to the body: it moves with the head now
     else:
         obj = bpy.data.objects.new(name, cd)
         coll = head.users_collection[0] if head.users_collection else context.scene.collection
@@ -325,13 +345,28 @@ def grow(context, style_name: str, *, density=None, length_mm=None, width_mm=Non
     return obj, n, msg
 
 
+def _group_id(items, obj, region: H.Region) -> int:
+    """The region's group ID for new hair: the one its group has in the list, else the region's own, or if another
+    group has that, the first free one past the regions' own."""
+    others = [it for it in items if it.obj != obj]
+    same = next((it.group_id for it in others if it.group_name == region.group_name), None)
+    if same is not None:
+        return same
+    taken = {it.group_id for it in others}
+    if region.group_id not in taken:
+        return region.group_id
+    taken |= {r.group_id for r in data().regions.values()}
+    return next(i for i in range(len(taken) + 1) if i not in taken)
+
+
 def _list(context, obj, region: H.Region, new: bool) -> None:
     """Put the hair in the Groom Exporter's list; a new one gets the region's group ID and name."""
     gui.refresh(context)
-    for it in context.scene.mfb_groom.items:
+    items = context.scene.mfb_groom.items
+    for it in items:
         if it.obj == obj:
             if new:
-                it.group_id, it.group_name, it.guides = region.group_id, region.group_name, False
+                it.group_id, it.group_name, it.guides = _group_id(items, obj, region), region.group_name, False
             break
 
 

@@ -379,6 +379,16 @@ gs.export_roughness = gs.export_clumps = True
 bpy.ops.mfb.groom_preset_load(filepath=str(preset))
 check("presets keep Roughness and Clump IDs", not gs.export_roughness and not gs.export_clumps)
 
+# --- 7. a scene in centimetres
+bpy.context.scene.unit_settings.scale_length = 0.01
+look = hair.mfb_strand_look
+look.use_width, look.root_width_mm = True, 0.08
+select(hair)
+bpy.ops.mfb.strand_look_apply()
+check("in centimetres, 0.08 mm is a radius of 0.004 units", abs(attr(hair, "radius").max() - 0.004) < 1e-6,
+      attr(hair, "radius").max())
+bpy.context.scene.unit_settings.scale_length = 1.0
+
 print(f"\n{sum(results)}/{len(results)} checks passed")
 mfb.unregister()
 sys.exit(0 if all(results) else 1)

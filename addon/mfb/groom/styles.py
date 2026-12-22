@@ -35,15 +35,17 @@ from ..blender.menu import PACKAGE, _prefs, addon_version
 from ..blender.refit import units_per_metre
 from ..core import hair_style as HS
 from ..core.bind import barycentric
-from . import export as gexport
+from . import export as gexport, guides as gguides
 
 DEFORM_NODE = "GeometryNodeDeformCurvesOnSurface"
 PROP_STYLE = "mfb_hair_style"           # on a hair object made by Add: the style's name
 UV_ATTR = "surface_uv_coordinate"
 # Not kept as attributes: the points are the strands, the root UVs are made again on the new head, and the curve
-# type settings are Blender's own (a style's strands are points: Bezier handles would need moving with them).
+# type settings are Blender's own (a style's strands are points: Bezier handles would need moving with them). Guide
+# weights name the strands of a guides object the style doesn't hold.
 SKIP_ATTRS = {"position", UV_ATTR, "curve_type", "handle_left", "handle_right", "handle_type_left",
-              "handle_type_right", "nurbs_weight", "nurbs_order", "knots_mode", "normal_mode", "resolution", "cyclic"}
+              "handle_type_right", "nurbs_weight", "nurbs_order", "knots_mode", "normal_mode", "resolution", "cyclic",
+              gguides.IDS_ATTR, gguides.WEIGHTS_ATTR}
 OFF_HEAD = 0.01                         # metres: a root further than this from the head doesn't grow on it
 RENDER_SIZE = 256                       # pixels: the thumbnail is rendered at this size, then halved
 HAIR_COLOUR = (0.23, 0.14, 0.08, 1.0)
@@ -411,11 +413,22 @@ def make_style(context, hairs, name: str, arm) -> tuple[HS.Style, _Head, list, l
     return HS.Style(name, parts, None, info), hd, shown, notes
 
 
+def _scale_radius(attrs: list, factor: float) -> list:
+    """The attributes, with the strands' width in other units."""
+    return [HS.Attribute(a.name, a.domain, a.data_type, np.asarray(a.values) * factor)
+            if a.name == "radius" and a.data_type == "FLOAT" else a for a in attrs]
+
+
+def _scale_of(m) -> float:
+    return float(np.cbrt(abs(np.linalg.det(np.asarray(m, np.float64)[:3, :3])))) or 1.0
+
+
 def _save_part(hd, obj, sizes, pts, attrs, left, rig_of, parts, shown, notes, progress) -> None:
     """Add one hair object's strands to `parts` (and, in the rig's space, to `shown`; what to say to `notes`)."""
     upm = hd.units
     done = sum(p.points for p in parts)
-    pts = _apply(rig_of @ np.array(obj.matrix_world, np.float64), pts)
+    to_rig = rig_of @ np.array(obj.matrix_world, np.float64)
+    pts, attrs = _apply(to_rig, pts), _scale_radius(attrs, _scale_of(to_rig))
     roots = pts[HS.root_indices(sizes)]
     _, foot, _, tri, dist = _nearest(hd.bvh, roots)
     bary = barycentric(foot, *(hd.verts[hd.tris[tri, k]] for k in range(3)))
@@ -593,15 +606,18 @@ def _write_attr(cd, a: HS.Attribute, notes: list, label: str) -> None:
         notes.append(f"{label}: attribute {a.name} left out ({exc})")
 
 
-def make_hair(context, hd: _Head, part: HS.Part, pts_rig, root_uv, style_name: str, collection, notes: list):
-    """A hair Curves object for a style's part: a child of the head, with the head as its surface."""
+def make_hair(context, hd: _Head, part: HS.Part, pts_rig, root_uv, style_name: str, collection, notes: list,
+              made_units: float):
+    """A hair Curves object for a style's part: a child of the head, with the head as its surface. `made_units`: the
+    units per metre of the character the style was saved from, which its widths are in."""
     label = style_name if part.name == style_name else f"{style_name} - {part.name}"
     cd = bpy.data.hair_curves.new(label)
     cd.add_curves(np.asarray(part.sizes, np.int64).tolist())
     to_head = np.linalg.inv(_rig_matrix(hd.obj, hd.arm))
     cd.position_data.foreach_set("vector", _apply(to_head, pts_rig).astype(np.float32).ravel())
-    for a in part.attributes:
-        _write_attr(cd, a, notes, label)
+    for a in _scale_radius(part.attributes, _scale_of(to_head) * hd.units / made_units):
+        if a.name not in SKIP_ATTRS:                # styles saved before guide weights were left out have them
+            _write_attr(cd, a, notes, label)
     uv = cd.attributes.get(UV_ATTR) or cd.attributes.new(UV_ATTR, "FLOAT2", "CURVE")
     uv.data.foreach_set("vector", np.asarray(root_uv, np.float32).ravel())
     cd.surface = hd.obj
@@ -644,7 +660,8 @@ def add_style(context, style: HS.Style, arm, fit_within: float) -> tuple[list, l
             done += part.points
     finally:
         progress.end()
-    objs = [make_hair(context, hd, part, pts, uv, style.name, collection, notes)
+    made_units = float(style.info.get("units_per_metre") or 1.0)
+    objs = [make_hair(context, hd, part, pts, uv, style.name, collection, notes, made_units)
             for part, (pts, uv) in zip(style.parts, placed)]
     return objs, notes
 

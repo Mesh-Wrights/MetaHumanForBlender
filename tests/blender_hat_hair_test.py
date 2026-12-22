@@ -24,7 +24,9 @@ import mfb  # noqa: E402
 from mfb.blender.ctx import window_override  # noqa: E402
 from mfb.core import hat_hair as H  # noqa: E402
 from mfb.groom import export as gexport  # noqa: E402
+from mfb.groom import guides as GG  # noqa: E402
 from mfb.groom import hat_hair as HH  # noqa: E402
+from mfb.groom import ui as gui  # noqa: E402
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 temp = tempfile.TemporaryDirectory(prefix="hat_hair_", ignore_cleanup_errors=True)
@@ -362,6 +364,43 @@ r5 = np.linalg.norm(w5, axis=1)
 up5 = under_cap(w5)
 check("a head selected with the hair, its faces wound inward: used as the scalp, the same result",
       ran == {"FINISHED"} and len(s5) == len(sizes) - crown.sum() and (r5[up5] <= RH - GAP / 1000 + 2e-4).all(), err)
+
+# ---------------------------------------------------------------- guide weights
+
+bpy.data.objects.remove(copy)
+hair.hide_set(False)
+scene = bpy.context.scene           # the undo above made it another one
+gs = scene.mfb_groom_guides
+gs.mode, gs.total, gs.write_weights = "TOTAL", 20, True
+select(hair)
+bpy.ops.mfb.groom_make_guides()
+guides = GG.linked_guides(hair)
+check("the hair has guides and guide weights", guides is not None and GG.has_weights(hair))
+ran, err = hat_hair(hair, guides, cap, active=cap, remove_hidden=True, shorten=0.0)
+copy, gcopy = bpy.data.objects.get("Hair_hat"), bpy.data.objects.get(guides.name + "_hat")
+check("hair and its guides: the hair's copy points to the guides' copy, and that one back, on it",
+      ran == {"FINISHED"} and copy is not None and gcopy is not None and GG.linked_guides(copy) == gcopy
+      and gcopy[GG.GUIDES_FOR] == copy and gcopy.parent == copy and GG.linked_guides(hair) == guides
+      and guides[GG.GUIDES_FOR] == hair, err)
+for it in scene.mfb_groom.items:
+    it.include = it.obj in (copy, gcopy)
+try:
+    rep = gexport.export_grooms(bpy.context, gui.entries_from_settings(scene.mfb_groom), str(OUT / "hat_guides.abc"),
+                                gui.options_from_settings(scene.mfb_groom))
+    check("... and the two copies export", rep.strands == len(copy.data.curves) + len(gcopy.data.curves))
+except ValueError as e:
+    check("... and the two copies export", False, e)
+for o in (gcopy, copy):
+    bpy.data.objects.remove(o)
+for o in (hair, guides):
+    o.hide_set(False)
+select(hair, cap)
+done, notes = HH.run(bpy.context, [hair], cap, None, H.Options(gap_mm=GAP), True)
+copy = done[0][1]
+check("the hair alone: its copy has no weights or guides, and the message says why; the hair keeps its own",
+      not GG.has_weights(copy) and GG.linked_guides(copy) is None and any("guide weights" in n for n in notes)
+      and GG.has_weights(hair) and GG.linked_guides(hair) == guides, notes)
+GG.clear_weights(hair)
 
 # ---------------------------------------------------------------- the message
 

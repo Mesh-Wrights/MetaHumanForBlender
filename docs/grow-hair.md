@@ -42,7 +42,8 @@ centimetres.
 4. **Click Grow Hair.** The add-on makes a hair Curves object on the head's LOD 0, named after the
    character and the style. The status bar says how many strands it grew, and over how many cm².
 5. The hair is now in the Groom Exporter's list, with the group ID and name from the table above.
-   Export it as usual.
+   If another group in the list (your eyelashes, say) already has that ID, the hair gets a free one, as
+   Unreal makes one group of hair with the same ID. Export it as usual.
 
 Click **Grow Hair** again with the same style to grow that hair again, with your new settings. It
 replaces the strands of the same object: its modifiers, material and Groom Exporter settings stay.
@@ -86,7 +87,8 @@ strands are gone.
   region.
 - **The hair is in the wrong place.** Grow Hair needs a MetaHuman head with its own UV layout. A
   head whose UVs were changed gets the regions in the wrong place.
-- **The hair moves away from the face when you animate.** Grown hair sits on the head at rest. It
-  doesn't follow the face rig or shape keys.
+- **The hair moves away from the face when you animate.** Grown hair sits on the head at rest. To make
+  it follow the face, select it and click
+  [**Attach Hair**](groom-exporter.md#attach-hair-to-the-character).
 - **Your painting is gone.** **Reset Region** draws the ready-made region over it. Use
   <kbd>Ctrl+Z</kbd> to get it back.

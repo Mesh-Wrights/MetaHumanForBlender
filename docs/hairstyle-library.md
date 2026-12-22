@@ -23,7 +23,9 @@ The hair must be **Curves** objects (Blender's hair type), on a character assemb
 3. The style is saved in the **Styles Folder** with a small picture of it, and shows in the gallery.
 
 The style keeps the strands, their attributes (width, colour and any others) and the names of their
-materials. It doesn't keep the hair's modifiers: it saves the strands as you see them.
+materials. It doesn't keep the hair's modifiers: it saves the strands as you see them, but every strand,
+also those a **Viewport Share** hides, and attached hair at rest. Guide weights aren't kept, as the guides
+aren't in the style: make guides again on the new character.
 
 **The Styles Folder** is set at the top of the panel, or in **Edit → Preferences → Add-ons →
 MetaHuman for Blender → Hairstyles Directory**. Left empty, styles go to the add-on's own folder in
@@ -73,5 +75,5 @@ Epic's licence lets you.
 - **"… is not a hairstyle file, or it is damaged".** The file isn't a style, or it was cut short when
   it was copied. Copy it again.
 - **"material … not in this file".** Append the material, or give the hair another one.
-- **The hair doesn't follow the face when it moves.** The style is placed on the head at rest, and the
-  hair is parented to the head object. It doesn't follow the face rig's blend shapes.
+- **The hair doesn't follow the face when it moves.** The style is placed on the head at rest. Select the
+  hair and click [**Attach Hair**](groom-exporter.md#attach-hair-to-the-character).

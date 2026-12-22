@@ -20,7 +20,7 @@ import numpy as np
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty
 
 from ..core import groom_guides as core
-from . import export as gexport
+from . import attach, export as gexport
 
 GUIDES_FOR = "mfb_guides_for"       # on a guides object: the hair it was made from
 GUIDES = "mfb_guides"               # on hair: its guides object
@@ -135,7 +135,7 @@ def _store_guides(context, hair, sizes: np.ndarray, world: np.ndarray, radius: f
     cd.set_types(type="POLY")
     cd.position_data.foreach_set("vector", local.astype(np.float32).ravel())
     ra = cd.attributes.get("radius") or cd.attributes.new("radius", "FLOAT", "POINT")
-    ra.data.foreach_set("value", np.full(len(local), radius or 0.0001, np.float32))
+    ra.data.foreach_set("value", np.full(len(local), radius or 0.0001 / gexport.metres_per_unit(), np.float32))
     if hair.data.surface is not None:
         cd.surface = hair.data.surface
         cd.surface_uv_map = hair.data.surface_uv_map
@@ -172,7 +172,8 @@ def write_weights(context, hair, guides_obj) -> int:
         raise Refused(f"{guides_obj.name} has no curves: make guides first")
     if len(hs) != len(hair.data.curves):
         raise Refused(f"{hair.name}: its modifiers change the number of strands ({len(hair.data.curves)} to "
-                      f"{len(hs)}), so guide weights can't be stored on it. Apply the modifiers first")
+                      f"{len(hs)}), so guide weights can't be stored on it. Apply {', '.join(gexport.shapers(hair))} "
+                      "first")
     idx, w = core.nearest_guides(hs, hp, gs, gp)
     attrs = hair.data.attributes
     for name, vals in ((IDS_ATTR, idx.astype(np.float32)), (WEIGHTS_ATTR, w.astype(np.float32))):
@@ -195,6 +196,37 @@ def clear_weights(hair) -> bool:
             attrs.remove(a)
             found = True
     return found
+
+
+def relink(context, copies: dict) -> list[str]:
+    """For tools that copy hair ({object: its copy}): a copy's guides are the copy of its guides, when that was made
+    with it, and its guide weights are written again for those. Without them the weights go: they are for guides the
+    copy isn't exported with. Returns notes."""
+    context.view_layer.update()
+    notes = []
+    for hair, copy in copies.items():
+        owner = copies.get(hair.get(GUIDES_FOR))
+        if owner is not None:                       # a copy of guides, of hair that has a copy too
+            copy[GUIDES_FOR] = owner
+            if copy.parent == hair.get(GUIDES_FOR):
+                attach.keep_world(copy, owner)
+    for hair, copy in copies.items():
+        guides = copies.get(linked_guides(hair))
+        if guides is not None:
+            copy[GUIDES] = guides
+            if not has_weights(copy):
+                continue
+            try:
+                write_weights(context, copy, guides)
+                continue
+            except Refused as exc:
+                notes.append(str(exc))
+        elif GUIDES in copy:
+            del copy[GUIDES]
+        if clear_weights(copy):
+            notes.append(f"{copy.name} has no guide weights: they were for {hair.name}'s guides. Select those guides "
+                         f"with the hair to copy both, or click Make Guides for {copy.name}")
+    return notes
 
 
 def make_guides(context, hair, settings, unit_scale: float, progress=None) -> tuple[object, int, int]:
