@@ -1,6 +1,6 @@
 # Body Animation Controls
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Pose Editor](pose-editor.md). Next: [Groom Exporter](groom-exporter.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Pose Editor](pose-editor.md). Next: [DNA History](dna-history.md).*
 
 Body Animation Controls put simple controls on a character's body, so you can animate it by hand:
 feet and hands with IK, knee and elbow targets, and controls for the root, the body, the hips, the

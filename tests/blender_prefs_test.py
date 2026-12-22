@@ -3,8 +3,9 @@
     blender -b --factory-startup --python-exit-code 1 --python tests/blender_prefs_test.py
 
 Registers and unregisters the add-on twice and checks, each time: the top-bar MetaHuman menu and what it offers
-(its tools, menu.TOOLS, as floating panels, Documentation, the licence, Check for Updates, About and the version; #43
-brought them back after #23 removed them for the extensions platform), the six tool panels in the sidebar tab, the
+(its tools, menu.TOOLS, as floating panels, Hand Poses, DNA History and Clean Up DNA Copies included, Documentation,
+the licence, Check for Updates, About and the version; #43 brought them back after #23 removed them for the
+extensions platform), the tool panels in the sidebar tab, the
 four environment checks (no conflicting add-ons check), what Copy Details copies, what the preferences draw (the
 daily update check on by default), and that unregistering leaves nothing behind. Then the manifest's permissions.
 """
@@ -19,8 +20,8 @@ sys.path.insert(0, str(ROOT / "addon"))
 import mfb  # noqa: E402
 from mfb.blender import menu  # noqa: E402
 
-PANELS = ("MFB_PT_assembler", "MFB_PT_face", "MFB_PT_expression", "MFB_PT_body", "MFB_PT_pose", "MFB_PT_groom",
-          "MFB_PT_export")
+PANELS = ("MFB_PT_assembler", "MFB_PT_face", "MFB_PT_expression", "MFB_PT_body", "MFB_PT_hand_pose", "MFB_PT_pose",
+          "MFB_PT_history", "MFB_PT_groom", "MFB_PT_export", "MFB_PT_dna_cleanup", "MFB_PT_photo_match")
 ROWS = ["Blender version", "numpy", "Add-on data files", "Platform"]
 results = []
 
@@ -72,7 +73,7 @@ for cycle in (1, 2):
           + ["mfb.open_doc", "wm.url_open", "mfb.check_updates", "mfb.about"]
           and labels == [f"Version {menu.addon_version()}"], (drawn, labels))
     panels = [getattr(bpy.types, p, None) for p in PANELS]
-    check(f"#{cycle} the seven tool panels are in the 3D Viewport sidebar, tab MetaHuman",
+    check(f"#{cycle} the tool panels are in the 3D Viewport sidebar, tab MetaHuman",
           all(p is not None and (p.bl_space_type, p.bl_region_type, p.bl_category) == ("VIEW_3D", "UI", "MetaHuman")
               for p in panels), [p for p, c in zip(PANELS, panels) if c is None])
     rows = [r[0] for r in menu.environment_report()]
@@ -95,7 +96,7 @@ for cycle in (1, 2):
     check(f"#{cycle} unregister leaves no panel, operator or top-bar entry",
           not any(hasattr(bpy.types, p) for p in PANELS) and not MENU_OPS & ops and not hasattr(bpy.types, "MFB_MT_main")
           and not topbar_callbacks() and not hasattr(bpy.types.Scene, "mfb_assembler")
-          and not hasattr(bpy.types.Scene, "mfb_body"))
+          and not hasattr(bpy.types.Scene, "mfb_body") and not hasattr(bpy.types.WindowManager, "mfb_dna_cleanup"))
 
 manifest = (ROOT / "addon" / "mfb" / "blender_manifest.toml").read_text(encoding="utf-8")
 permissions = manifest.split("[permissions]", 1)[1] if "[permissions]" in manifest else ""
