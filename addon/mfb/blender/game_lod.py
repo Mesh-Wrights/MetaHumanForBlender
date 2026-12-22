@@ -119,6 +119,10 @@ def _meshes(arm, kind: str) -> list[bpy.types.Object]:
             and (o.get(PROP_ROLE) == "body") == (kind == "body")]
 
 
+def _head_meshes(arm) -> list[bpy.types.Object]:
+    return _meshes(arm, "head")
+
+
 def partners(arm) -> list[bpy.types.Object]:
     """The character's other armature when its head and body have a skeleton each: the head's bones follow the
     body's (build.follow_bones)."""
