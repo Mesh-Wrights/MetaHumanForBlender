@@ -6,6 +6,8 @@ AlembicHairTranslator:
   - per-strand groom_group_id, groom_group_name, groom_guide, groom_id, groom_root_uv (uniform scope);
     groom_group_name is the group's name, or its ID when it has none (as Epic's exporter does)
   - per-vertex groom_color (vertex scope), when the hair has a 'color' attribute
+  - per-strand groom_closest_guides and groom_guide_weights (uniform scope, 3 floats), for hair with guide weights
+    (Physics Guides, guides.py)
   - groom-level groom_version_major/minor, groom_tool, groom_properties as user
     properties on the first Alembic xform
 
@@ -17,7 +19,7 @@ export only those, then remove them.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import bpy
 import numpy as np
@@ -25,9 +27,14 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.interpolate import poly_3d_calc
 
+from . import attach
+
 GROOM_VERSION = (1, 5)
 TOOL_NAME = "MetaHuman for Blender - Groom Exporter"
 DEFAULT_RADIUS_M = 0.00005          # used when the hair has no radius attribute (0.1 mm wide)
+# On a node group that shows only a share of the strands in the viewport (Grow Hair, grow.py): its modifiers are
+# turned off while the export reads the hair, so every strand is written.
+SHARE_TAG = "mfb_viewport_share"
 
 
 @dataclass
@@ -190,7 +197,7 @@ def _undo_yup(v: np.ndarray) -> np.ndarray:
 
 
 def _make_export_object(name: str, hair: _HairData, entry: GroomEntry, opts: ExportOptions,
-                        first_id: int, collection, groom_props: dict) -> bpy.types.Object:
+                        first_id: int, collection, groom_props: dict, guide_links=None) -> bpy.types.Object:
     cd = bpy.data.hair_curves.new(name)
     cd.add_curves(hair.sizes.tolist())
     # Unreal reads strands as polylines. Blender writes its default Catmull-Rom curves with a
@@ -214,6 +221,10 @@ def _make_export_object(name: str, hair: _HairData, entry: GroomEntry, opts: Exp
     if opts.strand_ids:
         sid = cd.attributes.new("groom_id", "INT", "CURVE")
         sid.data.foreach_set("value", np.arange(first_id, first_id + n, dtype=np.int32))
+    if guide_links is not None:                  # Physics Guides (guides.py): groom_id of the nearest guides, weights
+        for attr_name, vals in zip(("groom_closest_guides", "groom_guide_weights"), guide_links):
+            a = cd.attributes.new(attr_name, "FLOAT_VECTOR", "CURVE")
+            a.data.foreach_set("vector", _undo_yup(vals).astype(np.float32).ravel())   # numbers, not axes
     if hair.root_uv is not None:
         uv = cd.attributes.new("groom_root_uv", "FLOAT2", "CURVE")
         uv.data.foreach_set("vector", hair.root_uv.astype(np.float32).ravel())
@@ -231,6 +242,15 @@ def _safe_name(s: str) -> str:
     return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in s) or "groom"
 
 
+def hide_viewport_share(objects) -> list:
+    """Turn off the viewport-share modifiers (SHARE_TAG) of these hair objects; returns them, to turn back on."""
+    mods = [m for o in objects if o is not None and o.type == "CURVES" for m in o.modifiers
+            if m.type == "NODES" and m.show_viewport and m.node_group and m.node_group.get(SHARE_TAG)]
+    for m in mods:
+        m.show_viewport = False
+    return mods
+
+
 def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: ExportOptions) -> ExportReport:
     if not entries:
         raise ValueError("No grooms chosen for export")
@@ -245,7 +265,6 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
     scene = context.scene
     if opts.frame is not None:
         scene.frame_set(opts.frame)
-    depsgraph = context.evaluated_depsgraph_get()
     groom_props = {
         "groom_version_major": GROOM_VERSION[0],
         "groom_version_minor": GROOM_VERSION[1],
@@ -254,6 +273,22 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
                                         "groups": [(e.group_id, e.group_name) for e in entries]}),
     }
 
+    # Every strand is written, whatever share of them the viewport shows (Grow Hair). Hair attached to a character
+    # (attach.py) is read at rest, as Unreal binds a groom: its surface deform modifiers are off while it is read,
+    # whatever pose the face and body are in.
+    shared = hide_viewport_share([e.obj for e in entries])
+    try:
+        with attach.at_rest([e.obj for e in entries if e.obj is not None]):
+            depsgraph = context.evaluated_depsgraph_get()
+            _export(context, entries, filepath, opts, report, depsgraph, groom_props)
+    finally:
+        for m in shared:
+            m.show_viewport = True
+    return report
+
+
+def _export(context, entries, filepath, opts, report, depsgraph, groom_props) -> None:
+    scene = context.scene
     temp_coll = bpy.data.collections.new("_mfb_groom_export")
     scene.collection.children.link(temp_coll)
     view_layer = context.view_layer
@@ -261,6 +296,11 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
     prev_active = view_layer.objects.active
     made: list[bpy.types.Object] = []
     try:
+        from . import guides as gguides
+        links = gguides.export_links(entries, depsgraph)
+        if links and not opts.strand_ids:
+            opts = replace(opts, strand_ids=True)
+            report.warnings.append("Strand IDs written anyway: the guide weights refer to them")
         next_id = 0
         for e in entries:
             if e.obj is None or e.obj.type != "CURVES":
@@ -271,7 +311,8 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
                 report.warnings.append(f"Skipped {e.obj.name}: no strands")
                 continue
             label = _safe_name(e.group_name or e.obj.name) + ("_guides" if e.guides else "")
-            made.append(_make_export_object(label, hair, e, opts, next_id, temp_coll, groom_props))
+            made.append(_make_export_object(label, hair, e, opts, next_id, temp_coll, groom_props,
+                                            links.get(e.obj.name)))
             next_id += len(hair.sizes)
             report.grooms.append({"object": e.obj.name, "group_id": e.group_id, "group_name": e.group_name,
                                   "guides": e.guides, "strands": int(len(hair.sizes)),
@@ -307,4 +348,3 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
             if o is not None:
                 o.select_set(o.name in prev_names)
         view_layer.objects.active = view_layer.objects.get(active_name) if active_name else None
-    return report
