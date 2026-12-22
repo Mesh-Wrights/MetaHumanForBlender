@@ -18,7 +18,7 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 6. [**DNA History**](dna-history.md): save versions of a character's DNA and put one back in the scene.
 7. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
 8. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
-   animation back to Unreal.
+   animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
 picture, and ends with what to do if something doesn't work. On the [website](https://mesh-wrights.github.io/MetaHumanForBlenderSite/docs/), click a picture or an

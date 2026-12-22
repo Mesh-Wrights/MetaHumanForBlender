@@ -105,6 +105,7 @@ Run-Suite "Hidden Skin (Blender)" { & $blender -b --factory-startup --python-exi
 Run-Suite "Garment Refit maths" { & $py tests\refit_core_test.py }
 Run-Suite "Refit to Character (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_refit_test.py -- $arch }
 Run-Suite "Unreal export (Blender)" { & $blender -b --factory-startup --python tests\blender_export_test.py -- $arch "$out\ue_export" $tmpl }
+Run-Suite "Send to Unreal (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_sync_test.py -- $arch "$out\unreal_sync" }
 Run-Suite "Animation Round Trip maths" { & $py tests\anim_import_core_test.py "$out\anim_import" }
 Run-Suite "Unreal face curves export script" { & $py tests\ue_export_face_curves_test.py "$out\ue_export_face_curves" }
 Run-Suite "Animation Round Trip (Blender)" { & $blender -b --factory-startup --python tests\blender_anim_round_trip_test.py -- $arch "$out\anim_round_trip" }
@@ -113,6 +114,7 @@ Run-Suite "Batch Export (Blender)" { & $blender -b --factory-startup --python-ex
 Run-Suite "Batch Export (window)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_batch_export_window_test.py -- "$out\batch_window" }
 Run-Suite "Unreal face curves script" { & $py tests\face_curves_script_test.py }
 Run-Suite "Unreal Check rules" { & $py tests\unreal_check_core_test.py }
+Run-Suite "Send to Unreal link and Unreal script" { & $py tests\unreal_sync_core_test.py }
 Run-Suite "Unreal Check (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_check_test.py -- $arch "$out\unreal_check" $tmpl }
 Run-Suite "Pose Stress Test maths" { & $py tests\stress_core_test.py $tmpl "$arch\SKM_Body.dna" }
 Run-Suite "Pose Stress Test (Blender)" { & $blender -b --factory-startup --python tests\blender_stress_test.py -- $tmpl "$arch\SKM_Body.dna" "$out\stress" }
