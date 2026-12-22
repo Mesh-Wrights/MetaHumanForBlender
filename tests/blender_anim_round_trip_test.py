@@ -12,6 +12,7 @@ Controls the export refuses and names the button, and after the bake the file ho
 """
 import json
 import math
+import shutil
 import sys
 import traceback
 from pathlib import Path
@@ -297,6 +298,7 @@ try:
         arm.pose.bones["hand_l"]["curl_index"] = curl
         arm.pose.bones["hand_l"].keyframe_insert('["curl_index"]', frame=f)
     no = out / "refused"
+    shutil.rmtree(no, ignore_errors=True)               # left by a run in which the export went on
     why = refused(no)
     check("with Finger Controls the export refuses, writes nothing and names Bake to Bones",
           r == {"FINISHED"} and "Bake to Bones" in why and not no.exists(), why or r)
