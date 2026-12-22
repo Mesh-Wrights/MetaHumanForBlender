@@ -20,7 +20,7 @@ import mfb  # noqa: E402
 from mfb.blender import menu  # noqa: E402
 
 PANELS = ("MFB_PT_assembler", "MFB_PT_face", "MFB_PT_expression", "MFB_PT_body", "MFB_PT_pose", "MFB_PT_groom",
-          "MFB_PT_export")
+          "MFB_PT_export", "MFB_PT_photo_match")
 ROWS = ["Blender version", "numpy", "Add-on data files", "Platform"]
 results = []
 
@@ -67,11 +67,11 @@ for cycle in (1, 2):
           "operators registered", MENU_OPS <= ops, sorted(MENU_OPS - ops))
     drawn, labels = [], []
     menu.MFB_MT_main.draw(type("M", (), {"layout": Recorder(drawn, labels)})(), bpy.context)
-    check(f"#{cycle} the menu opens the five tools, then Documentation, the licence, Check for Updates and About",
-          drawn == ["mfb.open_tool"] * 5 + ["mfb.open_doc", "wm.url_open", "mfb.check_updates", "mfb.about"]
+    check(f"#{cycle} the menu opens the six tools, then Documentation, the licence, Check for Updates and About",
+          drawn == ["mfb.open_tool"] * 6 + ["mfb.open_doc", "wm.url_open", "mfb.check_updates", "mfb.about"]
           and labels == [f"Version {menu.addon_version()}"], (drawn, labels))
     panels = [getattr(bpy.types, p, None) for p in PANELS]
-    check(f"#{cycle} the seven tool panels are in the 3D Viewport sidebar, tab MetaHuman",
+    check(f"#{cycle} the eight tool panels are in the 3D Viewport sidebar, tab MetaHuman",
           all(p is not None and (p.bl_space_type, p.bl_region_type, p.bl_category) == ("VIEW_3D", "UI", "MetaHuman")
               for p in panels), [p for p, c in zip(PANELS, panels) if c is None])
     rows = [r[0] for r in menu.environment_report()]

@@ -98,6 +98,9 @@ jobs:
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: Photo Match maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/photo_match_core_test.py
 
   blender:
     runs-on: windows-latest          # as release.yml

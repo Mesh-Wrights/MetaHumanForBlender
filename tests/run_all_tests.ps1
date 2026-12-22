@@ -68,6 +68,10 @@ Run-Suite "Wrap maths" { & $py tests\wrap_core_test.py "$arch\SKM_Face.dna" $tmp
 Run-Suite "Wrap any topology (Blender)" { & $blender -b --factory-startup --python tests\blender_wrap_test.py -- $tmpl "$out\wrap" "$arch\SKM_Face.dna" "$arch\SKM_Body.dna" }
 Run-Suite "Transfer Texture maths" { & $py tests\texture_core_test.py }
 Run-Suite "Transfer Texture (Blender)" { & $blender -b --factory-startup --python tests\blender_texture_transfer_test.py -- "$arch\SKM_Face.dna" "$out\texture_transfer" }
+Run-Suite "Photo Match maths" { & $py tests\photo_match_core_test.py }
+Run-Suite "Photo Match (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_photo_match_test.py -- "$arch\SKM_Face.dna" "$out\photo_match" }
+# opens a Blender window (a display is needed, so not in CI)
+Run-Suite "Photo Match Place Points (window)" { & $blender --factory-startup --enable-event-simulate --python tests\blender_photo_match_window_test.py -- "$arch\SKM_Face.dna" "$out\photo_match_window" }
 Run-Suite "Working DNA (Blender)" { & $blender -b --factory-startup --python tests\blender_working_dna_test.py -- "$arch\SKM_Face.dna" $tmpl "$out\working_dna" }
 Run-Suite "Working copy (Blender)" { & $blender -b --factory-startup --python tests\blender_working_copy_test.py -- "$arch\SKM_Face.dna" $tmpl "$out\working_copy" }
 Run-Suite "Undo and the DNA (Blender)" { & $blender -b --factory-startup --python tests\blender_undo_dna_test.py -- $tmpl "$out\undo_dna" }
