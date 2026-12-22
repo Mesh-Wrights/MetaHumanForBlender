@@ -54,6 +54,8 @@ Run-Suite "Pose Editor (Blender)" { & $blender -b --factory-startup --python tes
 Run-Suite "Expression Ed. (Blender)" { & $blender -b --factory-startup --python tests\blender_expression_test.py -- $tmpl "$out\expr" }
 Run-Suite "Mirror maths" { & $py tests\mirror_core_test.py $tmpl }
 Run-Suite "Mirror Expression (Blender)" { & $blender -b --factory-startup --python tests\blender_mirror_test.py -- $tmpl "$out\mirror" }
+Run-Suite "Transfer maths" { & $py tests\transfer_core_test.py $tmpl }
+Run-Suite "Expression Transfer (Blender)" { & $blender -b --factory-startup --python tests\blender_transfer_test.py -- $tmpl "$out\transfer" }
 Run-Suite "Edit Layers (Blender)" { & $blender -b --factory-startup --python tests\blender_edit_layers_test.py -- $tmpl "$out\edit_layers" }
 Run-Suite "Sculpt owner (Blender)" { & $blender -b --factory-startup --python tests\blender_sculpt_owner_test.py -- $tmpl "$out\sculpt_owner" }
 Run-Suite "Apply from mesh (Blender)" { & $blender -b --factory-startup --python tests\blender_apply_mesh_test.py -- $tmpl "$out\apply_mesh" "$arch\SKM_Body.dna" }
@@ -74,6 +76,8 @@ Run-Suite "Wrinkle Map Baker (Blender)" { & $blender -b --factory-startup --pyth
 Run-Suite "Working DNA (Blender)" { & $blender -b --factory-startup --python tests\blender_working_dna_test.py -- "$arch\SKM_Face.dna" $tmpl "$out\working_dna" }
 Run-Suite "Working copy (Blender)" { & $blender -b --factory-startup --python tests\blender_working_copy_test.py -- "$arch\SKM_Face.dna" $tmpl "$out\working_copy" }
 Run-Suite "Undo and the DNA (Blender)" { & $blender -b --factory-startup --python tests\blender_undo_dna_test.py -- $tmpl "$out\undo_dna" }
+Run-Suite "DNA History folder" { & $py tests\history_core_test.py }
+Run-Suite "DNA History (Blender)" { & $blender -b --factory-startup --python tests\blender_history_test.py -- $tmpl $arch "$out\history" }
 Run-Suite "Centimetres (Blender)" { & $blender -b --factory-startup --python tests\blender_units_test.py -- $tmpl "$out\units" }
 Run-Suite "Metre DNA (Blender)" { & $blender -b --factory-startup --python tests\blender_metre_dna_test.py -- $tmpl "$out\metre_dna" "$arch\SKM_Body.dna" }
 Run-Suite "Face board units (Blender)" { & $blender -b --factory-startup --python tests\blender_faceboard_units_test.py -- $tmpl }
@@ -103,3 +107,5 @@ Run-Suite "Batch Export (window)" { & $blender -b --factory-startup --python-exi
 Run-Suite "Unreal face curves script" { & $py tests\face_curves_script_test.py }
 Run-Suite "Unreal Check rules" { & $py tests\unreal_check_core_test.py }
 Run-Suite "Unreal Check (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_check_test.py -- $arch "$out\unreal_check" $tmpl }
+Run-Suite "Pose Stress Test maths" { & $py tests\stress_core_test.py $tmpl "$arch\SKM_Body.dna" }
+Run-Suite "Pose Stress Test (Blender)" { & $blender -b --factory-startup --python tests\blender_stress_test.py -- $tmpl "$arch\SKM_Body.dna" "$out\stress" }

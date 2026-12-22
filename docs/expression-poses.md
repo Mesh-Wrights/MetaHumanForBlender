@@ -149,6 +149,43 @@ The layers are saved in the .blend file, with the character's armature, so
 character plays a [bake](face-rig.md#bake-the-animation-for-playback-and-rendering), **Un-bake** it
 before you change its layers.
 
+## Copy expressions to another MetaHuman
+
+A smile or a blink you sculpted on one character can go to another, fitted to its face. Both
+characters need heads of the same MetaHuman version, which share one topology: each vertex has the
+same place on every face. Assemble both in the scene.
+
+1. Select the character that gets the expressions as the editor's **Head Rig**, and open
+   **Expression Transfer** under **Expression Poses**.
+2. Under **From**, pick the other character's Head Rig.
+3. Pick a **Fit**:
+   - **Turn and Scale** (the default) moves each vertex the way the skin around it maps from one
+     face to the other: turned with the skin, and stretched where this face is wider, taller or
+     larger. A smile on a narrow face pulls the corners of a wide mouth further out.
+   - **Turn Only** turns each vertex's movement with the skin, at its own size.
+   - **Scale Only** scales it by the size of the face around it, in its own direction.
+   - **As Is** copies the movement as it is, millimetre for millimetre.
+4. Set a **Strength**: 1 copies the whole fitted movement, 0.5 half of it, up to 2.
+5. Leave **Copy Joints** on to give this face the source's joint movement for each expression,
+   its translations scaled to this face's size, with the shape making up the rest. Off, this face's
+   joints stay as they are and the shape makes up the whole difference.
+6. Select an expression and click **Transfer**, or click **Transfer All Changed** to copy every
+   expression and combination shape of the source whose shape differs from the DNA it was
+   assembled from.
+
+Expressions are matched by name. What is copied is how the source face moves in the expression,
+from its joints and its shapes, as its DNA poses it; the source doesn't need to be posed or even
+shown. This face is measured as **Mirror** measures it, so the same rules hold: the face must be
+at rest with every expression at 0, its modifiers other than the Armature modifier and its **Shape
+Key Lock** are turned off while it works, and every pose must move as its DNA does. Propagation works
+as it does for **Apply Sculpt**, and locked expressions are left as they are. Nothing changes unless
+every expression can be transferred.
+
+A face very unlike the source can cross the lips or push a lid through the eye in a pose where
+the source doesn't. Transfer checks each expression for skin turned inside out and, when it finds
+some, names the worst after it finishes: lower **Strength**, or fix the expression with **Sculpt
+Expression**.
+
 ## Apply shapes from other meshes
 
 A shape doesn't have to come from **Sculpt Expression**: a scan wrapped to the head's topology,
@@ -277,6 +314,46 @@ shapes at all: a sculpt then doesn't show in the game, while the joints still mo
 The LOD setting of the [Face Rig](face-rig.md) panel stays as it was. While the preview is on, that
 panel says which level of detail the face shows.
 
+## Find the poses where the skin breaks
+
+An edit can look right in the pose you made it in and break in another one: a sculpted smile that
+tears once the jaw opens too, or a reshaped elbow that folds when the arm bends. The **Pose Stress
+Test**, a sub-panel under the Expression Editor, goes through the rig's poses for you and lists the
+ones where the skin is stretched, crushed or turned inside out.
+
+1. Pick the character at the top of the Expression Editor.
+2. Open **Pose Stress Test** and choose **Face**, **Body** or **Both**.
+3. Choose the poses to test:
+   - **Expressions**: each expression of the face at full strength, alone.
+   - **Combinations**: each group of expressions the face has a combination shape for, together.
+   - **Joint Poses**: each pose of the [Pose Editor](pose-editor.md): the neck for the face; the
+     arms, legs, spine and fingers for the body. The body has these only.
+4. Click **Run Test**. A face takes about half a minute for all its poses, a body a few seconds.
+5. The list shows the poses that break, the worst first, with what goes wrong and how badly:
+   *stretched 2.3x* (an edge that long against the reference), *crushed to 7%* (a triangle that
+   small), *inside out*, each with the number of vertices it touches.
+6. Click a line to see that pose on the character. With **Colour Problems** on, the head or body
+   is coloured where it breaks: orange stretched, blue crushed, magenta inside out. To see the
+   colours, set the viewport to Solid shading with **Color > Attribute**.
+7. Click **Rest Pose** to put the face and the posed joints back at rest and remove the colours.
+
+Some stretching is normal: the lips stretch in a smile, and a MetaHuman's inner lips fold in on
+purpose. So the test compares each pose with the same pose of a **reference**, the DNA the
+character had before your first edit. A pose counts as broken where your character does it at
+least **Limit** times worse than the reference, and also that far beyond its own neutral. Raise
+**Limit** to see only the worst problems.
+
+- **Compare With:** leave it empty to compare with the DNA from before your edits. To compare with
+  another, pick a DNA file of the same MetaHuman topology (with **Both**, one for the face and one
+  for the body).
+- The test reads the DNA, not the scene: your edits once applied, without the shape keys or
+  modifiers you add yourself. After another edit, the panel asks you to run the test again.
+- Showing a pose puts the face's controls in Raw mode, like **Preview Selected**, and turns the
+  joints the poses drive (the neck, and the body's arms and legs) to that pose, after putting
+  every one of them back at rest. Key or note a pose you want to keep before you test.
+- The colours are in a colour attribute of their own, `MFB Stress`, which
+  [Export to Unreal](export-to-unreal.md) leaves out.
+
 ## Working with the expression graph
 
 Expressions build on each other: a combination shape such as a smile with the jaw open depends on
@@ -371,6 +448,17 @@ To use the new DNA in Unreal, see [Export to Unreal](export-to-unreal.md).
   message says which of these is wrong; with *in* and an expression's name, a driver turns the
   modifier off in that expression's pose. Shapes are measured on the face its joints move, so put
   the modifier right (Modifier Properties) or remove the extra one, then try again.
+- **"… has no edits yet, so there is nothing to compare it with"** (Pose Stress Test). The test
+  compares your character with the DNA from before your first edit, and there is none yet. Pick a
+  DNA under **Compare With** to compare with that one.
+- **"Can't find …, the DNA to compare … with"** (Pose Stress Test). The DNA the character was
+  assembled from, or the one picked under **Compare With**, isn't at its path any more. Put it
+  back, or pick another.
+- **"… can't be compared with the face: its head mesh has another topology"** (Pose Stress Test).
+  The reference isn't a MetaHuman of the same topology. Pick another.
+- **"The face changed since the test: run it again"** (Pose Stress Test). You edited the
+  character after the test. Click **Run Test** again: the list and its colours would show the old
+  DNA otherwise.
 - **"… can't be posed from raw controls".** A pose of the neck joints drives this combination
   shape, and the Expression Editor can't set it.
 - **"The face of … isn't at rest with every expression at 0"** (Mirror). The head or neck bones
@@ -403,6 +491,19 @@ To use the new DNA in Unreal, see [Export to Unreal](export-to-unreal.md).
 - **"Nothing to mirror"**, or **"N left out"** (Mirror All Changed). The changed expressions have
   no partner, their partner is locked, or a pose of the neck joints drives them. Unlock the
   partners you want changed.
+- **"Pick the character to copy from"** or **"… is this character"** (Expression Transfer). Pick
+  another character's Head Rig under **From**.
+- **"… has other face controls than this character"** or **"The head of … has another
+  topology"** (Expression Transfer). The two characters aren't MetaHumans of the same version, so
+  their vertices don't match. Transfer works only between heads of the same version.
+- **"No expression of … was changed"** (Transfer All Changed). No shape of the source differs from
+  the DNA it was assembled from. Select an expression and use **Transfer** to copy it as it is.
+- **"Nothing to transfer"**, or **"N left out"** (Expression Transfer). The expressions are locked
+  here, this character has no expression of that name, or a pose of the neck joints drives them.
+- **"Check …: the transfer turns skin inside out there"** (Expression Transfer). The expression was
+  transferred, but on this face it turns some triangles inside out that the source's doesn't: lips
+  crossing, a lid through the eye. Lower **Strength** and transfer again, or fix it with **Sculpt
+  Expression**.
 - **"Several meshes for one expression".** Two meshes in the collection are named after the same
   expression (`browDownL` and `SCULPT_browDownL.001`, say). Rename or remove one.
 - **A mesh in the collection was left out.** The status line lists the meshes whose name matches
