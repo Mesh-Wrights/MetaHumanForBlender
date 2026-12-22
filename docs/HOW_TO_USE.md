@@ -64,6 +64,7 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
       you export it.
     - [**Eyelash Maker**](eyelash-maker.md): grow strand eyelashes along the lids that close with the blink.
     - [**Hat Hair**](hat-hair.md): make a copy of a groom that fits under a hat, hood or helmet.
+    - [**Hairstyle Library**](hairstyle-library.md): save hair as a style and put it on any MetaHuman.
 12. [**Hair Cards**](hair-cards.md): make game hair cards, with their textures, from Blender hair.
 13. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
     animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).

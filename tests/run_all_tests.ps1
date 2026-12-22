@@ -155,6 +155,8 @@ Run-Suite "Hidden Skin (Blender)" { & $blender -b --factory-startup --python-exi
 Run-Suite "Nails and Palms maths" { & $py tests\nails_core_test.py "$arch\SKM_Body.dna" }
 Run-Suite "Nails and Palms (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_nails_test.py -- $arch "$out\nails" }
 Run-Suite "Garment Refit maths" { & $py tests\refit_core_test.py }
+Run-Suite "Hairstyle Library maths" { & $py tests\hair_style_core_test.py }
+Run-Suite "Hairstyle Library (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_hair_style_test.py -- "$out\hair_style" $arch $tmpl }
 Run-Suite "Refit to Character (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_refit_test.py -- $arch }
 Run-Suite "Garment Atlas maths" { & $py tests\atlas_core_test.py }
 Run-Suite "Garment Atlas (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_garment_atlas_test.py -- "$out\garment_atlas" }

@@ -128,6 +128,9 @@ jobs:
       - name: Garment Refit maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/refit_core_test.py
+      - name: Hairstyle Library maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hair_style_core_test.py
       - name: Ring Fit maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/ring_core_test.py
@@ -311,6 +314,9 @@ jobs:
       - name: Hidden Skin
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_hidden_skin_test.py
+      - name: Hairstyle Library
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_hair_style_test.py -- "$env:OUT\hair_style"
       - name: Refit to Character
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_refit_test.py
