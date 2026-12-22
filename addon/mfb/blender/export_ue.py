@@ -212,6 +212,8 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
     armature node named "Armature" (Unreal's FBX importers drop that wrapper, so the DNA's own root
     joint becomes the root bone). Works on temporary copies, so the scene is left untouched.
 
+    A garment packed by Garment Atlas gets its atlas UV map first on the copy: Unreal's materials read the first.
+
     Shape keys from DNA blend shapes become morph targets named "<mesh>__<channel>", the names
     Unreal's RigLogic looks for. Many are longer than Blender's 63-byte limit, so the copies get
     short placeholder names and the full names are written into the FBX file afterwards.
@@ -298,6 +300,8 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
             contact = hand_contact_colours(ob.data)   # the Hand Contact Check's too
             if contact is not None:
                 ob.data.color_attributes.remove(contact)
+            from .garment_atlas import atlas_first
+            atlas_first(src, ob.data)                 # a garment packed by Garment Atlas: Unreal reads the first UVs
             ob.animation_data_clear()
             if ob.data.shape_keys:
                 ob.data.shape_keys.animation_data_clear()

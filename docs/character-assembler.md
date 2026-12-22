@@ -502,6 +502,54 @@ rotation in the pose. To put the joint at that rotation, select the pose in the
 [Pose Editor](pose-editor.md) and click **Edit Selected** (then **Finish Editing**). That is also an
 easy way to pose the body exactly for step 2.
 
+### One material for the outfit: Garment Atlas
+
+Garments from different places come with their own materials and texture sizes. In Unreal, each
+material on a character costs at least one more draw call, and a crowd pays it many times over.
+**Garment Atlas** (under **Bind to Body**) packs the selected garments into one material: their UVs
+into one square, their textures into one set of images.
+
+1. **Select the garments**, in **Object Mode**. They don't need to be bound. The character's own
+   meshes can't be packed: their materials and UVs belong to the MetaHuman.
+2. **Click Garment Atlas** and choose the options:
+   - **Atlas Size**: the images' width and height, 512 to 4096 texels.
+   - **Maps**: the base colour is always packed. Tick **Normal**, **Roughness**, **Metallic** and
+     **Opacity** for those maps too. An input whose map is off gets one plain value in the new
+     material, and the status bar names the garments that lose something by it.
+   - **Margin**: the texels between islands, so that filtering and mipmaps in Unreal don't blend
+     them.
+   - **Keep Stacked Islands**: islands of one mesh and one material slot that lie over each other
+     (the two halves of a mirrored garment) stay together and keep sharing their texels. Off, every
+     island gets its own.
+   - **Normal Map for Unreal** (on): writes the normal map green down, as Unreal reads it. The new
+     material flips it back, so it looks the same in Blender.
+3. **Click OK.** The status bar gives the number of islands and how much of the atlas they cover,
+   and names any garment that keeps less than half of its detail.
+
+Each garment gets a new UV map, **MFB Atlas**, with its islands scaled to the same number of texels
+per metre of surface and turned to fit. Each texel of the atlas takes the garment's texture at the
+same point of its surface, so a garment keeps its look; a normal map turns with its island. The
+images are saved next to the .blend file, in `textures/` (or packed into a file that isn't saved
+yet), and one new material, **MFB Garment Atlas**, shows them on every garment. The garments stay
+separate objects. **Export to Unreal** writes MFB Atlas as the first UV map, the one Unreal's
+materials read; the meshes in Blender keep their UV maps in their order.
+
+**Restore** (beside Garment Atlas) gives the selected garments their old materials back: the slots,
+those linked to the object, each face's slot and the active UV maps, and removes MFB Atlas. It works
+after saving and opening the file again: the old materials are kept in the file. The atlas material
+and its images stay. To change the atlas, restore every garment in it and pack them again.
+
+What is read:
+
+- **Materials** whose surface is one **Principled BSDF**. Each input is a plain value, or an
+  **Image Texture** read through the UV map the mesh renders with: directly, through a **Mapping**
+  node, or through **Separate Color** (roughness and metallic packed in one image). The normal comes
+  through a **Normal Map** node in tangent space.
+- **The mesh without its modifiers**, as Export to Unreal writes it. Modifiers that only move the
+  vertices (Armature, Corrective Smooth, Surface Deform...) are fine; apply any other first.
+- **A repeating texture** (a fabric tiled ten times across a garment) can't repeat in an atlas: each
+  repeat takes its own texels. The status bar compares the texels per metre before and after.
+
 ## Add ears, horns or a tail: Extra Bones
 
 MetaHumans have a fixed skeleton. **Extra Bones** adds bones of your own to an assembled character,
@@ -603,6 +651,24 @@ found on the body for you. See [Nails and Palms](nails-and-palms.md).
   un-bake first.
 - **Drive Bone refuses.** Only bones made with Add Bones can be driven, by an expression of the
   character's face: assemble the character with its head.
+- **Garment Atlas refuses.** Nothing is changed. Fix what the status bar names, then pack again:
+  - *shows …, not one Principled BSDF* or *its … comes from …*: the tool reads image textures and
+    plain values. Bake that input to an image first (for example with **Bake** in Cycles), or connect
+    the image directly;
+  - *reads the UV map …*: every image of a garment must read the UV map it renders with (the one
+    with the camera icon in **Object Data → UV Maps**);
+  - *has modifiers that change its faces, UVs or materials*: apply them (or remove them);
+  - *shares its mesh with …*: make it single user (**Object → Relations → Make Single User**);
+  - *is packed already*: select every garment of that atlas, click **Restore**, then pack them all
+    together again;
+  - *has … UV maps, the most a mesh can have*: delete one for the atlas.
+- **A garment is left out, see-through.** Its material has an Alpha below 1, or an Alpha from an
+  image. One see-through garment makes the whole material masked or translucent in Unreal, which
+  costs more. Tick **Opacity** to pack it anyway, or give it its own material.
+- **"Less than half the detail".** The garment's textures had more texels per metre than the atlas
+  can give it. Pick a larger **Atlas Size**, or pack fewer garments together.
+- **Restore refuses: "faces changed since it was packed".** The faces' old slots can't be matched
+  any more. Undo the edit, restore, then make it again.
 - **Bind to Garment is greyed out.** Select the pieces, then the garment last, in Object Mode.
   **Update** needs a piece, or a garment that has pieces, in the selection.
 - **Refit to Character refuses.** Nothing is made. Fix what the status bar names, then refit again:

@@ -148,6 +148,8 @@ Run-Suite "Nails and Palms maths" { & $py tests\nails_core_test.py "$arch\SKM_Bo
 Run-Suite "Nails and Palms (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_nails_test.py -- $arch "$out\nails" }
 Run-Suite "Garment Refit maths" { & $py tests\refit_core_test.py }
 Run-Suite "Refit to Character (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_refit_test.py -- $arch }
+Run-Suite "Garment Atlas maths" { & $py tests\atlas_core_test.py }
+Run-Suite "Garment Atlas (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_garment_atlas_test.py -- "$out\garment_atlas" }
 Run-Suite "Nail Maker maths" { & $py tests\nail_maker_core_test.py "$arch\SKM_Body.dna" }
 Run-Suite "Nail Maker (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_nail_maker_test.py -- $arch "$out\nail_maker" }
 Run-Suite "Ring Fit maths" { & $py tests\ring_core_test.py "$arch\SKM_Body.dna" }

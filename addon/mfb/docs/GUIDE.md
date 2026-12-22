@@ -166,6 +166,19 @@ with the `MFB Nails` material and the same UVs on every nail (top left half, und
 bottom). Making them again replaces those nails in the same object and keeps its material. Export to Unreal writes
 them with the character (Body Only and Selected Meshes Only too); body animation doesn't reach Unreal yet. Check
 long nails in a fist with the Penetration Report.
+**Garment Atlas** (under Bind to Body): packs the selected garments into one material for Unreal, one
+draw call. Their UV islands go into one square, at the same texels per metre of surface, turned to fit and
+**Margin** texels apart, in a new UV map `MFB Atlas`; their textures are copied texel by texel into one image
+per map (**Base Color**, **Normal**, **Roughness**, **Metallic**, **Opacity**), saved next to the .blend in
+`textures/` (or packed into an unsaved one), and a new material shows them. Each material must be one
+Principled BSDF whose inputs are plain values or images read through the mesh's UVs (also through a Mapping
+node, Separate Color, or a tangent-space Normal Map); anything else is refused by name. Normal maps turn with
+their islands; **Normal Map for Unreal** writes them green down and the material flips them back. Without
+Opacity, see-through garments are left out and named. **Keep Stacked Islands** keeps the halves of a mirrored
+garment on the same texels. The status bar names a garment that keeps less than half its texels per metre.
+Modifiers other than deforming ones, shared meshes and the character's own meshes are refused. **Restore**
+gives the old materials, slots, faces' slots and UV maps back, also after saving. Export to Unreal writes
+`MFB Atlas` as the first UV map.
 
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on

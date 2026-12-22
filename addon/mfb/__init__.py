@@ -9,17 +9,17 @@ from .blender import fingers
 from . import groom
 from .blender import (anim_round_trip, bake, batch_export, bind, body_controls, body_ui, clothing_correctives,
                       dna_cleanup, dna_history, edit_layers, export_ue, expression_transfer, expression_ui, extra_bones,
-                      eye_life, fit_report, garment, garment_lod, groom_refit, hair_cards, hand_pose_ui, hidden_skin,
-                      lipsync, livelink, look, menu, nails, neck_match, penetration, photo_match, pose_ui, pushout,
-                      refit, retarget, rig, stress_test, texture_transfer, ui, unreal_check, unreal_sync, updates, wrap,
-                      wrinkle_baker)
+                      eye_life, fit_report, garment, garment_atlas, garment_lod, groom_refit, hair_cards, hand_pose_ui,
+                      hidden_skin, lipsync, livelink, look, menu, nails, neck_match, penetration, photo_match, pose_ui,
+                      pushout, refit, retarget, rig, stress_test, texture_transfer, ui, unreal_check, unreal_sync,
+                      updates, wrap, wrinkle_baker)
 from .blender import hand_contact
 
-_MODULES = (menu, updates, ui, look, bind, extra_bones, garment, garment_lod, refit, penetration, pushout, hidden_skin,
-            rig, bake, lipsync, eye_life, livelink, clothing_correctives, pose_ui, expression_ui, expression_transfer,
-            edit_layers, body_ui, retarget, body_controls, hand_pose_ui, dna_history, fit_report, stress_test, wrap,
-            texture_transfer, neck_match, nails, photo_match, wrinkle_baker, unreal_check, export_ue, unreal_sync,
-            anim_round_trip, batch_export, groom_refit, groom, hair_cards, dna_cleanup)
+_MODULES = (menu, updates, ui, look, bind, extra_bones, garment, garment_atlas, garment_lod, refit, penetration,
+            pushout, hidden_skin, rig, bake, lipsync, eye_life, livelink, clothing_correctives, pose_ui, expression_ui,
+            expression_transfer, edit_layers, body_ui, retarget, body_controls, hand_pose_ui, dna_history, fit_report,
+            stress_test, wrap, texture_transfer, neck_match, nails, photo_match, wrinkle_baker, unreal_check, export_ue,
+            unreal_sync, anim_round_trip, batch_export, groom_refit, groom, hair_cards, dna_cleanup)
 _MODULES += (hand_contact,)                     # its panel is under Bind to Body's
 
 _MODULES += (fingers,)          # Finger Controls: its panel sits under Body Shape (body_ui), registered first

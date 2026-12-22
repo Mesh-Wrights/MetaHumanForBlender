@@ -7,7 +7,9 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    face and body rig; dress it, and add bones of your own (ears, horns, a tail) with
    [**Extra Bones**](character-assembler.md#add-ears-horns-or-a-tail-extra-bones);
    [**Make Garment LODs**](character-assembler.md#lower-levels-of-detail-for-clothes-make-garment-lods)
-   gives the clothes the body's levels of detail.
+   gives the clothes the body's levels of detail, and
+   [**Garment Atlas**](character-assembler.md#one-material-for-the-outfit-garment-atlas)
+   packs the outfit into one material.
    - [**Unreal Look**](unreal-look.md): see the skin, eyes and hair close to how Unreal shows them.
    - [**Nails and Palms**](nails-and-palms.md): paint nail polish, and tint the palms and soles, on
      the body's texture.

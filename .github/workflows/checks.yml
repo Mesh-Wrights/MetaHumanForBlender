@@ -155,6 +155,9 @@ jobs:
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: Garment Atlas maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/atlas_core_test.py
       - name: Hat Hair maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/hat_hair_core_test.py
@@ -299,6 +302,9 @@ jobs:
       - name: Refit to Character
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_refit_test.py
+      - name: Garment Atlas
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_garment_atlas_test.py -- "$env:OUT\garment_atlas"
       - name: Refit Groom
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_refit_test.py
