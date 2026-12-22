@@ -503,7 +503,7 @@ try:
     said = op.reports
     warned = [t for k, t in said if k == {"WARNING"}]
     check("C: a warning says that nothing holds the neck edge, and how far it moved", len(warned) == 1
-          and "no body" in warned[0] and "neck edge moved" in warned[0], said)
+          and "no body" in warned[0] and "neck edge moved" in warned[0], str(said))
     joints1 = joint_world(XU._dna(c))
     check("C: Apply Neutral moves none of them, and says nothing of a seam", err is None
           and max(float(np.linalg.norm(joints1[n] - joints0[n])) for n in shared) < 1e-8
