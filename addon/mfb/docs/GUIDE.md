@@ -246,10 +246,10 @@ Body**: the body DNA gets the shape.
 Each edit writes a new working copy of the DNA next to the .blend (`<name>_edit.dna`, then
 `<name>_edit_2.dna`…), which the live rig reads. A copy is never written again, so <kbd>Ctrl+Z</kbd>
 gives back the DNA with the scene, and **Save Copy** or a `.blend1` backup keeps the DNA it was saved
-with. Copies add up (50 to 65 MB each for a MetaHuman Creator head) and are never deleted. The
-armature's custom properties name the DNA files it still uses: `mfb_head_dna`, `mfb_body_dna`,
-`mfb_dna_path`, those ending in `_original` and `mfb_wrap_from`. With Blender closed, a copy no armature of any of your .blend
-files or backups names can go; if unsure, keep it.
+with. Copies add up (50 to 65 MB each for a MetaHuman Creator head) and are never deleted by an edit:
+**Clean Up DNA Copies** moves the ones no file uses any more out of the way. The armature's custom
+properties name the DNA files it uses: `mfb_head_dna`, `mfb_body_dna`, `mfb_dna_path`, those ending in
+`_original` and `mfb_wrap_from`.
 
 ## Groom Exporter
 Lists hair Curves objects. Set group IDs, names and guides, then **Export** Alembic with
@@ -314,6 +314,22 @@ relative to the open file is kept as the full path it names. The exporting Blend
 ends with Blender if it crashes, and what a batch leaves behind then is removed by the next one, except a
 backup of a character's earlier files. In a script, `bpy.ops.mfb.batch_export()` raises a `RuntimeError` when no
 file could be exported.
+
+## Clean Up DNA Copies
+Lists the DNA files of a folder (empty: the open file's) with the .blend files that use them. **Scan**
+reads every .blend file and backup (`.blend1`, ...) in the folder, and in its sub-folders with **Read
+Sub-folders Too**, compressed ones included, without opening them in Blender; Blender stays usable and
+**Cancel** stops it. A DNA file counts as used where a file holds its name (in any folder: a file moved
+since, or one naming a copy of that name elsewhere, keeps it), and so does what the open file names now,
+saved or not, and every copy this Blender session made or saw, as undo can go back to it (free after a
+restart). Each row says *in use* (by which files), *only by backups* (kept, so the backups still open),
+*not used* by the files read, or *not a working copy* (any DNA file not named `<name>_edit.dna` or
+`<name>_edit_<n>.dna`, left alone). **Move Unused** moves the working copies not used to `Unused DNA`
+in that folder, after a confirm, and says how much space that frees: nothing is deleted, and a name
+already there gets a number. It moves nothing when a .blend file couldn't be read (named in the list),
+when the folder has no .blend file, or when a .blend file was saved, added or removed since the scan.
+Close any other Blender with a file of the folder open first: its unsaved changes and undo steps aren't
+on disk. A .blend file in another folder can still use a copy by its full path; the scan can't see it.
 
 ## Not included
 - Machine-learning joint matching (needs Epic's model, which cannot be redistributed).
