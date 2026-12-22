@@ -309,6 +309,7 @@ class MFB_PT_groom(bpy.types.Panel):
         row = layout.row(align=True)
         row.operator("mfb.groom_set_group", icon="GROUP")
         row.operator("mfb.groom_toggle_guides", icon="FORCE_CURVE")
+        layout.operator("mfb.refit_groom", icon="MOD_SHRINKWRAP")
         box = layout.box()
         box.label(text="Attach to Character")
         box.row().prop(s, "attach_skin", expand=True)

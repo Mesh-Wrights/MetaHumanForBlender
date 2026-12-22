@@ -4,20 +4,31 @@ This guide walks through the tools in the order you would normally use them: bri
 Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool has its own page:
 
 1. [**Character Assembler**](character-assembler.md): bring a MetaHuman into Blender, with a live
-   face and body rig.
-2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves.
+   face and body rig; dress it, and add bones of your own (ears, horns, a tail) with
+   [**Extra Bones**](character-assembler.md#add-ears-horns-or-a-tail-extra-bones).
+2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves, or
+   [import an iPhone Live Link Face recording](face-rig.md#import-a-live-link-face-recording).
 3. **Expression Editor**, one page per tab:
    - [**Neutral Pose**](neutral-pose.md): reshape the face at rest; joints and lower LODs follow.
    - [**Expression Poses**](expression-poses.md): change how each expression moves the face.
    - [**Skin Weights**](skin-weights.md): paint how much each face joint moves the skin.
    - [**Joints Matching**](joints-matching.md): fit the joints to the face, and copy joint motion
      between expressions.
-4. [**Body Shape**](body-shape.md): reshape the body, or take it from another mesh; the limbs' joints and the lower LODs follow.
-5. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
-6. [**Groom Exporter**](groom-exporter.md): attach hair to the character so it follows the face
-   and body, and export hair as Alembic grooms for Unreal.
-7. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
-   animation back to Unreal.
+4. [**Photo Match**](photo-match.md): line up a camera with each photo of a person, to sculpt
+   their likeness on the head.
+5. [**Body Shape**](body-shape.md): reshape the body, or take it from another mesh; the limbs' joints and the lower LODs follow.
+6. [**Hand Poses**](hand-poses.md): put a hand in a fist, point, relax or grip in one click, and
+   save your own hand poses.
+7. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
+8. [**DNA History**](dna-history.md): save versions of a character's DNA and put one back in the scene.
+9. [**Groom Exporter**](groom-exporter.md): attach hair to the character so it follows the face
+   and body, export hair as Alembic grooms for Unreal, and
+   [refit hair](groom-exporter.md#refit-hair-to-a-changed-head-or-another-character) when the head changes
+   or to put it on another character.
+10. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
+    animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).
+11. [**Clean Up DNA Copies**](clean-up-dna-copies.md): find the DNA working copies no .blend file
+    uses any more, and move them out of the way.
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
 picture, and ends with what to do if something doesn't work. On the [website](https://mesh-wrights.github.io/MetaHumanForBlenderSite/docs/), click a picture or an
@@ -45,12 +56,12 @@ with the scene, and a .blend file saved with **Save Copy**, or its backup (`.ble
 was saved with.
 
 The copies add up: each takes 50 to 65 MB for a MetaHuman Creator head with its blend shapes, 4 MB for
-a body, and the add-on doesn't delete any. An armature names the DNA files it still uses in its custom
+a body, and the add-on doesn't delete any. [**Clean Up DNA Copies**](clean-up-dna-copies.md) lists the
+copies in a folder with the .blend files and backups that still use them, and moves the unused ones to
+an `Unused DNA` folder, ready to delete. An armature names the DNA files it uses in its custom
 properties (Object Properties → Custom Properties): `mfb_head_dna` and `mfb_body_dna` for the DNA in
 use, `mfb_dna_path` and those ending in `_original` for the DNA it was assembled from, and
-`mfb_wrap_from` for the one the next **Neutral From Mesh** with **Any Topology** starts from. With
-Blender closed, you can delete a copy that no armature names in any of your .blend files or their
-backups (`.blend1`). If you are not sure, keep it.
+`mfb_wrap_from` for the one the next **Neutral From Mesh** with **Any Topology** starts from.
 
 ## Install
 
@@ -89,10 +100,11 @@ and it tells you about the ones after it.
 ## Where the tools are
 
 - **Sidebar:** in the 3D Viewport press <kbd>N</kbd> and open the **MetaHuman** tab. It has a
-  panel for each tool: Character Assembler, Face Rig, Pose Editor, Expression Editor, Export to
-  Unreal and Groom Exporter. Click a panel's title to expand it.
-- **Top-bar menu:** the **MetaHuman** menu opens the Character Assembler, Expression Editor, Pose
-  Editor and Groom Exporter as floating panels. **Face Rig** and **Export to Unreal** are in the
+  panel for each tool: Character Assembler, Face Rig, Hand Poses, Pose Editor, Expression Editor,
+  DNA History, Photo Match, Export to Unreal, Groom Exporter and Clean Up DNA Copies. Click a
+  panel's title to expand it.
+- **Top-bar menu:** the **MetaHuman** menu opens the Character Assembler, Expression Editor, Body
+  Shape, Hand Poses, Pose Editor, DNA History, Photo Match, Groom Exporter and Clean Up DNA Copies as floating panels. **Face Rig** and **Export to Unreal** are in the
   sidebar only. The menu also has the built-in guide (**Documentation**), the add-on's licence,
   **Check for Updates** and **About**.
 - **Preferences:** **Edit → Preferences → Add-ons → MetaHuman for Blender** holds the
