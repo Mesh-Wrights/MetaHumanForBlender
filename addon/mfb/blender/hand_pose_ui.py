@@ -8,7 +8,7 @@ from them (rig.update_body), as it does when the fingers are posed by hand, so t
 Your own poses are kept in a JSON pose file (by default hand_poses.json in Blender's config folder, so every .blend
 file has them): Save Pose stores the left or right hand there, Remove Pose takes one out, Export and Import copy
 poses to and from another file, to share them. Saving and removing write the file at once: Undo doesn't bring a pose
-back. Hand poses are for animation in Blender: body animation isn't sent to Unreal yet.
+back. Keyed poses go to Unreal with Export to Unreal's Body Animation.
 """
 from __future__ import annotations
 

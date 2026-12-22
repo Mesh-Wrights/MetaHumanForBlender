@@ -675,7 +675,7 @@ class MFB_PT_body_controls(bpy.types.Panel):
             coll = ctrl.data.collections.get(label)
             if coll is not None:
                 row.prop(coll, "is_visible", text=label, toggle=True)
-        layout.label(text="Body animation doesn't go to Unreal yet", icon="INFO")
+        layout.label(text="Bake before you export to Unreal", icon="INFO")
         col = layout.column(align=True)
         col.operator("mfb.body_controls_bake", icon="KEYINGSET")
         col.operator("mfb.body_controls_remove", icon="X")
