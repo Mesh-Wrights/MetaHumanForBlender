@@ -5,13 +5,16 @@ Editor, Pose Editor and Groom Exporter, on our own DNA reader/writer and RigLogi
 """
 
 from . import groom
-from .blender import (bake, batch_export, bind, body_ui, export_ue, expression_ui, fit_report, garment, hidden_skin,
-                      menu, penetration, photo_match, pose_ui, pushout, refit, rig, texture_transfer, ui, unreal_check,
-                      updates, wrap)
+from .blender import (anim_round_trip, bake, batch_export, bind, body_ui, clothing_correctives, dna_cleanup,
+                      dna_history, edit_layers, export_ue, expression_transfer, expression_ui, extra_bones, fit_report,
+                      garment, hand_pose_ui, hidden_skin, livelink, menu, penetration, photo_match, pose_ui, pushout,
+                      refit, rig, stress_test, texture_transfer, ui, unreal_check, unreal_sync, updates, wrap,
+                      wrinkle_baker)
 
-_MODULES = (menu, updates, ui, bind, garment, refit, penetration, pushout, hidden_skin, rig, bake, pose_ui,
-            expression_ui, body_ui, fit_report, wrap, texture_transfer, photo_match, unreal_check, export_ue,
-            batch_export, groom)
+_MODULES = (menu, updates, ui, bind, extra_bones, garment, refit, penetration, pushout, hidden_skin, rig, bake,
+            livelink, clothing_correctives, pose_ui, expression_ui, expression_transfer, edit_layers, body_ui,
+            hand_pose_ui, dna_history, fit_report, stress_test, wrap, texture_transfer, photo_match, wrinkle_baker,
+            unreal_check, export_ue, unreal_sync, anim_round_trip, batch_export, groom, dna_cleanup)
 
 
 def register():
