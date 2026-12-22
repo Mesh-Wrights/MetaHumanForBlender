@@ -54,16 +54,23 @@ def refused(op, text, **kw):
 # --------------------------------------------------------------------------- made-up characters
 
 
-def scalp(radii, rows=18, cols=36):
-    lat = np.linspace(np.radians(-30), np.radians(85), rows)
-    lon = np.linspace(0.0, np.radians(330), cols)
+def scalp(radii, rows=18, cols=37):
+    """(verts, faces, per-vertex UVs) of an ellipsoid closed at the top by a pole and all around (a UV seam where
+    longitude 0 meets 360: the same places, two vertices), open below the neck."""
+    lat = np.linspace(np.radians(-30), np.radians(80), rows)
+    lon = np.linspace(0.0, 2 * np.pi, cols)
     la, lo = np.meshgrid(lat, lon, indexing="ij")
-    verts = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], -1).reshape(-1, 3) * radii
-    uvs = np.stack([lo / lo.max(), la / la.max() * 0.5 + 0.25], -1).reshape(-1, 2)
+    verts = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], -1).reshape(-1, 3)
+    verts = np.concatenate([verts, [[0.0, 0.0, 1.0]]]) * radii
+    uvs = np.stack([lo / lo.max(), (la - lat[0]) / (lat[-1] - lat[0]) * 0.7 + 0.1], -1).reshape(-1, 2)
+    uvs = np.concatenate([uvs, [[0.5, 0.9]]])
+    pole = len(verts) - 1
     faces = []
     for i in range(rows - 1):
         for j in range(cols - 1):
             faces.append((i * cols + j, i * cols + j + 1, (i + 1) * cols + j + 1, (i + 1) * cols + j))
+    top = (rows - 1) * cols
+    faces += [(top + j, top + j + 1, pole) for j in range(cols - 1)]
     return verts, faces, uvs
 
 
@@ -316,8 +323,9 @@ try:
           and crop.get(styles.PROP_STYLE) == "Short Crop")
     uv = np.zeros(len(crop.data.curves) * 2, np.float32)
     crop.data.attributes[styles.UV_ATTR].data.foreach_get("vector", uv)
-    check("each strand's surface UV is its root's UV on the head", np.abs(uv.reshape(-1, 2) - style.parts[0].root_uv)
-          .max() < 1e-6)
+    uv_err = np.abs(uv.reshape(-1, 2) - HS.read_style(path).parts[0].root_uv).max(axis=1)
+    check("each strand's surface UV is its root's UV on the head (to Blender's single-precision UV lookup)",
+          uv_err.max() < 1e-5, f"worst {uv_err.max():.1e}")
     rad = np.zeros(len(crop.data.points), np.float32)
     crop.data.attributes["radius"].data.foreach_get("value", rad)
     src = np.zeros(len(hair.data.points), np.float32)
