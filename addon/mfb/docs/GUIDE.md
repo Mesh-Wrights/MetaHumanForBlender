@@ -476,7 +476,9 @@ each finger's own vertices of the LOD 0 body are measured, against the object as
 the body rig runs and a finger its knuckle bulges take past the Gap opens back to it. A finger that
 starts in the object opens out of it first. **Hand**: the nearer one, or left or right. **Parent Prop
 to Hand** parents the object to the hand bone where it is; **Key** keys the finger joints at the
-current frame. **Release** gives the hand its pose before the grip and the object its parent. One
+current frame; with both, the hand holds the object from that frame to the one you **Release** it at (a
+keyed Child Of constraint, `MFB Grip`), and before it stays where it was, after where it was let go.
+**Release** gives the hand its pose before the grip and the object its parent. One
 frame at a time; fingers don't collide with each other. Gripping another prop with the hand releases the first.
 
 ## Hand Poses
