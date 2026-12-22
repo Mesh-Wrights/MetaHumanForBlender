@@ -169,8 +169,8 @@ try:
                                              "\u0130pek_edit.dna")), ascii({f.name: f.status for f in res.files}))
     check("one no .blend file names is still unused", status(res, "Zo\u00eb_edit.dna") == D.UNUSED_STATUS)
 
-    capitals = ("head_edit.dna", "Zo\u00e9_edit.dna", "\u00c9lo\u00efse_edit.dna", "\u00c7A_edit_2.dna", "\u00dcmit_edit.dna",
-                "\u041c\u0410\u0428\u0410_edit.dna")
+    capitals = ("head_edit.dna", "Zo\u00e9_edit.dna", "\u00c9lo\u00efse_edit.dna", "\u00c7A_edit_2.dna",
+                "\u00dcmit_edit.dna", "\u041c\u0410\u0428\u0410_edit.dna")
     for used in (True, False):
         there = root / f"capitals_{used}"
         for name in capitals:
