@@ -232,19 +232,19 @@ Body**: the body DNA gets the shape.
   vertex order (a sculpt from another application, a scan wrapped to the body): pick it in the field
   next to the button. It becomes the body's Basis, then Apply Body runs. It is read as it shows, in
   world space.
+- **Hand Range of Motion** (a panel inside Body Shape): **Make Animation** keys an animation that
+  bends the hands on a new action (`<armature> Hand ROM`), one pose after another, each from the rest
+  to the pose and back over **Frames per Pose**, from the scene's start frame; the end frame follows.
+  **Hand**: Left, Right or Both (together). **Include**: **Finger Curl and Push** and **Wrist** take
+  the angles of the body DNA's own hand correctives (RBF poses of the hand and finger joints), so each
+  is reached at full weight: on a MetaHuman, each finger curled and its knuckle bent back, the wrist
+  down 90° and up 20° and 90°. Correctives made in the Pose Editor count too; twist solvers (`_half`)
+  don't need a pose. **Spread**, **Fist**, **Thumb Across** and the wrist toward the thumb and the
+  little finger come from the hand's rest frames. The character's own action is set aside (kept by the
+  add-on) while it plays; **Remove** deletes the animation and gives back that action, the hand
+  joints' rotations and the end frame. Run the Penetration Report over its frames to check gloves and
+  rings. Body animation doesn't reach Unreal yet.
 - Each apply writes a working copy of its own, so undo gives back the DNA too.
-
-**Hand Range of Motion** (under Body Shape): **Make Animation** keys an animation that bends the hands
-on a new action (`<armature> Hand ROM`), one pose after another, each from the rest to the pose and back
-over **Frames per Pose**, from the scene's start frame; the end frame follows. **Hand**: Left, Right or
-Both (together). **Include**: **Finger Curl and Push** and **Wrist** take the angles of the body DNA's own
-hand correctives (RBF poses of the hand and finger joints), so each is reached at full weight: on a
-MetaHuman, each finger curled and its knuckle bent back, the wrist down 90° and up 20° and 90°.
-Correctives made in the Pose Editor count too; twist solvers (`_half`) don't need a pose. **Spread**,
-**Fist**, **Thumb Across** and the wrist toward the thumb and the little finger come from the hand's rest
-frames. The character's own action is set aside (kept by the add-on) while it plays; **Remove** deletes
-the animation and gives back that action, the hand joints' rotations and the end frame. Run the
-Penetration Report over its frames to check gloves and rings. Body animation doesn't reach Unreal yet.
 
 ## Pose Editor
 - **Unpack RigLogic** for the body (or the neck correctives of the head).
