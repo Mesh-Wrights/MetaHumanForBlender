@@ -390,14 +390,6 @@ def _rest_action(channels) -> bpy.types.Action:
     return act
 
 
-def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int) -> int:
-    """Write the rig's own body animation (its action's bone keys) as an FBX Unreal imports as an Animation
-    Sequence: the skeleton only, in centimetres as export_character_fbx writes it, every frame from frame_start to
-    frame_end baked. Joints the rigs drive (twist, correctives, the face) are at rest: Unreal's RigLogic works them
-    out from the others. An armature moved in Object Mode has that movement on its root bone (_move_roots). Works on a
-    copy; the scene is left as it was. Returns the number of frames."""
-    from mathutils import Matrix
-
 def _placements(armature, frame_start: int, frame_end: int) -> list:
     """Where the armature object stands on each frame, as Blender shows it: its own keys, its parent and its
     constraints. One matrix when it stays put. Leaves another frame current."""
@@ -475,6 +467,14 @@ def _move_roots(arm, fcurves, placed, cm_per_unit: float, frame_start: int) -> N
         raise Refused(f"{armature.name} has no animation of its own (an action): nothing was exported")
     scene = bpy.context.scene
     unit_keep = scene.unit_settings.scale_length
+def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int) -> int:
+    """Write the rig's own body animation (its action's bone keys) as an FBX Unreal imports as an Animation
+    Sequence: the skeleton only, in centimetres as export_character_fbx writes it, every frame from frame_start to
+    frame_end baked. Joints the rigs drive (twist, correctives, the face) are at rest: Unreal's RigLogic works them
+    out from the others. An armature moved in Object Mode has that movement on its root bone (_move_roots). Works on a
+    copy; the scene is left as it was. Returns the number of frames."""
+    from mathutils import Matrix
+
     range_keep = scene.frame_start, scene.frame_end, scene.frame_current
     cm_per_unit = 100.0 * unit_keep
     coll = bpy.data.collections.new("_mfb_unreal_export")

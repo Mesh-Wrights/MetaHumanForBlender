@@ -128,7 +128,8 @@ try:
         for a in np.linspace(0, 2 * math.pi, 8, endpoint=False):
             rings.append(c + 0.02 * u * np.array([math.cos(a), 0.0, math.sin(a)]))
     me = bpy.data.meshes.new("TailMesh")
-    me.from_pydata([tuple(p) for p in rings], [], [])
+    me.from_pydata([tuple(p) for p in rings], [], [(8 * i + a, 8 * i + (a + 1) % 8, 8 * i + 8 + (a + 1) % 8,
+                                                    8 * i + 8 + a) for i in range(21) for a in range(8)])
     tail_mesh = bpy.data.objects.new("TailMesh", me)
     scene.collection.objects.link(tail_mesh)
     tail_mesh.matrix_world = arm.matrix_world
@@ -253,6 +254,38 @@ try:
     check("Full skeleton: the character FBX has every bone but the extra ones; the part has them too",
           len(full_bones) == count0 and not any(n in full_bones for n in tail + ears)
           and len(part_full) == count0 + len(tail + ears), f"{len(full_bones)} {len(part_full)} of {count0}")
+    # --- the extra part with levels of detail, on its own, and covering skin
+    from mfb.blender import garment_lod, hidden_skin
+    from _character import shirt
+    garment_lod.make_lods(ctx, [tail_mesh], [0.5])
+    done = export_ue.export_unreal(ctx, arm, exp / "lods", animation=False, dna=False, lod_files=True)
+    names = sorted(p.name for p in (exp / "lods").glob("*.fbx"))
+    held = {n: read_back(exp / "lods" / n) for n in names}
+    check("LOD Files: the tail's LOD 1 is in the extra part's LOD 1 file, with the tail's bones, and in no other",
+          [n for n in names if any("TailMesh_LOD1" in m for m in held[n][1])] == ["XB_extra_part_LOD1.fbx"]
+          and set(tail) <= set(held["XB_extra_part_LOD1.fbx"][0]) and not done.warnings, f"{names} {done.warnings}")
+    level = garment_lod.copies_of(tail_mesh)[0]
+    check("... with every vertex weighted there", not export_ue.lost_weights(level, arm, held[
+        "XB_extra_part_LOD1.fbx"][0]) and all(v.groups for v in level.data.vertices))
+    whole = (exp / "lods" / "XB.fbx").read_bytes()
+    done = export_ue.export_unreal(ctx, arm, exp / "lods", animation=False, dna=False, selected=[tail_mesh])
+    check("then only the tail, to the same folder: XB.fbx is as it was, not listed as written, and that is said",
+          (exp / "lods" / "XB.fbx").read_bytes() == whole and "XB.fbx" not in done.files
+          and done.files == ["XB_extra_part.fbx"] and any("XB.fbx wasn't written" in w for w in done.warnings),
+          f"{done.files} {done.warnings}")
+    bpy.data.objects.remove(level)
+    skirt = shirt(arm, "Skirt")
+    skirt.vertex_groups.new(name="tail_01").add(range(50), 0.5, "ADD")       # part of it swings with the tail
+    for o in ctx.view_layer.objects:
+        o.select_set(o == skirt)
+    ctx.view_layer.objects.active = skirt
+    r = run(bpy.ops.mfb.find_covered_skin)
+    done = export_ue.export_unreal(ctx, arm, exp / "mask", animation=False, dna=False)
+    check("skin covered by a garment on extra bones: the mask is written with the extra part", r == {"FINISHED"}
+          and (exp / "mask" / f"XB{hidden_skin.SUFFIX}").is_file()
+          and any("extra_part" in w and "Skirt" in w for w in done.written), f"{r} {done.written} {done.warnings}")
+    bpy.data.objects.remove(skirt)
+
     kept = unreal_check.kept_bones(arm, "BODY")
     check("the Ready for Unreal Check counts the extra bones as kept with Body Only",
           kept is not None and set(tail + ears) <= kept)
