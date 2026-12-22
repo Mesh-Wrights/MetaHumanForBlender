@@ -234,6 +234,18 @@ Body**: the body DNA gets the shape.
   world space.
 - Each apply writes a working copy of its own, so undo gives back the DNA too.
 
+### Hand Detail
+**Sculpt Hands** makes `HANDS_<character>`: the faces the hand and finger joints move, at rest,
+subdivided by **Detail Level**, with the body's UVs and an empty colour attribute to paint on
+(`MFB Hand Paint`); the body hides. Sculpt (and paint) it, then **Bake**: two Cycles normal bakes,
+of the sculpt and of the same copy unsculpted, give only the sculpted detail. It goes into the
+body's normal map (**Strength**, **Green Channel**), its cavity map (**Cavity**: a three-channel map
+gets creases in red and ridges in green, a grey one darker creases), and the paint into the base
+colour, faded across the wrist by the skin weights; the rest of each texture stays as it was. The
+results are new images in `textures/` next to the .blend, shown by the body material; baking the
+copy again replaces its last bake. **Restore Body Textures** puts the originals back. The detail is
+static, and Export to Unreal doesn't write textures: import them over the body's in Unreal.
+
 ## Pose Editor
 - **Unpack RigLogic** for the body (or the neck correctives of the head).
 - Pick a solver and a pose; **Edit Selected** poses the drivers and holds the rig still; move the
