@@ -33,9 +33,9 @@ the head and the body one normal along the neck again, once both have their edit
 
 Not carried, and named in the notes instead: what the original doesn't have (a joint, a control, a solver or a pose
 you added, or removed), the names of poses and solvers, twist/swing setups you added, removed or changed, and the Pose
-Editor's solver and pose settings. problems() says when the new export can't take the edits: other joints, hierarchy, meshes, LODs or vertex
-counts (the MetaHuman Creator checks of Validate), or other axes or units. That is a check of the structure only:
-another character with the same rig passes it.
+Editor's solver and pose settings. problems() says when the new export can't take the edits: other joints, hierarchy,
+meshes, LODs or vertex counts (the MetaHuman Creator checks of Validate), or other axes or units. That is a check of
+the structure only: another character with the same rig passes it.
 """
 from __future__ import annotations
 
@@ -74,17 +74,17 @@ class Edit:
 # --------------------------------------------------------------------------- names
 
 
-def control_keys(dna: DNA, renamed: dict[int, str] | None = None) -> dict[int, str]:
+def control_keys(dna: DNA, pose_keys: dict[int, str] | None = None) -> dict[int, str]:
     """{control index: a name that means the same control in another export of the character}: a raw control's
     name, a corrective's inputs joined by '+', an ML control's name, 'pose <name>' for the control of an RBF pose, and
     'pose control <name>' for one that poses share, or that is one of a pose's several (a MetaHuman head's neck
-    poses). `renamed` {pose index: the name to use} (_edited_keys). Two controls can still have one key (_repeated)."""
-    renamed = renamed or {}
+    poses). `pose_keys`: those of the RBF controls, when they aren't the file's own (_edited_keys). Two controls can
+    still have one key (_repeated)."""
     d, b = dna.definition, dna.behavior
     keys = {i: n for i, n in enumerate(d.raw_control_names)}
     if dna.ml:
         keys.update({E.ml_base(dna) + k: n for k, n in enumerate(dna.ml.control_names)})
-    keys.update(_pose_keys(dna, renamed))
+    keys.update(_pose_keys(dna) if pose_keys is None else pose_keys)
     rows, cols = b.psd_rows.astype(int), b.psd_columns.astype(int)
     for r in np.unique(rows):
         keys[int(r)] = "+".join(sorted(keys.get(int(c), f"#{int(c)}") for c in cols[rows == r]))
@@ -106,7 +106,9 @@ def _pose_links(dna: DNA) -> dict[int, dict[int, float]]:
     return out
 
 
-def _pose_keys(dna: DNA, renamed: dict[int, str]) -> dict[int, str]:
+def _pose_keys(dna: DNA, renamed: dict[int, str] | None = None) -> dict[int, str]:
+    """The keys of the RBF controls (control_keys). `renamed` {pose index: the name to use}."""
+    renamed = renamed or {}
     links = _pose_links(dna)
     outputs: dict[int, int] = {}
     for poses in links.values():
@@ -235,24 +237,26 @@ def _renamed_poses(original: DNA, edited: DNA) -> dict[str, str]:
             if edited.rbf.poses[i].name != original.rbf.poses[j].name}
 
 
+def _edited_names(original: DNA, edited: DNA, poses: dict[int, int]) -> dict[int, str]:
+    """{RBF pose index of the working copy: its name in the original}, or one the original doesn't use."""
+    if not edited.rbf:
+        return {}
+    taken = {p.name for p in original.rbf.poses} if original.rbf else set()
+    return {i: original.rbf.poses[poses[i]].name if i in poses else
+            f"{p.name} (made in Blender)" if p.name in taken else p.name for i, p in enumerate(edited.rbf.poses)}
+
+
 def _edited_keys(original: DNA, edited: DNA, poses: dict[int, int]) -> dict[int, str]:
     """control_keys of the working copy, in the original's names. A pose the original doesn't have never gets a key of
     one it has. Nor do the controls poses share, when their names moved along (the Pose Editor of 1.2.0 and before
     took a pose's place in the list for its control's when a head's pose was removed): they drive other poses then."""
-    if not edited.rbf:
-        return control_keys(edited)
-    taken = {p.name for p in original.rbf.poses} if original.rbf else set()
-    names = {}
-    for i, p in enumerate(edited.rbf.poses):
-        names[i] = original.rbf.poses[poses[i]].name if i in poses else \
-            f"{p.name} (made in Blender)" if p.name in taken else p.name
-    keys = control_keys(edited, names)
-    known = {k: c for c, k in _pose_keys(original, {}).items() if k.startswith(SHARED)} if original.rbf else {}
+    first, keys = _pose_keys(original), _pose_keys(edited, _edited_names(original, edited, poses))
+    known = {k: c for c, k in first.items() if k.startswith(SHARED) and k not in _repeated(first) | _repeated(keys)}
     now, was = _pose_links(edited), _pose_links(original)
-    shared = [c for c, k in _pose_keys(edited, names).items() if k in known]
-    moved = any(i in poses and abs(was[known[keys[c]]].get(poses[i], np.inf) - w) > 1e-5
-                for c in shared for i, w in now[c].items())
-    return {c: f"{k} (another one now)" if moved and c in shared else k for c, k in keys.items()}
+    if any(i in poses and abs(was[known[k]].get(poses[i], np.inf) - w) > 1e-5
+           for c, k in keys.items() if k in known for i, w in now[c].items()):
+        keys = {c: f"{k} (another one now)" if k.startswith(SHARED) else k for c, k in keys.items()}
+    return control_keys(edited, keys)
 
 
 def _twists(dna: DNA) -> dict[tuple, str]:
@@ -524,9 +528,12 @@ def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
         diff = _differs(jd_e.get(key, {}), jd_o.get(key, {}), ta)
         if diff:
             moving[key] = diff
+    if original.rbf and edited.rbf:             # those that share their controls (a head's) are no control by name
+        removed += {POSE + p.name for j, p in enumerate(original.rbf.poses) if j not in poses.values()} - {*removed}
     if removed:
         notes.append(f"Not carried, controls or poses you removed: {_some(label(k) for k in sorted(removed))}")
-    new_controls = sorted({k for k in ke.values() if k not in known})
+    new_controls = sorted({k for k in ke.values() if k not in known}
+                          | {POSE + n for i, n in _edited_names(original, edited, poses).items() if i not in poses})
     if new_controls:
         notes.append(f"Not carried, controls or poses the original doesn't have: "
                      f"{_some(label(k) for k in new_controls)}")

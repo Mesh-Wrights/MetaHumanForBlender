@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import hashlib
+import json
 import math
 import os
 import shutil
@@ -36,6 +37,9 @@ ORIGINAL_PROP = "mfb_{kind}_dna_original"
 # what the DNA it started from held when it was recorded (fingerprint()), so Keep My Edits can tell when that file
 # was written over since, by a new export into the same folder say
 ORIGINAL_PRINT_PROP = "mfb_{kind}_dna_original_print"
+# JSON [the DNA file the kind was assembled from, its fingerprint then]: what record_original records with the first
+# edit, which can come long after an export was written over that file
+ASSEMBLED_PROP = "mfb_{kind}_dna_assembled"
 # what an object names a DNA file with: the one in use, the one it was assembled from (_original, mfb_dna_path)
 DNA_PROPS = (*KIND_PROP.values(), *(ORIGINAL_PROP.format(kind=k) for k in KIND_PROP), "mfb_dna_path")
 # (armature, kind) -> (path read, working DNA). Keyed by rig.owner_key, never by name.
@@ -148,9 +152,25 @@ def fingerprint(path) -> str:
         return ""
 
 
+def record_assembled(arm, kind, path, stamp: str) -> None:
+    """Record the DNA file the `kind` of `arm` is assembled from, with the fingerprint it had when it was read."""
+    arm[ASSEMBLED_PROP.format(kind=kind)] = json.dumps([str(path), stamp])
+
+
+def _assembled_print(arm, kind, path) -> str | None:
+    """The fingerprint `path` had when `arm` was assembled from it. None: it wasn't, or by an earlier version."""
+    try:
+        file, stamp = json.loads(arm.get(ASSEMBLED_PROP.format(kind=kind)) or "null")
+    except (TypeError, ValueError):
+        return None
+    return str(stamp) if _key(file) == _key(path) else None
+
+
 def record_original(arm, kind, path, stamp: str | None = None) -> None:
-    """Record `path` as the DNA the `kind` of `arm` started from, with its fingerprint: `stamp`, else the file's
-    now ("" if it can't be read)."""
+    """Record `path` as the DNA the `kind` of `arm` started from, with its fingerprint: `stamp`, else the one it had
+    when the character was assembled from it, else the file's now ("" if it can't be read)."""
+    if stamp is None:
+        stamp = _assembled_print(arm, kind, path)
     arm[ORIGINAL_PROP.format(kind=kind)] = str(path)
     arm[ORIGINAL_PRINT_PROP.format(kind=kind)] = fingerprint(path) if stamp is None else stamp
 

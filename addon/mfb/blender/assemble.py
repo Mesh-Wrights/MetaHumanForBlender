@@ -181,12 +181,23 @@ def check_shared_frames(head: DNA, head_space: Space, body: DNA, body_space: Spa
                          f"{file_axes(body)}): export both with the same axes")
 
 
+def _read(path: str, blend_shapes: bool) -> tuple[DNA, str]:
+    """(a DNA file, its fingerprint as it was read). Raises ValueError when it was written over meanwhile."""
+    from .pose_ui import fingerprint
+    before = fingerprint(path)
+    dna = read_dna(path, blend_shapes=blend_shapes)
+    if fingerprint(path) != before:
+        raise ValueError(f"{dna.path.name} changed while it was read: wait until the export is done, then try again")
+    return dna, before
+
+
 def assemble(opts: AssembleOptions) -> dict:
     """Build the character. Returns the created objects by role."""
+    from .pose_ui import record_assembled, record_original
     if not opts.head_dna and not opts.body_dna:
         raise ValueError("Choose a head DNA, a body DNA, or both")
-    head = read_dna(opts.head_dna, blend_shapes=opts.blend_shapes) if opts.head_dna else None
-    body = read_dna(opts.body_dna, blend_shapes=opts.blend_shapes) if opts.body_dna else None
+    head, head_print = _read(opts.head_dna, opts.blend_shapes) if opts.head_dna else (None, "")
+    body, body_print = _read(opts.body_dna, opts.blend_shapes) if opts.body_dna else (None, "")
     for dna, want in ((head, "head"), (body, "body")):
         if dna is not None and dna_role(dna) != want:
             raise ValueError(f"{dna.path.name} looks like a {dna_role(dna)} DNA, not a {want} DNA")
@@ -232,11 +243,12 @@ def assemble(opts: AssembleOptions) -> dict:
     for a in armatures.values():
         a[rig.PROP_METRES] = opts.metres            # the live rig and the editors convert in these units
         a[rig.PROP_UNITS] = rig.UNITS_VERSION       # at the scale Space gives them today
-    if opts.originals:
-        from .pose_ui import record_original
-        for kind, (path, stamp) in opts.originals.items():
-            if kind in armatures and path:
-                record_original(armatures[kind], kind, path, stamp)
+    for kind, dna, stamp in (("head", head, head_print), ("body", body, body_print)):
+        if dna is not None:
+            record_assembled(armatures[kind], kind, dna.path, stamp)
+    for kind, (path, stamp) in opts.originals.items():
+        if kind in armatures and path:
+            record_original(armatures[kind], kind, path, stamp)
     result["armatures"] = armatures
 
     # meshes, one collection per LOD

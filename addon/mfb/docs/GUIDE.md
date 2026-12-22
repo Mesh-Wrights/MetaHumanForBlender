@@ -187,7 +187,8 @@ export's changes stay; on a vertex you weighted again, your weights replace the 
 Character Assembler with it. Click **Assemble**. Export the new version to another folder than the one the
 character was assembled from: a new export written over it is refused. A character first edited with an earlier
 version has no fingerprint to check that by: tick **Original Unchanged** only if no export was written over its
-original. Shapes, joints or poses you added, twist/swing setups and Pose Editor settings aren't carried.
+original. Save the .blend file before Reapply. Joints, solvers or poses you added, twist/swing setups, Pose
+Editor settings and the list of Edit Layers aren't carried; the list says so.
 
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on

@@ -7,12 +7,13 @@ file of its own next to the .blend file (<name>_kept.dna; the export folder is l
 Character Assembler with it, the new export's other DNA and its textures: click Assemble to build the new version.
 
 The DNA you started from is the one the character was assembled from, which the editors record with the first edit
-(pose_ui.ORIGINAL_PROP, with its fingerprint: a new export written over it is refused); your edits are what its
-working copy changed. A character first edited before fingerprints were recorded (or whose original couldn't be
-read then) has none: Find Edits asks you to tick Original Unchanged first. With head and body on skeletons of their
-own, either armature stands for the character. A character assembled from a kept file records the new export as the
-DNA it started from (AssembleOptions.originals), with the fingerprint it had when Reapply read it, so the next Keep
-My Edits carries these edits again, with any made since, and refuses that export if it was written over since.
+(pose_ui.ORIGINAL_PROP, with the fingerprint it had when it was assembled: a new export written over it is refused);
+your edits are what its working copy changed. A character assembled and first edited before fingerprints were recorded
+(or whose original couldn't be read then) has none: Find Edits asks you to tick Original Unchanged first, and Reapply
+takes only the file you vouched for. With head and body on skeletons of their own, either armature stands for the
+character. A character assembled from a kept file records the new export as the DNA it started from
+(AssembleOptions.originals), with the fingerprint it had when Reapply read it, so the next Keep My Edits carries these
+edits again, with any made since, and refuses that export if it was written over since.
 """
 from __future__ import annotations
 
@@ -95,13 +96,23 @@ def unverified(arm) -> list[str]:
     return [k for k in edited_kinds(arm) if not owners[k].get(PRINT_KEY.format(kind=k))]
 
 
+def _read_still(path, what: str):
+    """(a DNA file, its fingerprint), refused when it is written over while it is read."""
+    stamp = pose_ui.fingerprint(path)
+    dna = _read(path, what)
+    if pose_ui.fingerprint(path) != stamp:
+        raise _Read(f"{Path(str(path)).name} changed while it was read: wait until the export is done, then try again")
+    return dna, stamp
+
+
 def _three(arm, folder, trusted: bool = False):
-    """{kind: (original, edited, new, new path, new print)} for each edited part, read whole, and the new export's
-    other DNA files {kind: path}. Raises _Read when a file can't be read or was written over, the new export lacks
+    """({kind: (original, edited, new, new path, new print)} for each edited part, read whole, the DNA files of the new
+    export the character is assembled from {kind: path}, what each file read holds: {"original": {kind: print},
+    "new": {kind: [path, print]}}). Raises _Read when a file can't be read or was written over, the new export lacks
     an edited part, or isn't the same character. `trusted`: you vouched for an original with no fingerprint."""
-    files = _new_files(folder)
-    out = {}
     owners = rigs(arm)
+    files = {k: p for k, p in _new_files(folder).items() if k in owners}        # the parts the character has
+    out, prints = {}, {"original": {}, "new": {}}
     for kind, (first, now) in edited_kinds(arm).items():
         if kind not in files:
             raise _Read(f"The new export has no {kind} DNA, and the {kind} was edited")
@@ -125,17 +136,26 @@ def _three(arm, folder, trusted: bool = False):
             raise _Read(f"{why}, so it can't tell whether it was written over since. If MetaHuman Creator exported "
                         f"over it, put the earlier export back; then tick Original Unchanged and click Find Edits "
                         f"again")
-        o = _read(first, f"the {kind} DNA {owners[kind].name} was assembled from,")
-        stamp_new = pose_ui.fingerprint(files[kind])
-        n = _read(files[kind], f"the new export's {kind} DNA")
-        if pose_ui.fingerprint(files[kind]) != stamp_new:
-            raise _Read(f"{Path(files[kind]).name} changed while it was read: wait until the export is done, then "
-                        f"try again")
+        o, prints["original"][kind] = _read_still(first, f"the {kind} DNA {owners[kind].name} was assembled from,")
+        n, stamp_new = _read_still(files[kind], f"the new export's {kind} DNA")
         problems = K.problems(o, n)
         if problems:
             raise _Read(f"The new export's {kind} can't take the edits: {'; '.join(problems)}")
         out[kind] = (o, _read(now, f"the {kind}'s working copy"), n, files[kind], stamp_new)
-    return out, files
+        prints["new"][kind] = [_key(files[kind]), stamp_new]
+    for kind in files.keys() - out.keys():          # not edited, but the new version is assembled from it too
+        prints["new"][kind] = [_key(files[kind]), pose_ui.fingerprint(files[kind])]
+    return out, files, prints
+
+
+def _layers_note(arm) -> str:
+    """What becomes of the character's Edit Layers, "" with none."""
+    las = list(getattr(arm, "mfb_layers", ())) if arm is not None else []
+    if not las:
+        return ""
+    off = [la.name for la in las if abs(la.applied) < 1e-9]
+    return f"Not carried, the list of Edit Layers ({len(las)}): what they put on the face comes along with the edits" \
+        + (f", but these are off, and what they hold doesn't: {', '.join(off)}" if off else "")
 
 
 # --------------------------------------------------------------------------- state
@@ -174,7 +194,7 @@ class MFB_KeepEdits(bpy.types.PropertyGroup):
     items: CollectionProperty(type=MFB_KeepItem)
     notes: CollectionProperty(type=MFB_KeepNote)
     found: StringProperty()                 # the character and folder the list is for
-    found_new: StringProperty()             # JSON {kind: [new export DNA, its print]} the list was made from
+    found_prints: StringProperty()          # JSON: what the files the list was made from held (_three)
 
 
 def _state(context) -> MFB_KeepEdits:
@@ -187,10 +207,6 @@ def _signature(st) -> str:
     parts = sorted(edited_kinds(st.armature).items()) if st.armature else []
     return json.dumps([st.armature.name if st.armature else "", _key(st.folder) if st.folder else "",
                        [(k, _key(a), _key(b)) for k, (a, b) in parts], st.trusted])
-
-
-def _new_prints(parts) -> str:
-    return json.dumps({kind: [_key(p[3]), p[4]] for kind, p in sorted(parts.items())})
 
 
 # --------------------------------------------------------------------------- operators
@@ -211,13 +227,13 @@ class MFB_OT_keep_edits_find(bpy.types.Operator):
         st = _state(context)
         st.items.clear()
         st.notes.clear()
-        st.found = st.found_new = ""
+        st.found = st.found_prints = ""
         arm = st.armature
         if not edited_kinds(arm):
             self.report({"WARNING"}, f"{arm.name} has no edits: it is as it was assembled")
             return {"CANCELLED"}
         try:
-            parts, _ = _three(arm, st.folder, st.trusted)
+            parts, files, prints = _three(arm, st.folder, st.trusted)
         except _Read as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
@@ -230,8 +246,13 @@ class MFB_OT_keep_edits_find(bpy.types.Operator):
                 item.label = f"{kind.title()}: {ed.label}" if both else ed.label
             for text in notes:
                 st.notes.add().text = f"{kind.title()}: {text}" if both else text
+        for kind in rigs(arm).keys() - files.keys():
+            st.notes.add().text = f"The new export has no {kind} DNA: the new version is assembled without its {kind}"
+        layers = _layers_note(rigs(arm).get("head"))
+        if layers:
+            st.notes.add().text = layers
         st.found = _signature(st)
-        st.found_new = _new_prints(parts)
+        st.found_prints = json.dumps(prints)
         if not st.items:
             self.report({"WARNING"}, "No edits to carry" + (f": {st.notes[0].text}" if st.notes else ""))
             return {"FINISHED"}
@@ -258,31 +279,49 @@ class MFB_OT_keep_edits_reapply(bpy.types.Operator):
             self.report({"ERROR"}, "This .blend file is saved in the new export's folder, where the kept DNA would "
                                    "go: save it in another folder")
             return {"CANCELLED"}
+        if not bpy.data.filepath:           # it would go to the temporary folder, which Blender deletes when it closes
+            self.report({"ERROR"}, "Save the .blend file first: the kept DNA is written next to it")
+            return {"CANCELLED"}
         try:
-            parts, files = _three(arm, st.folder, st.trusted)
+            parts, files, prints = _three(arm, st.folder, st.trusted)
         except _Read as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
-        if _new_prints(parts) != st.found_new:          # the list and its overlap warnings are for other files
-            st.found = st.found_new = ""
+        before = json.loads(st.found_prints or '{"original": {}, "new": {}}')   # "": found by an earlier version
+        if before["original"] and prints["original"] != before["original"]:     # one you vouched for, as it was then
+            changed = next(k for k, p in prints["original"].items() if before["original"].get(k) != p)
+            st.found, st.found_prints, st.trusted = "", "", False
+            self.report({"ERROR"}, f"{edited_kinds(arm)[changed][0]} changed since Find Edits, so your edits can't be "
+                                   f"told apart from what changed: put the earlier export back there, then tick "
+                                   f"Original Unchanged and click Find Edits again")
+            return {"CANCELLED"}
+        if prints["new"] != before["new"]:              # the list and its overlap warnings are for other files
+            st.found = st.found_prints = ""
             self.report({"ERROR"}, "The new export changed since Find Edits: click Find Edits again")
             return {"CANCELLED"}
         # all or nothing: each kept file is written beside its reserved name, and put in place once all are written
-        made, reserved, staged, notes = {}, [], [], []
+        made, reserved, staged, notes, results = {}, [], [], [], {}
         try:
-            for kind, (o, e, n, new_path, stamp) in parts.items():
+            for kind, (o, e, n, *_) in parts.items():
                 chosen = [i.edit for i in st.items if i.kind == kind and i.use]
-                if not chosen:
-                    continue                 # this part as the new export has it
-                result, more = K.reapply(o, e, n, chosen)
+                if chosen:                   # else this part as the new export has it
+                    results[kind], more = K.reapply(o, e, n, chosen)
+                    notes += [f"{kind.title()}: {t}" for t in more]
+            if any(i.use and i.edit.startswith(K.NEUTRAL) for i in st.items) and files.keys() >= set(KINDS):
+                new = {k: parts[k][2] if k in parts else _read(files[k], f"the new export's {k} DNA") for k in KINDS}
+                K.join_seam(new["head"], new["body"], *(results.get(k, new[k]) for k in KINDS))
+            for kind, result in results.items():
+                new_path, stamp = parts[kind][3:]
                 path = pose_ui.new_dna_path(Path(new_path).stem, "kept")
                 reserved.append(path)
                 staged.append(pose_ui._temporary(path, ".part"))
                 write_dna(result, staged[-1])
                 made[kind] = (path, new_path, stamp)
-                notes += [f"{kind.title()}: {t}" for t in more]
             for path, part in zip(reserved, staged):
                 os.replace(part, path)
+        except _Read as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
         except OSError as exc:
             pose_ui._discard([*reserved, *staged])
             self.report({"ERROR"}, f"Can't write {reserved[-1] if reserved else 'the kept DNA'} "
@@ -295,7 +334,6 @@ class MFB_OT_keep_edits_reapply(bpy.types.Operator):
         kept.update({_key(path): [new_path, stamp] for path, new_path, stamp in made.values()})
         context.scene[PROP_KEPT] = json.dumps(kept)           # paths are longer than a property name may be
         paths = dict(files) | {kind: str(path) for kind, (path, *_) in made.items()}
-        paths = {k: p for k, p in paths.items() if k in rigs(arm)}     # the parts the character has
         s = context.scene.mfb_assembler
         s.head_dna, s.body_dna = paths.get("head", ""), paths.get("body", "")
         s.use_head, s.use_body = bool(s.head_dna), bool(s.body_dna)
@@ -374,6 +412,9 @@ class MFB_PT_keep_edits(bpy.types.Panel):
                 col.label(text=f"The new export changed {item.overlap} of these too: both apply", icon="ERROR")
         for note in st.notes:
             box.label(text=note.text, icon="INFO")
+        if not bpy.data.filepath:
+            layout.label(text="Save the .blend file first:", icon="INFO")
+            layout.label(text="the kept DNA is written next to it")
         row = layout.row()
         row.scale_y = 1.3
         row.operator("mfb.keep_edits_reapply", icon="FILE_REFRESH")
