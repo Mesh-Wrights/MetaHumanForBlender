@@ -268,6 +268,21 @@ right are the character's. The three *open mouth* points go together: all three,
 | `ear_back_r` | Right ear: rearmost point | optional |
 | `ear_lobe_r` | Right ear: bottom of the lobe | optional |
 
+## Photo Match
+Line up a camera with each photo of a person, to sculpt their likeness. Pick the head's LOD 0 in
+**Head** (empty: the Expression Editor's head), **Add Photo** (a camera with the photo as its
+background image, in the **Photo Match** collection; the render takes the photo's size), then
+**Place Points** and click the points it asks for on the photo, in the camera view (left and right
+are the person's own; arrow keys skip, <kbd>Delete</kbd> removes, <kbd>Enter</kbd> finishes). From
+5 points (4 with **Keep Lens**) the camera's place and focal length are solved after each click,
+and the fit is given in pixels. **Solve Camera** solves again, after sculpting say. **Opacity** and
+the menu next to it fade the photo over the head or put it behind. Click a photo's name to look
+through its camera. Each point is a vertex of the head's LOD 0 (their keys and vertices
+are on the guide's Photo Match page). From a script: `photo_match.add_photo(context, path, head)`,
+`photo_match.set_points(camera, {key: (u, v)})` in pixels from the photo's top-left corner, then
+`bpy.ops.mfb.photo_solve()`. Only use photos you have the right to use; nothing leaves the
+computer.
+
 ## Body Shape
 Resculpt the body's LOD 0 mesh (its Basis; same vertices), go back to Object Mode, then **Apply
 Body**: the body DNA gets the shape.

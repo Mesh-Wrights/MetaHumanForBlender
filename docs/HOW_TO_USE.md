@@ -14,15 +14,17 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    - [**Skin Weights**](skin-weights.md): paint how much each face joint moves the skin.
    - [**Joints Matching**](joints-matching.md): fit the joints to the face, and copy joint motion
      between expressions.
-4. [**Body Shape**](body-shape.md): reshape the body, or take it from another mesh; the limbs' joints and the lower LODs follow.
-5. [**Hand Poses**](hand-poses.md): put a hand in a fist, point, relax or grip in one click, and
+4. [**Photo Match**](photo-match.md): line up a camera with each photo of a person, to sculpt
+   their likeness on the head.
+5. [**Body Shape**](body-shape.md): reshape the body, or take it from another mesh; the limbs' joints and the lower LODs follow.
+6. [**Hand Poses**](hand-poses.md): put a hand in a fist, point, relax or grip in one click, and
    save your own hand poses.
-6. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
-7. [**DNA History**](dna-history.md): save versions of a character's DNA and put one back in the scene.
-8. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
-9. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
-   animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).
-10. [**Clean Up DNA Copies**](clean-up-dna-copies.md): find the DNA working copies no .blend file
+7. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
+8. [**DNA History**](dna-history.md): save versions of a character's DNA and put one back in the scene.
+9. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
+10. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
+    animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).
+11. [**Clean Up DNA Copies**](clean-up-dna-copies.md): find the DNA working copies no .blend file
     uses any more, and move them out of the way.
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
@@ -96,10 +98,10 @@ and it tells you about the ones after it.
 
 - **Sidebar:** in the 3D Viewport press <kbd>N</kbd> and open the **MetaHuman** tab. It has a
   panel for each tool: Character Assembler, Face Rig, Hand Poses, Pose Editor, Expression Editor,
-  DNA History, Export to Unreal, Groom Exporter and Clean Up DNA Copies. Click a panel's title to
-  expand it.
+  DNA History, Photo Match, Export to Unreal, Groom Exporter and Clean Up DNA Copies. Click a
+  panel's title to expand it.
 - **Top-bar menu:** the **MetaHuman** menu opens the Character Assembler, Expression Editor, Body
-  Shape, Hand Poses, Pose Editor, DNA History, Groom Exporter and Clean Up DNA Copies as floating panels. **Face Rig** and **Export to Unreal** are in the
+  Shape, Hand Poses, Pose Editor, DNA History, Photo Match, Groom Exporter and Clean Up DNA Copies as floating panels. **Face Rig** and **Export to Unreal** are in the
   sidebar only. The menu also has the built-in guide (**Documentation**), the add-on's licence,
   **Check for Updates** and **About**.
 - **Preferences:** **Edit → Preferences → Add-ons → MetaHuman for Blender** holds the

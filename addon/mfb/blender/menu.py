@@ -21,6 +21,7 @@ TOOLS = (("MFB_PT_assembler", "Character Assembler", "ARMATURE_DATA"),
          ("MFB_PT_hand_pose", "Hand Poses", "HAND"),
          ("MFB_PT_pose", "Pose Editor", "POSE_HLT"),
          ("MFB_PT_history", "DNA History", "RECOVER_LAST"),
+         ("MFB_PT_photo_match", "Photo Match", "IMAGE_REFERENCE"),
          ("MFB_PT_groom", "Groom Exporter", "CURVES_DATA"),
          ("MFB_PT_dna_cleanup", "Clean Up DNA Copies", "TRASH"))
 
