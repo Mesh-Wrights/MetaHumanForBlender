@@ -261,12 +261,13 @@ try:
     done = export_ue.export_unreal(ctx, arm, exp / "lods", animation=False, dna=False, lod_files=True)
     names = sorted(p.name for p in (exp / "lods").glob("*.fbx"))
     held = {n: read_back(exp / "lods" / n) for n in names}
+    part_joints = held.get("XB_extra_part_LOD1.fbx", ([],))[0]
     check("LOD Files: the tail's LOD 1 is in the extra part's LOD 1 file, with the tail's bones, and in no other",
           [n for n in names if any("TailMesh_LOD1" in m for m in held[n][1])] == ["XB_extra_part_LOD1.fbx"]
-          and set(tail) <= set(held["XB_extra_part_LOD1.fbx"][0]) and not done.warnings, f"{names} {done.warnings}")
+          and set(tail) <= set(part_joints) and not done.warnings, f"{names} {done.warnings}")
     level = garment_lod.copies_of(tail_mesh)[0]
-    check("... with every vertex weighted there", not export_ue.lost_weights(level, arm, held[
-        "XB_extra_part_LOD1.fbx"][0]) and all(v.groups for v in level.data.vertices))
+    check("... with every vertex weighted there", part_joints and not export_ue.lost_weights(level, arm, part_joints)
+          and all(v.groups for v in level.data.vertices))
     whole = (exp / "lods" / "XB.fbx").read_bytes()
     done = export_ue.export_unreal(ctx, arm, exp / "lods", animation=False, dna=False, selected=[tail_mesh])
     check("then only the tail, to the same folder: XB.fbx is as it was, not listed as written, and that is said",
