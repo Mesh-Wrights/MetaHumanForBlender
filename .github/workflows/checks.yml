@@ -65,6 +65,9 @@ jobs:
       - name: Penetration maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/penetration_core_test.py
+      - name: Hand Range of Motion maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hand_rom_core_test.py
       - name: Push Out maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/pushout_core_test.py
@@ -95,9 +98,6 @@ jobs:
       - name: Mirror maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/mirror_core_test.py
-      - name: Hand Range of Motion maths
-        if: ${{ !cancelled() }}
-        run: python tests/ci_run_suite.py -- python tests/hand_rom_core_test.py
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
