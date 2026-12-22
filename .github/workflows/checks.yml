@@ -95,6 +95,24 @@ jobs:
       - name: Mirror maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/mirror_core_test.py
+      - name: Animation Round Trip maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/anim_import_core_test.py
+      - name: Unreal face curves export script
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/ue_export_face_curves_test.py
+      - name: Clothing Correctives maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/correctives_core_test.py
+      - name: Wrinkle Map Baker maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/wrinkles_core_test.py
+      - name: DNA History folder
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/history_core_test.py
+      - name: Expression Transfer maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/transfer_core_test.py
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
