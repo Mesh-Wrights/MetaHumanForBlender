@@ -368,13 +368,25 @@ def _release_bones(arm, old: _Runtime, new: _Runtime) -> None:
         pbs[i].scale = (1.0, 1.0, 1.0)
 
 
+CONTROLLED = "MFB Controls"    # the Copy Transforms constraint a joint follows Body Animation Controls by
+
+
+def local_matrix(arm, pb) -> Matrix:
+    """A bone's pose in its rest frame, as the rigs read it: its channels, or, for a joint that follows the Body
+    Animation Controls (body_controls.py), the pose its constraint gives it, as the depsgraph last evaluated it."""
+    con = pb.constraints.get(CONTROLLED)
+    if con is None or con.mute or con.influence <= 0.0 or con.target is None:
+        return pb.matrix_basis
+    return arm.convert_space(pose_bone=pb, matrix=pb.matrix, from_space="POSE", to_space="LOCAL")
+
+
 def read_quats(arm, rt: _Runtime) -> np.ndarray:
     """Driver joint rotations relative to their neutral (rest) frame, as (x, y, z, w)."""
     out = np.tile(np.float32([0, 0, 0, 1]), (len(rt.quat_bones), 1))
     pbs = arm.pose.bones
     for i, b in enumerate(rt.quat_bones):
         if b >= 0:
-            q = pbs[b].matrix_basis.to_quaternion()
+            q = local_matrix(arm, pbs[b]).to_quaternion()
             out[i] = (q.x, q.y, q.z, q.w)
     return out
 

@@ -1,6 +1,6 @@
 # Groom Exporter
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Pose Editor](pose-editor.md). Next: [Export to Unreal](export-to-unreal.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Body Animation Controls](body-animation-controls.md). Next: [Export to Unreal](export-to-unreal.md).*
 
 The Groom Exporter writes Blender hair to Alembic files that Unreal imports as grooms.
 

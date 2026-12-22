@@ -49,6 +49,8 @@ Run-Suite "Keep Combinations" { & $py tests\keep_combinations_test.py $tmpl }
 Run-Suite "Face features (Blender)" { & $blender -b --factory-startup --python tests\blender_face_features_test.py -- $tmpl }
 Run-Suite "Character library (Blender)" { & $blender -b --factory-startup --python tests\blender_library_test.py -- $arch "$out\library_test" }
 Run-Suite "Body rig (Blender)" { & $blender -b --factory-startup --python tests\blender_body_rig_test.py -- $arch "$out\body_rig" }
+Run-Suite "Body Animation Controls layout" { & $py tests\body_controls_core_test.py }
+Run-Suite "Body Animation Controls (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_body_controls_test.py -- $arch "$out\body_controls" }
 Run-Suite "Face Rig LOD (Blender)" { & $blender -b --factory-startup --python tests\blender_rig_lod_test.py -- $arch }
 Run-Suite "Pose Editor (Blender)" { & $blender -b --factory-startup --python tests\blender_pose_test.py -- $arch "$out\pose" }
 Run-Suite "Expression Ed. (Blender)" { & $blender -b --factory-startup --python tests\blender_expression_test.py -- $tmpl "$out\expr" }

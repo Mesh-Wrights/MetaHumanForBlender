@@ -251,6 +251,20 @@ armature's custom properties name the DNA files it still uses: `mfb_head_dna`, `
 `mfb_dna_path`, those ending in `_original` and `mfb_wrap_from`. With Blender closed, a copy no armature of any of your .blend
 files or backups names can go; if unsure, keep it.
 
+## Body Animation Controls
+Select the character (its armature, a mesh of it, or its controls), then **Add Animation Controls**:
+`<name>_controls`, an armature of its own, opens in Pose Mode. Feet and hands in IK (`CTRL_foot_ik_*`,
+`CTRL_hand_ik_*`) with knee and elbow targets, FK chains for the arms and legs, and `CTRL_root`,
+`CTRL_body`, `CTRL_hips`, `CTRL_chest` (bends the spine, a fifth at each joint), `CTRL_neck`, `CTRL_head`,
+`CTRL_clavicle_*`, `CTRL_toes_*`; no finger controls. The body's 26 main joints follow them by **Copy
+Transforms** constraints named **MFB Controls**; the twist and corrective joints stay with the live body rig,
+which reads the joints as the constraints leave them, so the correctives see the final pose. **To FK** / **To
+IK** switch a limb with the pose kept (the slider is the switch: 1 IK, 0 FK; keyed with Auto Keying).
+**Bake and Remove Controls** keys the joints on the scene's frame range in the character's own action, then
+removes the controls; **Remove Controls** removes them without keys. The skeleton and DNA never change, and the
+controls stay out of Export to Unreal, which doesn't write body animation yet. Remove the controls before Body
+Shape's Apply Body with Match Joints; the Pose Editor's Edit Selected refuses drivers the controls move.
+
 ## Groom Exporter
 Lists hair Curves objects. Set group IDs, names and guides, then **Export** Alembic with
 Unreal's groom attributes (cm, Y-up by default). Every strand carries its group's name
