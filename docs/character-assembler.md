@@ -350,8 +350,60 @@ group removes the mark. The export finds the mark by that name, so don't give it
 own: it would be used as the mark. When the group isn't as the tool left it, the export says so beside
 the mask's name.
 
+### Fix how clothes bend: Clothing Correctives
+
+Skin weights alone make a garment fold flat or poke through where the body bends: a sleeve on a bent
+elbow, trousers on a bent knee. **Clothing Correctives** (its own panel under the Character Assembler)
+lets you sculpt how the garment should look in a pose. The fix then plays by itself as the body moves
+into that pose, in Blender and, as a morph target, in Unreal.
+
+The fix follows one of the body's own poses: the MetaHuman body knows how far each joint is into poses
+such as `lowerarm_l_in_90` (the left elbow bent 90° inwards) or `calf_r_back_120`. The same poses drive
+the body's own corrective joints. The character needs its body, assembled with the live rig.
+
+1. **Bind the garment** with [Bind to Body](#dress-the-character-bind-to-body).
+2. **Pose the body** so the garment looks wrong, for example bend the left elbow.
+3. **Select the garment.** The panel lists the poses the body is in now, with how far (1 is all the
+   way). Click one to pick it, or leave **Pose** empty to take the strongest.
+4. **Click Sculpt Garment.** You get a copy of the garment as it shows in that pose,
+   `CORRECTIVE_<garment>`, selected; the garment is hidden.
+5. **Sculpt the fix** on the copy (Sculpt Mode, or Edit Mode). Don't add or remove vertices.
+6. **Click Apply.** The fix becomes a shape key on the garment, named after the pose, and the copy is
+   deleted (**Keep Copy** keeps it, hidden).
+
+The body's rig now gives that shape key its pose's weight whenever the body moves: the fix shows fully
+in the pose, fades as the joint goes back, and plays nothing at rest. Animation and the Pose Editor
+play it too.
+
+- **Sculpt more:** pose the body again, click **Sculpt Garment**: the copy shows the fix as it is, and
+  **Apply** adds what you change. Several poses can each have their own fix.
+- **Remove a fix:** the panel lists the garment's correctives with the weight each plays at now; the X
+  removes one (its shape key).
+- The fix is sculpted at the pose's weight then: Sculpt Garment refuses a pose the body is in by less
+  than 0.1, where the fix would be scaled up more than ten times. Bend the joint further.
+- The garment must show as its shape keys and its Armature modifier put it. Turn other modifiers
+  (Subdivision, Solidify, Displace) off while you click Sculpt Garment, then on again.
+
+**In Unreal:** [Export to Unreal](export-to-unreal.md) writes each fix as a morph target of the garment,
+named after its pose (`lowerarm_l_in_90`). A morph target plays when a curve of its name is set. The
+MetaHuman body's rig doesn't make that curve for your garment, so drive it in the garment's
+Animation Blueprint: for example with a **Pose Driver** node on the pose's joint (`lowerarm_l`), with
+**Drive Output** set to **Drive Curves** and a target named after the morph target at the joint's
+rotation in the pose. To put the joint at that rotation, select the pose in the
+[Pose Editor](pose-editor.md) and click **Edit Selected** (then **Finish Editing**). That is also an
+easy way to pose the body exactly for step 2.
+
 ## If something doesn't work
 
+- **"... isn't bound to a body rig that runs"** (Sculpt Garment). Bind the garment with Bind to Body to
+  a character assembled with its body.
+- **"The body of ... is in none of its poses"** or **"barely in"**. Bend a joint further, or pick a pose
+  from the list.
+- **"... isn't shown as its shape keys and its Armature modifier put it"**. Turn the garment's other
+  modifiers off (and the Armature modifier's Preserve Volume and Multi Modifier), then try again.
+- **"... no longer has the vertices it had"** (Apply). The copy or the garment gained or lost vertices.
+  Sculpt without Dyntopo or Remesh, apply a Multires modifier on the copy first, or click Sculpt
+  Garment again.
 - **Assemble is greyed out.** Switch to Object Mode, and make sure **Head** or **Body** is ticked
   with a DNA file found for it. The tick boxes stay greyed out while their file is missing.
 - **"No MetaHumans in this folder".** The directory must hold the character folders directly
