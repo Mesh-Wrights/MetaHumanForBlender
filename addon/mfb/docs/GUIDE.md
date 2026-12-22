@@ -151,12 +151,36 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   which must still be at its path. The left/right vertex pairs follow the head's faces, not its
   shape. Sculpting, applying and mirroring need the head's Armature modifier on, alone and as
   the DNA skins it. Mirror turns the head's other modifiers and its Shape Key Lock off while it
-  works, and refuses a pose where the head still doesn't move as its DNA does.
+  works, and refuses a pose where the head still doesn't move as its DNA does. **Expression
+  Transfer** (a sub-panel) copies the selected expression, or every one sculpted on it, from
+  another MetaHuman of the same version picked under **From**, fitted to this face: each vertex's
+  movement turned with the skin and scaled to the size of the face around it (**Fit**), **Strength**
+  times, with the source's joint movement or this face's own (**Copy Joints**).
+- **Edit Layers**: each Apply Sculpt, Apply From Mesh, Mirror and Apply Collection adds a layer
+  (the expression's name and the date). Tick a layer off, or set its **Strength** (0 to 2), then
+  click **Apply Layers**: the face is what it was before the layers plus each layer that is on.
+  **Revert** undoes changes not applied, **Merge Down** joins the selected layer with the next one
+  (the face doesn't change; both must be on, with a strength above 0), **X** removes a layer and what
+  it adds. Double-click to rename. Saved in the .blend file; Export to Unreal warns about changes not
+  applied. A sculpt made on top of a layer keeps only what it changed.
+- **Wrinkle Maps** (Expression Poses): pick an expression, **Sculpt Wrinkles** makes a detailed copy
+  of the head in its pose (`WRINKLES_<expression>`), sculpt fine wrinkles on it, **Bake**. The detail
+  goes into the normal wrinkle maps the expression drives (and, with **Darken Colour**, darkens the
+  colour wrinkle maps in its creases), only where their masks cover, over what they already have.
+  The results are new images in `textures/` next to the .blend, shown by the head material at once;
+  the originals are never overwritten, and **Restore Wrinkle Maps** puts them back. **Green
+  Channel**: **Unreal (Y-)** for MetaHuman's own textures. Baking the same copy again replaces its
+  last bake. Wrinkle maps show at LOD 0 and 1 only.
 - **Skin Weights**: weight-paint, then **Apply Skin Weights**.
 - **Joints Matching**: fit joints to the current neutral; copy joint motion between expressions.
 - **Game LOD**: see what each expression still moves (shapes, joints, wrinkle maps) at the level
   of detail the game shows, and **Preview** the face at that level. Sculpting, and changing the
   head's DNA or exporting geometry in the Pose Editor, end the preview.
+- **Pose Stress Test** (a sub-panel): runs the face's expressions, combinations and neck poses,
+  and the body's joint poses, against the DNA from before your edits (or a DNA picked under
+  **Compare With**), and lists the poses where the skin stretches, is crushed or turns inside out
+  at least **Limit** times worse, the worst first. Click a line to see the pose, coloured on the
+  head or body (`MFB Stress`, left out of Export to Unreal); **Rest Pose** puts it back.
 - Branch selection, isolate, colours, previews of downstream shapes, bookmarks (with eye and
   full-face presets), range-of-motion animation, settings files, **Save MetaHuman DNA**,
   **Export FBX** (Y-up or Z-up).
@@ -257,6 +281,22 @@ with. Copies add up (50 to 65 MB each for a MetaHuman Creator head) and are neve
 armature's custom properties name the DNA files it still uses: `mfb_head_dna`, `mfb_body_dna`,
 `mfb_dna_path`, those ending in `_original` and `mfb_wrap_from`. With Blender closed, a copy no armature of any of your .blend
 files or backups names can go; if unsure, keep it.
+
+## DNA History
+- **Save Version** copies the character's head and body DNA, with a note, into `DNA History` next to the
+  .blend file (save it first). The character carries an id, so a copy of it, or the .blend saved under
+  another name in the same folder, sees the same versions. A version's files are never written again.
+- **Restore** puts the chosen version back on the character in the scene, offering to save the current
+  state first (on by default): the neutral and the normals, the DNA's shape keys (changed, added or
+  removed by an edit), the skin weights of the DNA's joints and the bones' rest positions (on one skeleton,
+  a joint the head and body share follows the body). Your own shape keys keep their offset from the
+  neutral; your vertex groups, animation and clothes stay. All or nothing; <kbd>Ctrl+Z</kbd> takes it
+  back. A Basis not applied yet isn't in a version, and a restore replaces it: Save Version and Restore
+  say so.
+- Refused, with the reason: a mesh whose topology changed, mesh data shared with another object, a version
+  that lost a file, a baked character, a pose being edited.
+- **Delete** removes a version and its files, after you confirm. **Save As** keeps a version too, but
+  going back means reopening that .blend file.
 
 ## Groom Exporter
 Lists hair Curves objects. Set group IDs, names and guides, then **Export** Alembic with
