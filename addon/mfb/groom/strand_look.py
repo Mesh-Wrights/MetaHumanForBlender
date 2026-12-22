@@ -16,6 +16,7 @@ import numpy as np
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty
 
 from ..core import strand_look as SL
+from . import export as gexport
 
 GUIDE_INDEX = "guide_curve_index"          # stored by Blender's Create Guide Index Map / Clump Hair Curves nodes
 
@@ -116,7 +117,8 @@ def _guide_index(obj, depsgraph, n_curves: int) -> np.ndarray:
                       "Guide Index Map node to the hair (Add Modifier > Hair), or pick another clump source")
     if len(ev.data.curves) != n_curves:
         raise Refused(f"{obj.name}'s modifiers make {len(ev.data.curves)} strands from {n_curves}, so their clumps "
-                      "can't be matched to the strands: apply those modifiers first, or pick another clump source")
+                      f"can't be matched to the strands: apply {', '.join(gexport.shapers(obj))} first, or pick "
+                      "another clump source")
     vals = np.zeros(len(a.data), np.int64)
     a.data.foreach_get("value", vals)
     if a.domain == "POINT":
@@ -221,14 +223,16 @@ class MFB_OT_strand_look_apply(bpy.types.Operator):
         if not (src.use_width or src.use_colour or src.use_roughness or src.use_clumps):
             self.report({"ERROR"}, "Tick Width, Colour, Roughness or Clumps to set")
             return {"CANCELLED"}
-        depsgraph = context.evaluated_depsgraph_get()
         wm = context.window_manager
         wm.progress_begin(0, len(hairs))
         try:
-            planned = []
-            for i, obj in enumerate(hairs):            # work everything out first: a refusal changes nothing
-                planned.append((obj, look_values(obj, src, depsgraph)))
-                wm.progress_update(i + 1)
+            planned, made = [], {}
+            with gexport.as_made([*hairs, src.clump_guides]):    # every strand, at rest: as the strands are stored
+                depsgraph = context.evaluated_depsgraph_get()
+                for i, obj in enumerate(hairs):        # work everything out first: a refusal changes nothing
+                    planned.append((obj, look_values(obj, src, depsgraph)))
+                    made[obj] = len(obj.evaluated_get(depsgraph).data.curves)
+                    wm.progress_update(i + 1)
         except Refused as e:
             self.report({"ERROR"}, str(e))
             return {"CANCELLED"}
@@ -239,10 +243,9 @@ class MFB_OT_strand_look_apply(bpy.types.Operator):
             if obj != hairs[0]:
                 _copy_settings(src, obj.mfb_strand_look)   # each hair keeps the look it was given
             apply_look(obj, vals)
-            ev = obj.evaluated_get(depsgraph)
-            if len(ev.data.curves) != len(obj.data.curves):
-                notes.append(f"{obj.name}'s modifiers make {len(ev.data.curves)} strands from "
-                             f"{len(obj.data.curves)}: check the look on what they make, or apply them first")
+            if made[obj] != len(obj.data.curves):
+                notes.append(f"{obj.name}'s modifiers make {made[obj]} strands from {len(obj.data.curves)}: check the "
+                             f"look on what they make, or apply {', '.join(gexport.shapers(obj))} first")
         parts = [p for p, on in (("width", src.use_width), ("colour", src.use_colour),
                                  ("roughness", src.use_roughness), ("clumps", src.use_clumps)) if on]
         names = ", ".join(o.name for o in hairs)

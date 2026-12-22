@@ -172,7 +172,8 @@ def write_weights(context, hair, guides_obj) -> int:
         raise Refused(f"{guides_obj.name} has no curves: make guides first")
     if len(hs) != len(hair.data.curves):
         raise Refused(f"{hair.name}: its modifiers change the number of strands ({len(hair.data.curves)} to "
-                      f"{len(hs)}), so guide weights can't be stored on it. Apply the modifiers first")
+                      f"{len(hs)}), so guide weights can't be stored on it. Apply {', '.join(gexport.shapers(hair))} "
+                      "first")
     idx, w = core.nearest_guides(hs, hp, gs, gp)
     attrs = hair.data.attributes
     for name, vals in ((IDS_ATTR, idx.astype(np.float32)), (WEIGHTS_ATTR, w.astype(np.float32))):

@@ -66,7 +66,8 @@ Groom Check finds what will go wrong with the ticked hair in Unreal, before you 
 
 1. **Tick the hair** in the list, as for the export.
 2. **Click Check** (above Export Groom). It reads the hair as the export would: at the current
-   frame, with the export settings below the list.
+   frame, every strand, with the export settings below the list. Hair attached to a character is
+   measured at rest, so a pose doesn't matter.
 3. **Read the lines.** There is one line per check. A red cross is an error, a warning sign is a
    warning, a tick is fine.
 4. **Click Select** on a line to select its hair. Where the line is about some strands, Select
@@ -212,7 +213,8 @@ each strand's three guides.
 - **"… changed since …'s guide weights were written".** The guides have fewer curves than when the
   weights were written. Select the hair and click **Write Weights** again.
 - **"… its modifiers change the number of strands".** Guide weights are stored per strand, so apply
-  the modifiers that add or remove strands first.
+  the modifiers the message names first. *Viewport Share* and *MfB Attach Hair* don't count: never
+  apply those.
 - **"Not in this scene: …" after Open.** The preset names hair objects this scene doesn't have;
   the rest of the preset is still applied.
 - **"… don't have the same faces on the same vertices".** Refit Groom works between heads (or

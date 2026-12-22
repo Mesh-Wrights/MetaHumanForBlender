@@ -1,8 +1,9 @@
 """Groom Check: find what will go wrong with a groom before Export Groom writes it.
 
-Check, in the Groom Exporter, reads the ticked hair as the export would (as it shows at the current frame, with the
-export's settings) and lists one line per check: an error, a warning or fine (core/groom_check.py holds the rules,
-the messages, and which limits are Unreal's and which are our advice). Select selects what a line is about: the hair
+Check, in the Groom Exporter, reads the ticked hair as the export would (as it shows at the current frame, but every
+strand, and at rest where it moves with the skin, with the export's settings) and lists one line per check: an error,
+a warning or fine (core/groom_check.py holds the rules, the messages, and which limits are Unreal's and which are our
+advice). Select selects what a line is about: the hair
 objects, and in Curves Sculpt Mode the strands it found.
 
 The skin: a hair's roots are measured against its Surface (the mesh it grows from), or without one against the
@@ -29,7 +30,7 @@ from mathutils import Vector
 from ..core import groom_check as G
 from . import export as gexport
 from ..core import unreal_check as U
-from ..blender import penetration as PEN
+from ..blender import meshio as MIO, penetration as PEN
 from ..blender.build import PROP_ROLE
 
 # the strands of each line, by the check's token: {token: [{object: (strand indices, strands it had)}, ...]}
@@ -123,20 +124,41 @@ def _label(objs) -> str:
     return U.names([o.name for o in objs])
 
 
+class _RestSkin(PEN.SkinSurface):
+    """The skin meshes at rest, as the export reads the hair that moves with them."""
+
+    def __init__(self, context, skins):
+        points, tris, groups, base = [], [], [], 0
+        for g, o in enumerate(skins):
+            m = np.array(o.matrix_world, np.float64)
+            co = MIO.basis_positions(o.data, np.float64) @ m[:3, :3].T + m[:3, 3]
+            o.data.calc_loop_triangles()
+            t = MIO.triangles(o.data)
+            points.append(co)
+            tris.append((t[:, ::-1] if np.linalg.det(m[:3, :3]) < 0 else t) + base)
+            groups.append(np.full(len(co), g))
+            base += len(co)
+        self.points, self.tris, self.groups = np.concatenate(points), np.concatenate(tris), np.concatenate(groups)
+        if not len(self.tris):
+            raise PEN.Refused(f"{', '.join(o.name for o in skins)} has no faces: nothing to check against")
+        self.mm = PEN.mm_per_unit(context)
+
+
 class _Measure:
     """Signed distances to the skins, each skin's surface made once, with the progress shown."""
 
     def __init__(self, context, total: int):
         self.context = context
         self.surfaces: dict[tuple, PEN.SkinSurface] = {}
+        self.rest = False                   # measure against the skin at rest, not as it shows
         self.wm = context.window_manager
         self.done, self.total = 0, max(total, 1)
         self.wm.progress_begin(0, self.total)
 
     def surface(self, skins):
-        key = tuple(o.name for o in skins)
+        key = (self.rest, *(o.name for o in skins))
         if key not in self.surfaces:
-            self.surfaces[key] = PEN.SkinSurface(self.context, skins)
+            self.surfaces[key] = (_RestSkin if self.rest else PEN.SkinSurface)(self.context, skins)
         return self.surfaces[key]
 
     def signed(self, skins, points) -> tuple[np.ndarray, np.ndarray]:
@@ -187,12 +209,14 @@ class _Measure:
 
 def run(context, entries, opts, limits: G.Limits) -> list[G.Line]:
     """One line per check, for the export of `entries` (export.GroomEntry) with options `opts` (export.ExportOptions).
-    Every strand counts, whatever share the viewport shows; the hair and the skin are both read as they show."""
-    with gexport.every_strand([e.obj for e in entries]):
-        return _run(context, entries, opts, limits)
+    Every strand counts, whatever share the viewport shows, and hair that moves with the skin is measured at rest
+    against the skin at rest, as it is exported."""
+    moving = {e.obj.name for e in entries if gexport.follows_skin([e.obj])}
+    with gexport.as_made([e.obj for e in entries]):
+        return _run(context, entries, opts, limits, moving)
 
 
-def _run(context, entries, opts, limits: G.Limits) -> list[G.Line]:
+def _run(context, entries, opts, limits: G.Limits, moving=frozenset()) -> list[G.Line]:
     depsgraph = context.evaluated_depsgraph_get()
     mm = PEN.mm_per_unit(context)
     hairs, shapes, empty, no_radius, zero, uv, extent, read_ok = [], {}, [], [], {}, {}, {}, []
@@ -227,6 +251,7 @@ def _run(context, entries, opts, limits: G.Limits) -> list[G.Line]:
     try:
         for e, h in read_ok:
             name = e.obj.name
+            m.rest = name in moving
             short = G.is_short(G.lengths(h.sizes, h.positions) * mm, limits.short_mm)
             root_skin, depth_skin, why = skins_for(context, e.obj)
             item = G.Measured(name, short=short, why=why)

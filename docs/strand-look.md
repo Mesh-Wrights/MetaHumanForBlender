@@ -38,5 +38,5 @@ a material that reads them from the **Hair Attributes** node. Width and clumps c
 - **"… has no 'guide_curve_index' attribute".** Clump Node needs Blender's *Clump Hair Curves* or
   *Create Guide Index Map* modifier on the hair (**Add Modifier → Hair**).
 - **"… modifiers make … strands from …".** A modifier makes new strands, so the look set on the
-  strands you combed may not reach them. Check it on the result, or apply the modifier first.
+  strands you combed may not reach them. Check it on the result, or apply the modifier it names first.
 - **Apply Strand Look is greyed out.** Switch to Object Mode.

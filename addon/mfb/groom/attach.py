@@ -126,6 +126,13 @@ def _move_first(obj, mod) -> None:
             bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
 
 
+def shares(objects) -> list:
+    """The share_socket of each node group that moves these hair objects with the skin."""
+    trees = {m.node_group for o in objects for m in getattr(o, "modifiers", ())
+             if m.type == "NODES" and m.node_group is not None and PROP_GROUP in m.node_group}
+    return [share_socket(t) for t in trees if t.nodes.get(SHARE_NODE) is not None]
+
+
 @contextmanager
 def at_rest(objects):
     """While inside, the surface deform modifiers of `objects` are off in the viewport, so the hair reads as it was
