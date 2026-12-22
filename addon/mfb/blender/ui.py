@@ -238,12 +238,18 @@ class MFB_OT_assemble(bpy.types.Operator):
             combine_skeletons=s.combine_skeletons, blend_shapes=s.blend_shapes, face_board=s.face_board,
             new_scene=s.new_scene, metres=s.units == "M", materials=s.materials, lights=s.lights,
             unreal_look=s.materials and s.unreal_look)
+        from .keep_edits_ui import originals_for     # a kept file records the new export it was made from
+        opts.originals, changed = originals_for(context.scene, opts.head_dna, opts.body_dna)
         t = time.perf_counter()
         try:
             result = asm.assemble(opts)
         except (OSError, DNAError, ValueError, rig.RigUpdateError) as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        for path in changed:
+            self.report({"WARNING"}, f"{path} changed since Keep My Edits made the kept DNA from it: the next Keep "
+                                     f"My Edits of this character will refuse it. Put that export back, or Reapply "
+                                     f"from it again")
         self.report({"INFO"}, f"Assembled {result['collection'].name}: {len(result['meshes'])} meshes "
                               f"in {time.perf_counter() - t:.1f}s")
         return {"FINISHED"}
@@ -289,7 +295,7 @@ class MFB_OT_key_face(bpy.types.Operator):
                     skipped.append(obj.name)
                     continue
                 if obj.get(rig.PROP_DRIVE, "BOARD") == "RAW":
-                    if game_lod.previewing(obj):    # the face root's wrinkle values are the game LOD's meanwhile
+                    if game_lod.previewing(obj, "head"):    # the face root's wrinkle values are the game LOD's
                         game_lod.stop(obj)
                         self.report({"INFO"}, f"Game LOD preview of {obj.name} off: keys are for its own LOD")
                     count += rig.key_face_root(obj)
@@ -441,7 +447,8 @@ class MFB_PT_face(bpy.types.Panel):
             sub.enabled = span is None                   # a baked character's rigs don't run
             sub.prop(arm, '["mfb_rig_lod"]', text="LOD")
             if game_lod.previewing(arm):
-                box.label(text=f"Face shown at game LOD {game_lod.preview_lod(arm)} (Expression Editor)",
+                box.label(text=f"{'Body' if game_lod.previewing(arm, 'body') else 'Face'} shown at game LOD "
+                               f"{game_lod.preview_lod(arm)} ({game_lod.panel(arm)})",
                           icon="HIDE_OFF")
             mode = arm.get(rig.PROP_DRIVE, "BOARD")
             row = box.row(align=True)

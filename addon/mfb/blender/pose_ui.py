@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import math
 import os
 import shutil
@@ -32,6 +33,9 @@ from . import game_lod, rig
 
 KIND_PROP = {"body": rig.PROP_BODY_DNA, "head": "mfb_head_dna"}
 ORIGINAL_PROP = "mfb_{kind}_dna_original"
+# what the DNA it started from held when it was recorded (fingerprint()), so Keep My Edits can tell when that file
+# was written over since, by a new export into the same folder say
+ORIGINAL_PRINT_PROP = "mfb_{kind}_dna_original_print"
 # what an object names a DNA file with: the one in use, the one it was assembled from (_original, mfb_dna_path)
 DNA_PROPS = (*KIND_PROP.values(), *(ORIGINAL_PROP.format(kind=k) for k in KIND_PROP), "mfb_dna_path")
 # (armature, kind) -> (path read, working DNA). Keyed by rig.owner_key, never by name.
@@ -99,14 +103,21 @@ def has_working_dna(arm, kind) -> bool:
 
 
 def _end_game_preview(context, arm, why: str) -> None:
-    """End the Expression Editor's game LOD preview of this armature, and say so in both editors."""
+    """End the game LOD preview of this armature (the face's or the body's), and say so in both editors."""
     if not game_lod.previewing(arm):
         return
+    body = game_lod.previewing(arm, "body")
     game_lod.stop(arm)
-    log(context, "INFO", f"Game LOD preview off: {why}")
-    expr = getattr(context.scene, "mfb_expr", None)
-    if expr is not None and expr.armature == arm:
-        expr.status = "Game LOD preview off"
+    log(context, "INFO", f"{'Body game' if body else 'Game'} LOD preview off: {why}")
+    state = getattr(context.scene, "mfb_body_lod" if body else "mfb_expr", None)
+    if state is not None and (body or state.armature == arm):
+        state.status = f"{'Body game' if body else 'Game'} LOD preview off"
+
+
+def _ends_preview(arm, kind: str) -> bool:
+    """Whether reading or editing the poses of this rig ends the armature's game LOD preview: the head's always (as
+    before the body had a preview), the body's when the preview shows the body."""
+    return kind == "head" or game_lod.previewing(arm, "body")
 
 
 def log(context, level: str, text: str) -> None:
@@ -125,8 +136,31 @@ def _named_dna() -> set[str]:
     return {_key(v) for o in bpy.data.objects for k in DNA_PROPS if isinstance(v := o.get(k), str) and v}
 
 
+def fingerprint(path) -> str:
+    """The size and SHA-1 of a file, "" if it can't be read."""
+    try:
+        h = hashlib.sha1()
+        with open(bpy.path.abspath(str(path)), "rb") as f:
+            for block in iter(lambda: f.read(1 << 22), b""):
+                h.update(block)
+        return f"{os.path.getsize(bpy.path.abspath(str(path)))}:{h.hexdigest()}"
+    except OSError:
+        return ""
+
+
+def record_original(arm, kind, path, stamp: str | None = None) -> None:
+    """Record `path` as the DNA the `kind` of `arm` started from, with its fingerprint: `stamp`, else the file's
+    now ("" if it can't be read)."""
+    arm[ORIGINAL_PROP.format(kind=kind)] = str(path)
+    arm[ORIGINAL_PRINT_PROP.format(kind=kind)] = fingerprint(path) if stamp is None else stamp
+
+
 def _new_working_copy(arm, kind) -> Path:
-    """A path next to the .blend file that no file had: <original>_edit.dna, else <original>_edit_2.dna, ...
+    return new_dna_path(Path(arm[ORIGINAL_PROP.format(kind=kind)]).stem, "edit")
+
+
+def new_dna_path(stem: str, tag: str) -> Path:
+    """A path next to the .blend file that no file had: <stem>_<tag>.dna, else <stem>_<tag>_2.dna, ...
     Every edit takes a new one, and every MetaHuman head from MetaHuman Creator is head.dna, so the first name is
     often taken by an earlier edit, another character or another .blend file. Nor is it a name this session has
     seen an object give a DNA file, or given a working copy, even once the file is gone (deleted while its DNA is in
@@ -134,9 +168,8 @@ def _new_working_copy(arm, kind) -> Path:
     The name is taken by creating the file (empty), so another Blender committing at the same moment takes the next
     one."""
     folder = Path(bpy.path.abspath("//")) if bpy.data.filepath else Path(bpy.app.tempdir)
-    stem = Path(arm[ORIGINAL_PROP.format(kind=kind)]).stem
     _seen.update(_named_dna())
-    path, n = folder / f"{stem}_edit.dna", 1
+    path, n = folder / f"{stem}_{tag}.dna", 1
     while True:
         if _key(path) not in _seen:
             try:
@@ -146,7 +179,7 @@ def _new_working_copy(arm, kind) -> Path:
             except FileExistsError:
                 pass
         n += 1
-        path = folder / f"{stem}_edit_{n}.dna"
+        path = folder / f"{stem}_{tag}_{n}.dna"
 
 
 def commit(context, message: str, also=()) -> None:
@@ -154,8 +187,8 @@ def commit(context, message: str, also=()) -> None:
     the same edit changed, written with it, all or none."""
     st = _state(context)
     arm = _arm(context)
-    if st.kind == "head":                   # the preview runs the head's DNA as it was when it started
-        _end_game_preview(context, arm, "the head's DNA changed")
+    if _ends_preview(arm, st.kind):         # the preview runs the DNA as it was when it started
+        _end_game_preview(context, arm, f"the {st.kind}'s DNA changed")
     _write_working_copies([*also, (arm, st.kind)])
     refresh_lists(context)
     log(context, "INFO", message)
@@ -190,7 +223,7 @@ def _write_working_copies(items) -> None:
         for arm, kind in items:
             original_key = ORIGINAL_PROP.format(kind=kind)
             if original_key not in arm:
-                arm[original_key] = arm[KIND_PROP[kind]]
+                record_original(arm, kind, arm[KIND_PROP[kind]])
             paths.append(_new_working_copy(arm, kind))
             parts.append(_temporary(paths[-1], ".part"))
             write_dna(working_dna(arm, kind), parts[-1])
@@ -313,10 +346,10 @@ def _joint_frames(arm, kind):
 
 
 def bone_delta(arm, kind, joint_name) -> np.ndarray:
-    """A pose bone's current transform as a DNA joint delta (cm, degrees, scale-1). The head's game LOD preview
+    """A pose bone's current transform as a DNA joint delta (cm, degrees, scale-1). The rig's game LOD preview
     ends first: it holds the bones as that LOD leaves them, not as the character's DNA does."""
-    if kind == "head":
-        _end_game_preview(bpy.context, arm, "head poses are read at full detail")
+    if _ends_preview(arm, kind):
+        _end_game_preview(bpy.context, arm, f"{kind} poses are read at full detail")
     rt, frames = _joint_frames(arm, kind)
     _, b, rest_r = frames[joint_name]
     pb = arm.pose.bones[b]
@@ -496,8 +529,8 @@ class MFB_OT_pose_edit(_PoseOp):
             self.report({"ERROR"}, f"{held[0]} follows the Body Animation Controls, so it can't be put at the pose: "
                                    f"pose it with the controls and use Create Pose, or remove the controls first")
             return {"CANCELLED"}
-        if st.kind == "head":                       # poses are stored as the full rig (LOD 0) makes them
-            _end_game_preview(context, arm, "head poses are edited at full detail")
+        if _ends_preview(arm, st.kind):             # poses are stored as the full rig (LOD 0) makes them
+            _end_game_preview(context, arm, f"{st.kind} poses are edited at full detail")
         rig.update_rig(arm, force=True)
         k = list(dna.rbf.solvers[si].pose_indices).index(pose.index)
         set_drivers_to_target(arm, dna, si, E.solver_targets(dna, si)[k])

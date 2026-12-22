@@ -4,7 +4,7 @@ from ready-made regions of the MetaHuman head.
 Entry points for the add-on: `from .groom import register as register_groom, unregister as unregister_groom`.
 """
 
-from . import check, grow
+from . import check, grow, hat_hair, styles
 from . import guides  # Physics Guides: a sub-panel of the Groom Exporter
 from . import ui
 from . import eyelash
@@ -16,9 +16,13 @@ def register():
     check.register()
     guides.register()
     eyelash.register()
+    hat_hair.register()
+    styles.register()
 
 
 def unregister():
+    styles.unregister()
+    hat_hair.unregister()
     eyelash.unregister()
     guides.unregister()
     check.unregister()

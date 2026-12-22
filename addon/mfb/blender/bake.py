@@ -62,7 +62,7 @@ def problem(arm, scene) -> str:
     if arm.get(rig.PROP_EDITING):
         return f"Finish editing the pose in the Pose Editor first: it holds the {arm[rig.PROP_EDITING]} rig still"
     if game_lod.previewing(arm):
-        return ("End the Game LOD preview first (Expression Editor): the bake keys what the rig gives at the "
+        return (f"End the Game LOD preview first ({game_lod.panel(arm)}): the bake keys what the rig gives at the "
                 "character's own LOD")
     return ""
 

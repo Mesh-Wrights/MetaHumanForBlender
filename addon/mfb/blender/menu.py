@@ -71,6 +71,9 @@ class MFB_AddonPreferences(bpy.types.AddonPreferences):
         name="MetaHumans Directory", subtype="DIR_PATH",
         description="Folder with your exported MetaHumans (one sub-folder per character); "
                     "the Character Assembler remembers it between sessions")
+    styles_dir: StringProperty(
+        name="Hairstyles Directory", subtype="DIR_PATH",
+        description="Folder where the Hairstyle Library saves and finds styles. Empty: the add-on's own user folder")
     check_daily: BoolProperty(
         name="Check for Updates Daily", default=True,
         description="Once a day, when Blender's Allow Online Access is on, look for a newer version on GitHub "
@@ -85,6 +88,7 @@ class MFB_AddonPreferences(bpy.types.AddonPreferences):
     def draw(self, context):
         layout = self.layout
         layout.prop(self, "library")
+        layout.prop(self, "styles_dir")
         row = layout.row()
         row.prop(self, "check_daily")
         row.operator("mfb.check_updates", icon="FILE_REFRESH")

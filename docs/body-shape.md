@@ -53,6 +53,9 @@ edit, writes a working copy of its own (`<name>_edit.dna`, then `<name>_edit_2.d
 So wider shoulders or hips, a longer torso or a taller character aren't covered yet: the skin takes
 the new shape, the joints inside it don't, and a warning says where the shape moved around them.
 
+For the hands, [Hand Shape](hand-shape.md), under Body Shape, does it with sliders: finger length,
+knuckle size, finger thickness, palm width and length, on both hands at once.
+
 The torso's joints stay because the skin can't tell a thicker torso from one whose skeleton moved,
 and because the head's DNA has 27 of the body's joints too (the top of the spine, the neck, the
 head, the clavicles, the upper arms and their corrective joints): Unreal needs both files to agree.
@@ -86,6 +89,8 @@ knees in a few poses, and touch them up in the [Pose Editor](pose-editor.md) if 
 - **An animation made for the old body isn't adjusted.** Longer legs on the same walk slide on the
   ground: retarget the clip onto the new body with [Body Motion Retarget](motion-retarget.md).
 - [Export to Unreal](export-to-unreal.md) writes the new body DNA and the character FBX.
+- To see the body at the level of detail your game shows it at, open **Body Game LOD** inside this
+  panel: see [Body Game LOD](body-game-lod.md).
 
 ## If something doesn't work
 

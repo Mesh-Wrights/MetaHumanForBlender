@@ -5,10 +5,19 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 
 1. [**Character Assembler**](character-assembler.md): bring a MetaHuman into Blender, with a live
    face and body rig; dress it, and add bones of your own (ears, horns, a tail) with
-   [**Extra Bones**](character-assembler.md#add-ears-horns-or-a-tail-extra-bones).
+   [**Extra Bones**](character-assembler.md#add-ears-horns-or-a-tail-extra-bones);
+   [**Make Garment LODs**](character-assembler.md#lower-levels-of-detail-for-clothes-make-garment-lods)
+   gives the clothes the body's levels of detail, and
+   [**Garment Atlas**](character-assembler.md#one-material-for-the-outfit-garment-atlas)
+   packs the outfit into one material.
    - [**Unreal Look**](unreal-look.md): see the skin, eyes and hair close to how Unreal shows them.
    - [**Nails and Palms**](nails-and-palms.md): paint nail polish, and tint the palms and soles, on
      the body's texture.
+   - [**Ring Fit**](ring-fit.md): slide rings onto a finger, sized and weighted to it.
+   - [**Hand Contact Check**](hand-contact-check.md): find where the fingers go into the face, the
+     body, the other hand or a prop.
+   - [**Nail Maker**](nail-maker.md): shaped and long nails that follow the fingers and toes, and go
+     to Unreal.
 2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves,
    [import an iPhone Live Link Face recording](face-rig.md#import-a-live-link-face-recording) or
    [lip sync](face-rig.md#import-lip-sync) from a free lip sync tool, and
@@ -17,15 +26,30 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    - [**Neutral Pose**](neutral-pose.md): reshape the face at rest; joints and lower LODs follow.
      [**Neck Seam Match**](neutral-pose.md#match-the-head-and-body-textures-at-the-neck) makes the
      head's and the body's textures meet at the neck without a line.
+     [Check the eyes and the mouth](neutral-pose.md#check-the-eyes-and-the-mouth): lids on the eyeballs, lips over
+     the teeth.
    - [**Expression Poses**](expression-poses.md): change how each expression moves the face.
    - [**Skin Weights**](skin-weights.md): paint how much each face joint moves the skin.
    - [**Joints Matching**](joints-matching.md): fit the joints to the face, and copy joint motion
      between expressions.
+   - [**Character Blend**](character-blend.md): mix two or more MetaHumans' faces, region by
+     region.
+   - [**Contact Sheet**](contact-sheet.md): render chosen expressions into one labelled image, the
+     original next to the edited.
 4. [**Photo Match**](photo-match.md): line up a camera with each photo of a person, to sculpt
    their likeness on the head.
 5. [**Body Shape**](body-shape.md): reshape the body, or take it from another mesh; the limbs' joints and the lower LODs follow.
    - [**Finger Controls**](finger-controls.md): sliders that curl and spread each finger, and make a
      fist.
+   - [**Hand Detail**](hand-detail.md): sculpt knuckle creases, veins and palm lines into the
+     body's textures.
+   - [**Hand Shape**](hand-shape.md): longer fingers, bigger knuckles, a wider palm, with sliders, on
+     both hands at once.
+   - [**Grip a Prop**](grip-a-prop.md): close a hand around an object, each finger stopping where it
+     touches.
+   - [**Hand Range of Motion**](hand-range-of-motion.md): an animation that bends every finger and
+     the wrist, to check a hand edit, a glove or a ring.
+   - [**Body Game LOD**](body-game-lod.md): see the hands and body at the level of detail the game shows.
 6. [**Body Motion Retarget**](motion-retarget.md): play a Mixamo, BVH or mocap clip on the body.
 7. [**Hand Poses**](hand-poses.md): put a hand in a fist, point, relax or grip in one click, and
    save your own hand poses.
@@ -42,6 +66,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
     - [**Groom Check**](groom-exporter.md#groom-check): find what will go wrong with a groom before
       you export it.
     - [**Eyelash Maker**](eyelash-maker.md): grow strand eyelashes along the lids that close with the blink.
+    - [**Hat Hair**](hat-hair.md): make a copy of a groom that fits under a hat, hood or helmet.
+    - [**Hairstyle Library**](hairstyle-library.md): save hair as a style and put it on any MetaHuman.
 12. [**Hair Cards**](hair-cards.md): make game hair cards, with their textures, from Blender hair.
 13. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
     animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).
