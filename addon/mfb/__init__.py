@@ -3,6 +3,7 @@
 Brings the MetaHuman workflow to Blender: Character Assembler, Expression
 Editor, Pose Editor and Groom Exporter, on our own DNA reader/writer and RigLogic.
 """
+from .blender import nail_maker
 
 from . import groom
 from .blender import (bake, batch_export, bind, body_ui, export_ue, expression_ui, fit_report, garment, hidden_skin,
@@ -21,3 +22,6 @@ def register():
 def unregister():
     for mod in reversed(_MODULES):
         mod.unregister()
+
+
+_MODULES += (nail_maker,)       # Nail Maker: after ui, whose Character Assembler panel holds its own

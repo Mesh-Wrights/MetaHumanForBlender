@@ -76,6 +76,17 @@ Weight Paint, and check cuffs, neckline, waist and see-through parts in other po
 you reshape a garment: the earlier mark's group stays beside the new one (`MFB Hidden Skin.001`) unless
 **Replace** is ticked.
 
+**Nail Maker** (under the Character Assembler): **Make Nails** puts a nail mesh on each nail bed of the
+**Fingers**, the **Toes** or **Both**: a **Shape** (**Natural**, **Round**, **Square**, **Almond**, **Stiletto**,
+**Coffin**), a **Length (mm)** past the tip, a **Thickness (mm)** (thinner at the cuticle), a **Curve** that arches
+the free edge down and across, and a **Gap (mm)** above the skin. The beds are measured on the character's own LOD 0
+body at rest (Basis, skin weights, finger and toe joints), so any MetaHuman body fits. You get `<rig> Fingernails`
+and `<rig> Toenails`, bound to the rig, each nail weighted fully to its last joint (`index_03_l`, `bigtoe_02_l`...),
+with the `MFB Nails` material and the same UVs on every nail (top left half, underside right half, edge along the
+bottom). Making them again replaces those nails in the same object and keeps its material. Export to Unreal writes
+them with the character (Body Only and Selected Meshes Only too); body animation doesn't reach Unreal yet. Check
+long nails in a fist with the Penetration Report.
+
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on
   `FACIAL_C_FacialRoot` (the curves Unreal reads).
