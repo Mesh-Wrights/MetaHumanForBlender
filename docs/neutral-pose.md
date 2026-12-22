@@ -291,6 +291,46 @@ measures its vertices with a weight of 0.5 or more. Delete the group to go back 
 region. The colours and the group stay out of [Export to Unreal](export-to-unreal.md) and the DNA.
 A colour attribute of your own keeps its name and goes to Unreal as before.
 
+## Check the eyes and the mouth
+
+After a neutral edit, a wrap or Neutral From Mesh, the lids can lift off the eyeballs and show a
+dark line, or cut into them, and the teeth can show through closed lips. **Eyes and Mouth Fit**,
+a sub-panel of the Expression Editor on the Neutral Pose tab, finds these and can put the lids
+back.
+
+1. **Click Check Eyes and Mouth.** It takes a few seconds. For each lid and each lip it measures
+   how far the skin behind its edge stands off the eyeball, or the teeth and gums, at rest and in
+   eight poses: blink, look up, down, left and right, lips closed (pressed together while the jaw
+   opens) and lips pressed.
+2. **Read the list.** It has a line for the gap and one for the overlap of each lid and lip, the
+   worst first, in mm, with the pose where it is worst:
+   - a **gap**: the lid or lip stands off further than in the reference, so a dark line shows
+     between lid and eyeball;
+   - an **overlap**: it goes in deeper than in the reference: the lid cuts into the eyeball, the
+     teeth show through the lip.
+   The **reference** is the DNA the character was assembled from, before your edits, unless you
+   pick another in **Reference**. A MetaHuman's lids sit a little into the eyeballs and stand off
+   at the corners by design, so only what is worse than the reference counts. Lines up to
+   **Tolerance** (0.2 mm) have a check mark; those beyond it a warning sign.
+3. **Click a line** to see it: the face takes that pose, and with **Colour the Head** on the head
+   is coloured, blue where the lids or lips stand off further than the reference's, red where they
+   go in deeper, white where they sit as in the reference. Set the viewport's **Solid** shading to
+   **Color > Attribute** to see the colours.
+4. **Click Fit Lids** to put the lids back on the eyeballs. Each part of a lid's edge gets the
+   distance to the eyeball the reference has at rest, moved straight towards or away from the
+   eyeball's centre, and the skin around it follows over a few rows of vertices. It is applied as
+   a neutral edit, with the options of [step 4](#reshape-the-face-step-by-step): the joints and
+   the lower LODs follow, the eyelashes, the eye edge and the eye shell follow the skin. The
+   eyeballs stay where they are, even with **Eyes and Teeth Follow** on. The list is filled again.
+5. **Click Clear** to take the colours off and put the face back to rest.
+
+The check reads the DNA, which has your last **Apply Neutral**. Fit Lids changes the neutral only:
+the blink and the other expressions keep their own shapes on top of it, so a blink that gapes
+because the neutral does is fixed too, but one whose own shape gapes needs a
+[sculpt](expression-poses.md) of the blink. The lips are checked, not fitted: move them in Edit
+Mode, or sculpt the lip pose the list names. The colours stay out of
+[Export to Unreal](export-to-unreal.md) and the DNA. **Ctrl+Z** takes Fit Lids back, like any edit.
+
 ## Transfer a painted texture to the head
 
 **Transfer Texture**, under Fit Report, bakes the base colour of other meshes onto the head's
@@ -376,6 +416,16 @@ changing its brightness would bend the normals. Roughness and specular maps stay
 
 ## If something doesn't work
 
+- **"… has an edit not applied yet"** (Eyes and Mouth Fit). The head's Basis differs from its DNA:
+  click **Apply Neutral** first. Check Eyes and Mouth still runs, on the DNA, and warns; Fit Lids
+  doesn't run.
+- **"Can't find …, the DNA to compare with"** (Eyes and Mouth Fit). The DNA file the character was
+  assembled from was moved or deleted. Put it back, or pick another head DNA in **Reference**.
+- **"… can't be compared with …: it has another head mesh"** (Eyes and Mouth Fit). The reference
+  isn't a MetaHuman head with the same topology. Pick the head DNA the character came from.
+- **Every lid shows a small gap or overlap**, though you didn't touch the lids. The distances are
+  compared in mm: another head picked in **Reference**, or eyes made larger or smaller by a wrap,
+  stand the lids off by other amounts. Look at the face in that pose before you click Fit Lids.
 - **The buttons are greyed out** and the panel says *Load or pick an assembled head*. Pick the
   rig in the field at the top (step 1). Only a rig with a head works: the combined rig or the
   `_head_rig`.

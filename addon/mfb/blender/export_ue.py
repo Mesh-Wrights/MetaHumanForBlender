@@ -17,6 +17,7 @@ from pathlib import Path
 import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 
+from ..core.eye_mouth_fit import owned_colours as eye_mouth_colours
 from ..core.fit import owned_colours as fit_colours
 from ..core.neck_match import owned_colours as seam_colours
 from ..core.penetration import owned_colours as penetration_colours
@@ -278,6 +279,9 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
             layers = layer_colours(ob.data)                # Layer Check's colours stay in Blender
             if layers is not None:
                 ob.data.color_attributes.remove(layers)
+            shown = eye_mouth_colours(ob.data)             # the Eyes and Mouth Fit Check's colours stay in Blender
+            if shown is not None:
+                ob.data.color_attributes.remove(shown)
             report = penetration_colours(ob.data)          # the Penetration Report's colours stay in Blender
             if report is not None:
                 ob.data.color_attributes.remove(report)

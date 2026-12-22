@@ -24,6 +24,11 @@ _MODULES += (fingers,)          # Finger Controls: its panel sits under Body Sha
 from .blender import layers  # noqa: E402  (Layer Check and Push In: buttons in Bind to Body)
 _MODULES += (layers,)
 
+# The Eyes and Mouth Fit Check is a sub-panel of the Expression Editor, so it registers after it. It stays apart from
+# the lists above, which other features change at the same time
+from .blender import eye_mouth_fit  # noqa: E402
+_MODULES += (eye_mouth_fit,)
+
 
 def register():
     for mod in _MODULES:

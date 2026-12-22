@@ -206,7 +206,13 @@ them with **LOD Files**.
   the head's neutral lies from a reference mesh of any topology, over the front of the face: median,
   90th percentile and largest distance in mm, and, with **Colour the Head**, the distances on the
   head (Solid shading, Color > Attribute). **Region to Vertex Group** makes the measured region a
-  vertex group, `MFB Fit Region`, to paint. **Transfer Texture** bakes the base colour of the
+  vertex group, `MFB Fit Region`, to paint. **Eyes and Mouth Fit** (a sub-panel on this tab):
+  **Check Eyes and Mouth** measures how the lids sit on the eyeballs and the lips over the teeth, at
+  rest and in the blink, look and lip poses, against the DNA the character was assembled from (or
+  a **Reference** picked), and lists per lid and lip the worst gap and overlap beyond it, in mm,
+  with the pose; a line clicked shows its pose and colours the head (blue a gap, red an overlap).
+  **Fit Lids** gives the lids the reference's distance to the eyeballs at rest, as a neutral edit:
+  the joints and lower LODs follow, the eyeballs stay. **Transfer Texture** bakes the base colour of the
   selected meshes (a painted head conformed onto this one) onto the head's UVs, within the face
   region or an `MFB Texture Region` vertex group, into a new texture the head material shows
   through a few added nodes; where no source lies within the ray distance, the head keeps its own
