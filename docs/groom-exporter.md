@@ -54,7 +54,8 @@ ponytail turns with the head.
    shapes and joints alike. A chain icon in the list marks attached hair.
 5. **Viewport Strands** shows a share of the strands in the viewport, so playback stays fast. Renders
    and Export Groom keep every strand. It is one setting for all attached hair in the file.
-6. **Detach** takes it off again: the hair keeps its place, and gets back its parent and surface.
+6. **Detach** takes it off again: the hair keeps its place, and gets back its parent and surface, also
+   when you renamed them. If you deleted one since, a warning says so.
 
 Attach measures the hair against the character **at rest**, so groom with the face board at neutral
 and the body in its rest pose. You can attach empty hair and groom after: new strands follow too.

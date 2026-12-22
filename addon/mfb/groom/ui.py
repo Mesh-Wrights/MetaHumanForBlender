@@ -274,7 +274,8 @@ class MFB_OT_groom_detach(bpy.types.Operator):
 
     def execute(self, context):
         hairs = gattach.selected_hair(context)
-        count = gattach.detach(hairs)
+        notes = []
+        count = gattach.detach(hairs, notes)
         if not count:
             self.report({"ERROR"}, "Select attached hair Curves objects to detach" if not hairs
                         else "None of the selected hair is attached")
@@ -293,6 +294,8 @@ class MFB_UL_grooms(bpy.types.UIList):
         row.prop(item, "group_id", text="")
         row.prop(item, "guides", text="", icon="FORCE_CURVE" if item.guides else "STRANDS", toggle=True)
 
+        for note in notes:
+            self.report({"WARNING"}, note)
 
 class MFB_PT_groom(bpy.types.Panel):
     bl_label = "Groom Exporter"

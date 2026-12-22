@@ -35,7 +35,9 @@ PROP_GROUP = "mfb_attach_hair"          # on the node group: its version
 GROUP_VERSION = 1
 SHARE_NODE = "Viewport Strands"         # the group's Random Value node: its Probability is the share shown
 # On an attached hair object: {"rig", "skin": HEAD/BODY, "surface": mesh name, "parent", "parent_type",
-# "parent_bone", "prev_surface", "prev_uv_map", "muted": [{"name", "viewport", "render"}] the modifiers it turned off}
+# "parent_bone", "prev_surface", "prev_uv_map", "muted": [{"name", "viewport", "render"}] the modifiers it turned off}.
+# "parent" and "prev_surface" are names, as in files saved before; "parent_ob" and "prev_surface_ob" point to the
+# objects, which can be renamed.
 PROP_ATTACH = "mfb_hair_attach"
 PROP_REST_BY = "mfb_rest_by_attach"     # on a skin mesh: Attach turned its Rest Position on
 UV_ATTR = "surface_uv_coordinate"
@@ -293,7 +295,7 @@ def _unit_mm(arm) -> float:
 # --------------------------------------------------------------------------- attach and detach
 
 
-def _keep_world(obj, parent, parent_type: str = "OBJECT", parent_bone: str = "") -> None:
+def keep_world(obj, parent, parent_type: str = "OBJECT", parent_bone: str = "") -> None:
     world = obj.matrix_world.copy()
     obj.parent = parent
     if parent is not None:
@@ -314,6 +316,26 @@ def need_rest(surface) -> None:
 def _release_rest(surface) -> None:
     """Turn Rest Position off again on `surface` when Attach turned it on and no hair that moves with it (attached, or
     the eyelashes) grows from it now."""
+def _hold(state: dict, key: str, obj) -> None:
+    """Keep an object in an attached hair's record (PROP_ATTACH): the object, and its name."""
+    state.pop(f"{key}_ob", None)
+    state[key] = obj.name if obj is not None else ""
+    if obj is not None:
+        state[f"{key}_ob"] = obj
+
+
+def _held(state: dict, key: str):
+    """The object `_hold` kept, whatever its name is now, or None when there was none or it is gone. An object that
+    was deleted can live on in the file, as the record points to it: it is gone when no scene has it."""
+    obj = state.get(f"{key}_ob") or bpy.data.objects.get(state.get(key) or "")
+    return obj if obj is not None and obj.users_scene else None
+
+
+def _record(hair) -> dict:
+    """The hair's record, without pointers to objects that were removed from the file."""
+    return {k: v for k, v in hair[PROP_ATTACH].to_dict().items() if v is not None}
+
+
     from .eyelash import PROP as LASHES
     if surface is not None and surface.get(PROP_REST_BY) and not any(
             o.type == "CURVES" and o.data.surface == surface and (is_attached(o) or LASHES in o)
@@ -376,10 +398,13 @@ def attach(context, arm, hairs: list, skin: str = "AUTO") -> tuple[dict, list[st
     done = {}
     for hair, key, surf, uvs in plans:
         mesh_obj = surf.obj
-        state = hair[PROP_ATTACH].to_dict() if PROP_ATTACH in hair else {
-            "parent": hair.parent.name if hair.parent else "", "parent_type": hair.parent_type,
-            "parent_bone": hair.parent_bone, "prev_surface": hair.data.surface.name if hair.data.surface else "",
-            "prev_uv_map": hair.data.surface_uv_map, "muted": []}
+        if PROP_ATTACH in hair:
+            state = _record(hair)
+        else:
+            state = {"parent_type": hair.parent_type, "parent_bone": hair.parent_bone,
+                     "prev_uv_map": hair.data.surface_uv_map, "muted": []}
+            _hold(state, "parent", hair.parent)
+            _hold(state, "prev_surface", hair.data.surface)
         curves = hair.data
         attr = curves.attributes.get(UV_ATTR)
         if attr is not None and (attr.domain != "CURVE" or attr.data_type != "FLOAT2"):
@@ -397,7 +422,7 @@ def attach(context, arm, hairs: list, skin: str = "AUTO") -> tuple[dict, list[st
         curves.surface = mesh_obj
         curves.surface_uv_map = surf_uv = uv_map_of(mesh_obj)
         need_rest(mesh_obj)
-        _keep_world(hair, mesh_obj)
+        keep_world(hair, mesh_obj)
         muted = {m["name"] for m in state["muted"]}
         for mod in hair.modifiers:                   # one deformer only: Blender's own would move the hair twice
             if deforms_on_surface(mod) and mod != own_modifier(hair) and mod.name not in muted:
@@ -433,14 +458,14 @@ def moved(hair, src_mesh, dst_mesh, rig_name: str) -> None:
     _release_rest(src_mesh)
 
 
-def detach(hairs: list) -> int:
+def detach(hairs: list, notes: list | None = None) -> int:
     """Take Attach Hair off `hairs`, putting back their parent, surface, UVs and modifiers. Returns how many were
-    attached."""
+    attached; `notes` gets what couldn't be put back."""
     count = 0
     for hair in hairs:
         if not is_attached(hair):
             continue
-        state = hair[PROP_ATTACH].to_dict()
+        state = _record(hair)
         mod = own_modifier(hair)
         if mod is not None:
             hair.modifiers.remove(mod)
@@ -455,10 +480,16 @@ def detach(hairs: list) -> int:
             MIO.write(attr.data, "vector", MIO.read(saved.data, "vector", 2, np.float32))
             curves.attributes.remove(curves.attributes[SAVED_UV])
         surface = curves.surface
-        curves.surface = bpy.data.objects.get(state.get("prev_surface", "")) if state.get("prev_surface") else None
+        parent, before = _held(state, "parent"), _held(state, "prev_surface")
+        curves.surface = before
         curves.surface_uv_map = state.get("prev_uv_map", "")
-        parent = bpy.data.objects.get(state.get("parent", "")) if state.get("parent") else None
-        _keep_world(hair, parent, state.get("parent_type", "OBJECT"), state.get("parent_bone", ""))
+        keep_world(hair, parent, state.get("parent_type", "OBJECT"), state.get("parent_bone", ""))
+        gone = [f"{what} {state[key]}" for what, key, obj in (("parent", "parent", parent),
+                                                              ("surface", "prev_surface", before))
+                if state.get(key) and obj is None]
+        if gone and notes is not None:
+            notes.append(f"{hair.name}'s {' and '.join(gone)} from before Attach Hair "
+                         f"{'is' if len(gone) == 1 else 'are'} gone, so it has none now")
         del hair[PROP_ATTACH]
         _release_rest(surface)
         hair.update_tag()
