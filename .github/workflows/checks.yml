@@ -98,6 +98,9 @@ jobs:
       - name: Vertex order
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/topology_core_test.py
+      - name: Hand Corrective Poses maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hand_correctives_core_test.py
       - name: Fit Report maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/fit_core_test.py

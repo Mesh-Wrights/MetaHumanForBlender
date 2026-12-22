@@ -510,6 +510,12 @@ retargeted.
 - Swing/twist setups: select the twist bones, then the driver bone last, **Twist Setup**.
 - Find and replace names, **Validate for RigLogic / MetaHuman Creator**, log, **Export DNA**
   (all, selected solver only, with geometry).
+- **Hand Corrective Poses** (a panel inside the Pose Editor, Body): **Add Hand Poses** puts finger
+  spread, thumb across the palm and wrist side-bend poses on the body's own solvers, left and right,
+  with nothing driven yet. **Edit Selected** one, **Sculpt Hand** copies the posed body, sculpt the
+  hand on the copy, and **Fit Helper Joints** finds the helper joint moves (location, rotation,
+  scale, within the limits you set) that best match the sculpt and stores them as the pose's driven
+  joints. **Mirror to Other Hand** copies the pose through the joints' rest frames.
 
 Each edit writes a new working copy of the DNA next to the .blend (`<name>_edit.dna`, then
 `<name>_edit_2.dna`…), which the live rig reads. A copy is never written again, so <kbd>Ctrl+Z</kbd>

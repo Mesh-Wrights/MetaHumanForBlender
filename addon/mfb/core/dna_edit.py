@@ -458,6 +458,14 @@ def validate_against_reference(dna: DNA, reference: DNA) -> list[Message]:
     if moved > 1e-3:
         msgs.append(Message("WARNING", f"Neutral joint positions moved (up to {moved:.3f} cm); MetaHuman Creator "
                                        "fits its own skeleton when it imports"))
+    for what, get in (("solvers", lambda x: x.rbf.solvers), ("poses", lambda x: x.rbf.poses)):
+        ours = [s.name for s in get(dna)] if dna.rbf else []
+        theirs = {s.name for s in get(reference)} if reference.rbf else set()
+        added = [n for n in ours if n not in theirs]
+        if added:
+            msgs.append(Message("WARNING", f"{len(added)} RBF {what} added ({', '.join(added[:5])}"
+                                           f"{', ...' if len(added) > 5 else ''}): MetaHuman Creator builds its own "
+                                           "correctives and can't take them back"))
     if not any(m.level == "ERROR" for m in msgs):
         msgs.append(Message("INFO", "MetaHuman Creator checks passed: joints, hierarchy, meshes and LODs match"))
     return msgs

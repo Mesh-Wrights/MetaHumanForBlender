@@ -51,6 +51,11 @@ def register():
         mod.register()
 
 
+# Hand Corrective Poses (#170): a panel inside the Pose Editor, so registered after pose_ui
+from .blender import hand_correctives_ui  # noqa: E402
+_MODULES += (hand_correctives_ui,)
+
+
 def unregister():
     for mod in reversed(_MODULES):
         mod.unregister()
