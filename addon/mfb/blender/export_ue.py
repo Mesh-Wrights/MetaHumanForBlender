@@ -651,6 +651,24 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     elif joints is not None:
         joints = joints + extras   # Body Only keeps the bones added to the body
     # without a head mesh in the FBX, the head DNA and the face curves have nothing to drive
+def body_animation_problem(arm) -> str:
+    """Why Body Animation would write something else than what Blender shows: the controls that move the joints over
+    their keys, with the button that bakes them; or ""."""
+    from . import fingers, keying
+    why = keying.controls_problem(arm)
+    if not why and fingers.sides(arm):
+        why = (f"{arm.name} has Finger Controls, which turn the fingers over their own keys: click Bake to Bones in "
+               f"Finger Controls first")
+    return why
+
+
+def face_curves_problem(arm) -> str:
+    """Why the face curves would hold one face on every frame, or "": the Pose Editor holds the face rig still."""
+    if arm.get(rig.PROP_EDITING) == "head":
+        return f"Finish editing the pose in the Pose Editor first: it holds the face of {arm.name} still"
+    return ""
+
+
     head = not character or any(m.get(PROP_ROLE) == "head" for m in meshes)
     has_head = bool(arm.get("mfb_head_dna"))
     curves = animation and has_head and head
@@ -660,12 +678,9 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
         if waiting:
             warnings.append(waiting)
     if body_animation:
-        if not (arm.animation_data and arm.animation_data.action):
-            raise Refused(f"Body Animation: {arm.name} has no animation of its own (an action): nothing was exported")
         if rig.baked(arm):
             raise Refused(f"{rig.baked_message(arm)}, or turn Body Animation off: nothing was exported")
-        from . import keying
-        why = keying.controls_problem(arm)
+        why = body_animation_problem(arm)       # before the action: with controls, the animation can be all on them
         if why:                         # the file would hold the keys under the controls, not what plays
             raise Refused(f"Body Animation: {why}, or turn Body Animation off. Nothing was exported")
     if curves or body_animation:
@@ -753,6 +768,8 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
         p = out / f"{name}_face_curves.json"
         p.write_text(json.dumps(data), encoding="utf-8")
         shutil.copy(UE_SCRIPT, out / UE_SCRIPT.name)
+        if not (arm.animation_data and arm.animation_data.action):
+            raise Refused(f"Body Animation: {arm.name} has no animation of its own (an action): nothing was exported")
         written += [p.name, UE_SCRIPT.name]
         files += [p.name, UE_SCRIPT.name]
     if body_animation:
@@ -761,6 +778,9 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
         written.append(p.name)
         files.append(p.name)
     left = [what for what, on in (("the head DNA", dna), ("the face curves", animation)) if on]
+        why = face_curves_problem(arm) if curves else ""
+        if why:
+            raise Refused(f"{why}, or turn Face Animation Curves off. Nothing was exported")
     if has_head and not head and left:
         warnings.append(f"No head mesh in the FBX: {' and '.join(left)} left out, with nothing to drive")
     elif animation and not has_head:

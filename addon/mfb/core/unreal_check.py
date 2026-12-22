@@ -6,8 +6,8 @@ check: an error, a warning, or fine, with what Select selects and the Fix, if th
 Which problems are errors (docs/export-to-unreal.md says the same):
 - ERROR: Unreal gets a character that can't work as written, or the export leaves out a part it would write: a DNA
   file that is missing or that RigLogic can't run, a mesh whose vertices no longer match its DNA, separate
-  skeletons (no head DNA, no face curves, or no body), and an animation the export refuses (a baked character, an
-  End frame before the Start frame).
+  skeletons (no head DNA, no face curves, or no body), and an animation the export refuses (a baked character, a
+  head pose still being edited, controls that move the joints over their keys, an End frame before the Start frame).
 - WARNING: the export writes it, but part of it may not be what you meant: another character than you think,
   clothes that won't follow the body, a DNA that differs from the one the character was assembled from, face keys
   outside the frame range, shapes you changed that the game's LOD doesn't show.
@@ -15,7 +15,7 @@ The check never stops an export: Export to Unreal stops only where it always did
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -176,11 +176,22 @@ def dna(missing: list[str], unreadable: list[str], riglogic: list[tuple[str, str
     return Line("DNA", worst(levels), names(parts, 4), list(objects))
 
 
+def body_animation(line: Line, why: str, asked: bool | None) -> Line:
+    """The Animation line with why Body Animation would be refused ("" when it wouldn't). asked: the export writes it
+    (an error: it stops), doesn't (nothing to say), or None before an export, which may (a warning)."""
+    if not why or asked is False:
+        return line
+    text = f"{why}, or turn Body Animation off: the export stops" if asked else \
+        f"{why}, for an export with Body Animation on"
+    return replace(line, level=worst((line.level, ERROR if asked else WARNING)),
+                   text=text if line.level == OK else f"{line.text}. {text}")
+
+
 def animation(curves: str, frame_start: int, frame_end: int, keyed: tuple[int, int] | None, baked: str = "",
               scene_range: bool = True) -> Line:
     """curves: why no face curves are written, or "" when they are. keyed: the first and last frame of the face's
-    keys, None without any. baked: the rig's baked message, "" when it isn't baked. scene_range: the frames are the
-    scene's (the Fix sets those)."""
+    keys, None without any. baked: why the face can't be read frame by frame (the rig is baked, or its head pose is
+    being edited), "" when it can. scene_range: the frames are the scene's (the Fix sets those)."""
     if curves:
         return Line("ANIMATION", OK, f"No face curves written: {curves}")
     if frame_end < frame_start:

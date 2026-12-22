@@ -60,7 +60,8 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
    - **Face Animation Curves:** `<name>_face_curves.json`, plus the Unreal script
      `mfb_import_face_curves.py`. **Start** and **End** set the frames; -1 uses the scene's range.
      The curves come from the face rig run on each frame: a baked character must be un-baked first
-     ([Bake](face-rig.md#bake-the-animation-for-playback-and-rendering)).
+     ([Bake](face-rig.md#bake-the-animation-for-playback-and-rendering)), and a head pose you are editing
+     in the [Pose Editor](pose-editor.md) finished (**Finish Editing**).
    - **Body Animation** (off by default): `<name>_body_anim.fbx`, the rig's own bone animation from
      **Start** to **End**, the skeleton only, in centimetres. Import it in Unreal as an Animation
      Sequence of the character's skeleton. Joints the rigs drive (twist and corrective joints, the
@@ -88,7 +89,7 @@ Each line is an error, a warning or fine:
 | **Clothes** | Meshes the FBX writes without skinning, vertices without weights on the rig's bones (with **Body Only**, on the body's joints and the bones above them, the only weights the FBX keeps), meshes bound with Bind to Body or Bind to Garment that no rig deforms now, so no export writes them, and, with **Selected Meshes Only**, selected meshes the rig doesn't deform. |
 | **Meshes** | A character mesh with vertices added or removed, so it no longer matches its DNA. |
 | **DNA** | A DNA file the export reads that is missing or can't be read (the head and body DNA, and the one that names the morph targets), what **Validate** in the [Pose Editor](pose-editor.md) finds for RigLogic, and joints, meshes or LODs that differ from the DNA the character was assembled from, or that DNA gone, so they weren't compared. The check reads the files on disk, as the export does. |
-| **Animation** | The End frame before the Start frame, a baked character, or face keys all outside the frame range. Only keys on what drives the face count: the board's knobs, the eye aim while the eyes may look at it, or the raw controls. A face with no keys at all is fine: the curves hold the face as it is, as for a character exported for its look. |
+| **Animation** | The End frame before the Start frame, a baked character, a head pose still being edited, face keys all outside the frame range, or Body Animation Controls or Finger Controls to bake before an export with **Body Animation**. Only keys on what drives the face count: the board's knobs, the eye aim while the eyes may look at it, or the raw controls. A face with no keys at all is fine: the curves hold the face as it is, as for a character exported for its look. |
 | **Level of detail** | Shapes you changed in the Expression Editor that the **Game LOD** doesn't show ([See the face as the game shows it](expression-poses.md#see-the-face-as-the-game-shows-it)). Not looked at for an export that writes no head. |
 
 **Select** shows what a line is about: the meshes, or, in Edit Mode, the vertices of the exported meshes
@@ -98,12 +99,14 @@ to the face keys. The result stays in the panel until the next check, or the nex
 
 **Errors and warnings.** An error means Unreal gets a character that can't work as written, or the
 export leaves out a part it would write: a missing DNA, a DNA RigLogic can't run, a mesh that no longer
-fits its DNA, separate skeletons, a baked character, or an End frame before the Start frame. A warning
+fits its DNA, separate skeletons, or an animation the export refuses: a baked character, a head pose still
+being edited, controls that move the joints, an End frame before the Start frame. A warning
 means the export writes it, but it may not be what you meant: another character, clothes that won't
 follow the body, a DNA that differs from the original, keys outside the frames, shapes the game LOD
 hides. The check never stops an export: Export to Unreal stops only where it always did (no character,
-End before Start, a baked character with Face Animation Curves on, the selection, Body Only without a
-body DNA, a DNA file it can't read, a rig name a file name can't hold).
+End before Start, a baked character or a head pose being edited with Face Animation Curves on, a baked
+character or controls on the body with Body Animation on, the selection, Body Only without a body DNA,
+a DNA file it can't read, a rig name a file name can't hold).
 
 Before writing anything, the export reads every DNA file it needs: the head and body DNA, and the DNA
 that names each mesh's morph targets. If one of them can't be read, the export stops with nothing
