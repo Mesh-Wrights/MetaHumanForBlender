@@ -20,6 +20,7 @@ from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from ..core.eye_mouth_fit import owned_colours as eye_mouth_colours
 from ..core.fit import owned_colours as fit_colours
 from ..core.neck_match import owned_colours as seam_colours
+from ..core.hand_contact import owned_colours as hand_contact_colours
 from ..core.penetration import owned_colours as penetration_colours
 from ..core.stress import owned_colours as stress_colours
 from ..dna.reader import read_dna
@@ -294,6 +295,9 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
             seam = seam_colours(ob.data)
             if seam is not None:                      # Neck Seam Match's Check, the same
                 ob.data.color_attributes.remove(seam)
+            contact = hand_contact_colours(ob.data)   # the Hand Contact Check's too
+            if contact is not None:
+                ob.data.color_attributes.remove(contact)
             ob.animation_data_clear()
             if ob.data.shape_keys:
                 ob.data.shape_keys.animation_data_clear()

@@ -363,6 +363,13 @@ again for the report, and refreshes the `MFB Layer Check` colours where a garmen
 checks the layers against each other only, not against the skin: run the Penetration Report after a
 Push In that moved an inner garment far in.
 
+### Check where the fingers go in: Hand Contact Check
+
+**Hand Contact Check** (under **Bind to Body**) finds where the character's fingers go into its
+face, its body, its other hand or the selected props, at one frame or over a range, and lists each
+contact: the finger, what it goes into, how deep, and the frame. Click a contact to go to its frame,
+with its vertices coloured. It only reports. See [Hand Contact Check](hand-contact-check.md).
+
 ### Hide the skin under an outfit: Find Covered Skin
 
 However well an outfit fits, some movement ends up pushing the skin through it. Unreal can remove the

@@ -108,6 +108,16 @@ outer garment turned inside out: the inner vertices that poke out go back under 
 around with them; **Move: Outer Garment** moves the outer garment out over them instead. What moves must be a
 garment Push Out can push; the other is read as it shows (shape keys included). The layers are measured again
 for the report; one undo step.
+**Hand Contact Check** (under Bind to Body): finds where the character's fingers go into its face (the LOD 0
+head mesh), its body, its other hand or the selected props, at the current frame or over a frame range. The hands are
+the LOD 0 body's vertices its hand and finger joints weight most; each hand is measured against the skin without its
+own forearm (elbow down), and against each prop. A contact is one part (a finger or the palm) of one hand in one thing
+over frames in a row, deeper than **Min Depth (mm)** (0.5 mm): the panel lists the deepest 20, the Info log all of
+them, with the depth and the deepest frame. Vertices nearest an open edge are counted apart, never as contacts.
+Clicking a contact goes to its frame and colours its vertices on the body (`MFB Hand Contact`, left out of Export to
+Unreal; the next check removes it). The report is stored on the armature (`mfb_hand_contacts`); the frame and the
+pose are given back. It only reports: fixing means changing the animation, and body animation doesn't reach Unreal
+yet.
 **Find Covered Skin** (under Bind to Body): marks the LOD 0 body's skin that the selected garments
 cover, in the vertex group `MFB Hidden Skin` (1 = hidden), for Export to Unreal to write the mask Unreal
 removes it with. Select the whole outfit but its see-through garments, in the rest pose.

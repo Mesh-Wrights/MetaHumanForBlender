@@ -12,6 +12,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    - [**Nails and Palms**](nails-and-palms.md): paint nail polish, and tint the palms and soles, on
      the body's texture.
    - [**Ring Fit**](ring-fit.md): slide rings onto a finger, sized and weighted to it.
+   - [**Hand Contact Check**](hand-contact-check.md): find where the fingers go into the face, the
+     body, the other hand or a prop.
 2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves,
    [import an iPhone Live Link Face recording](face-rig.md#import-a-live-link-face-recording) or
    [lip sync](face-rig.md#import-lip-sync) from a free lip sync tool, and
