@@ -66,6 +66,9 @@ Epic's licence lets you.
   them after you add the style.
 - **"No thumbnail: it couldn't be rendered".** The style is saved without a picture. This can happen
   when Blender can't render on this computer.
+- **"No thumbnail: Blender runs without a window".** A script saved the style with Blender in
+  background mode, which may have no graphics to render with. Save it again from Blender's window
+  for a picture.
 - **"… was saved by a newer MetaHuman for Blender".** Update the add-on to use the style.
 - **"… is not a hairstyle file, or it is damaged".** The file isn't a style, or it was cut short when
   it was copied. Copy it again.

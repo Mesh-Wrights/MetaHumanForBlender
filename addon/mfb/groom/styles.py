@@ -532,7 +532,7 @@ def render_thumbnail(hd: _Head, strands) -> np.ndarray:
 
 
 def save_style(context, hairs, name: str, folder: Path, replace: bool = False, armature: str = "",
-               thumbnail: bool = True) -> tuple[Path, HS.Style, list[str]]:
+               thumbnail: str = "AUTO") -> tuple[Path, HS.Style, list[str]]:
     """Save `hairs` as the style `name` in `folder`. (its file, the style, notes). Raises Refused; nothing is written
     then."""
     name = name.strip()
@@ -548,7 +548,9 @@ def save_style(context, hairs, name: str, folder: Path, replace: bool = False, a
                       "Replace")
     arm = pick_character(context, armature, hairs)
     style, hd, shown, notes = make_style(context, hairs, name, arm)
-    if thumbnail:
+    if thumbnail == "AUTO" and bpy.app.background:
+        notes.append("No thumbnail: Blender runs without a window, where it may have no graphics to render with")
+    elif thumbnail != "NONE":
         try:
             style.thumbnail = render_thumbnail(hd, shown)
         except Exception as exc:                    # a style without a picture is still a style
@@ -686,7 +688,12 @@ class MFB_OT_hair_style_save(bpy.types.Operator):
                           description="Replace a style of the same name in the styles folder")
     armature: StringProperty(name="Rig", options={"SKIP_SAVE", "HIDDEN"},
                              description="The character's armature. Empty: the one the hair grows on")
-    thumbnail: BoolProperty(name="Thumbnail", default=True, options={"SKIP_SAVE", "HIDDEN"})
+    thumbnail: EnumProperty(
+        name="Thumbnail", default="AUTO", options={"SKIP_SAVE", "HIDDEN"},
+        items=(("AUTO", "Auto", "Render one when Blender has a window. Blender without one (background mode) may have "
+                                "no graphics to render with, and rendering there can stop Blender"),
+               ("ALWAYS", "Always", "Render one, also in background mode"),
+               ("NONE", "None", "Save the style without a thumbnail")))
 
     @classmethod
     def poll(cls, context):

@@ -11,6 +11,7 @@ moved. Hair grown on Ada is saved as a style (file, thumbnail, gallery), refused
 Part 2, with the archetype folder and a template head: the style goes from the archetype head (metres) to the template
 head (centimetres, another face), two real MetaHuman heads; a groom of 20 000 strands gives the times and the size.
 """
+import os
 import sys
 import time
 from pathlib import Path
@@ -34,6 +35,9 @@ args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = Path(args[0] if args else ROOT / "tests/out/hair_style").resolve()
 ARCH, TEMPLATE = (args[1], args[2]) if len(args) >= 3 else ("", "")
 OUT.mkdir(parents=True, exist_ok=True)
+# GitHub's runners have no graphics: rendering there stops Blender, so the thumbnail is left to Save's AUTO (none
+# without a window). Elsewhere it is rendered and checked.
+RENDER = not os.environ.get("CI")
 results = []
 
 
@@ -249,7 +253,7 @@ try:
     before = counts()
     select(hair, brows, active=hair)
     t0 = time.monotonic()
-    r = bpy.ops.mfb.hair_style_save(name="Short Crop")
+    r = bpy.ops.mfb.hair_style_save(name="Short Crop", thumbnail="ALWAYS" if RENDER else "AUTO")
     dt = time.monotonic() - t0
     path = folder / "Short Crop.mfbhair"
     check("Save Style writes the style file to the styles folder", r == {"FINISHED"} and path.exists(),
@@ -266,7 +270,9 @@ try:
     check("the style says where it was made", style.info.get("head", {}).get("vertices") == len(ada_head.data.vertices)
           and style.info.get("units_per_metre") == 1.0 and "MetaHuman for Blender" in style.info.get("tool", ""))
     th = style.thumbnail
-    if th is not None:
+    if not RENDER:
+        check("without a window (CI): saved without a thumbnail, Save's AUTO doesn't render", th is None)
+    elif th is not None:
         alpha = th[:, :, 3] > 0
         hairish = (np.abs(th[:, :, :3].astype(int) - [np.rint(c * 255) for c in styles.HAIR_COLOUR[:3]]).sum(-1)
                    < 150) & alpha
@@ -286,14 +292,16 @@ try:
         check("a thumbnail is rendered", False, "none (see the warnings above)")
 
     entries = styles.library(s, refresh=True)
-    check("the gallery lists the style, with its thumbnail as an icon, and it is chosen",
-          [e.name for e in entries] == ["Short Crop"] and entries[0].strands == 340
-          and str(path) in styles._library["icons"] and tuple(styles._previews[str(path)].image_size) == (
-              HS.THUMB_SIZE, HS.THUMB_SIZE) and s.style == str(path), (entries, styles._library["icons"]))
+    pictured = str(path) in styles._library["icons"] and tuple(styles._previews[str(path)].image_size) == (
+        HS.THUMB_SIZE, HS.THUMB_SIZE) if RENDER else str(path) not in styles._library["icons"]
+    check("the gallery lists the style, with its thumbnail as an icon (none without one), and it is chosen",
+          [e.name for e in entries] == ["Short Crop"] and entries[0].strands == 340 and pictured
+          and s.style == str(path), (entries, styles._library["icons"]))
 
     drawn, labels = [], []
     panel = bpy.types.MFB_PT_hair_styles
-    panel.draw(type("P", (), {"layout": Recorder(drawn, labels), "draw_gallery": staticmethod(panel.draw_gallery)})(), bpy.context)
+    fake = type("P", (), {"layout": Recorder(drawn, labels), "draw_gallery": staticmethod(panel.draw_gallery)})
+    panel.draw(fake(), bpy.context)
     check("the panel draws: folder, gallery, Save Style and Add", drawn == [
         "mfb.hair_style_open_folder", "mfb.hair_style_refresh", "mfb.hair_style_save", "mfb.hair_style_add"]
         and any("340 strands in 2 parts" in t for t in labels), (drawn, labels))
@@ -301,9 +309,9 @@ try:
     stamp = path.stat().st_mtime_ns
     ok, msg = refused(bpy.ops.mfb.hair_style_save, "already in the styles folder", name="Short Crop")
     check("saving under a name in use: refused, the file kept", ok and path.stat().st_mtime_ns == stamp, msg)
-    r = bpy.ops.mfb.hair_style_save(name="Short Crop", replace=True, thumbnail=False)
+    r = bpy.ops.mfb.hair_style_save(name="Short Crop", replace=True, thumbnail="NONE")
     check("with Replace it is saved again", r == {"FINISHED"} and HS.read_style(path).thumbnail is None)
-    r = bpy.ops.mfb.hair_style_save(name="Short Crop", replace=True)
+    r = bpy.ops.mfb.hair_style_save(name="Short Crop", replace=True, thumbnail="ALWAYS" if RENDER else "AUTO")
 
     # --- Add: back on Ada, where it was
     select(ada)
