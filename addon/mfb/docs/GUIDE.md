@@ -67,6 +67,16 @@ its colour attribute are refreshed. For meshes bound with Bind to Body (one Arma
 linear skinning) or not bound at all (current frame only); any other is left out, by name, and the rest
 are pushed (the reasons are in the Info log). With Subdivision or Solidify off in the viewport, the mesh
 itself is pushed: what they render around it can still go under.
+**Hand Contact Check** (under Bind to Body): finds where the character's fingers go into its face (the LOD 0
+head mesh), its body, its other hand or the selected props, at the current frame or over a frame range. The hands are
+the LOD 0 body's vertices its hand and finger joints weight most; each hand is measured against the skin without its
+own forearm (elbow down), and against each prop. A contact is one part (a finger or the palm) of one hand in one thing
+over frames in a row, deeper than **Min Depth (mm)** (0.5 mm): the panel lists the deepest 20, the Info log all of
+them, with the depth and the deepest frame. Vertices nearest an open edge are counted apart, never as contacts.
+Clicking a contact goes to its frame and colours its vertices on the body (`MFB Hand Contact`, left out of Export to
+Unreal; the next check removes it). The report is stored on the armature (`mfb_hand_contacts`); the frame and the
+pose are given back. It only reports: fixing means changing the animation, and body animation doesn't reach Unreal
+yet.
 **Find Covered Skin** (under Bind to Body): marks the LOD 0 body's skin that the selected garments
 cover, in the vertex group `MFB Hidden Skin` (1 = hidden), for Export to Unreal to write the mask Unreal
 removes it with. Select the whole outfit but its see-through garments, in the rest pose.

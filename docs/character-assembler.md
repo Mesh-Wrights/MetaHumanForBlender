@@ -303,6 +303,13 @@ follows the push, as it follows any edit. Once the meshes and the report are wri
 every frame again, and gives everything back if the skin, the rig or a mesh doesn't show as it should,
 because something on it depends on what was pushed or on the report.
 
+### Check where the fingers go in: Hand Contact Check
+
+**Hand Contact Check** (under **Bind to Body**) finds where the character's fingers go into its
+face, its body, its other hand or the selected props, at one frame or over a range, and lists each
+contact: the finger, what it goes into, how deep, and the frame. Click a contact to go to its frame,
+with its vertices coloured. It only reports. See [Hand Contact Check](hand-contact-check.md).
+
 ### Hide the skin under an outfit: Find Covered Skin
 
 However well an outfit fits, some movement ends up pushing the skin through it. Unreal can remove the
