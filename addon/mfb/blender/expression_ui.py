@@ -1086,12 +1086,24 @@ def _undo(steps) -> None:
         raise first
 
 
+def _record_layer(context, arm, before, after, done, changed) -> None:
+    """Keep a saved edit as a layer to switch off, fade or remove later. The edit stands if that fails: say so."""
+    from . import edit_layers
+    try:
+        edit_layers.record(arm, before, after, done, sorted(changed - set(done)))
+    except Exception as exc:                        # noqa: BLE001 - only the layer is missing
+        print(f"[mfb] no edit layer recorded: {exc!r}")
+        _st(context).status += f" (no edit layer was recorded for it: {exc})"
+
+
 def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarray], message, pose=None,
-                      bare: set | None = None, as_dna: bool = False) -> None:
+                      bare: set | None = None, as_dna: bool = False, before=None) -> None:
     """Apply each target shape (world-space points) to its expression in `todo`'s order, then write the working
     copy with message(done, changed). All or nothing: if anything fails, writing included, the head's shape keys,
     the working DNA, the live rig and the face's pose and drive mode (`pose`, from _pose_state, else as they are
-    now) are given back, and the error raised. `bare`: see _reordered; `as_dna`: see _apply_shape."""
+    now) are given back, and the error raised. `bare`: see _reordered; `as_dna`: see _apply_shape. `before(dna, c)`
+    changes the working DNA for expression c just before its shape is taken (Transfer's joints): the shape then
+    makes up what that change doesn't move, and the change is given back with the rest."""
     dna = _dna(arm)
     head = _head_mesh(arm)
     pose = pose or _pose_state(arm)
@@ -1101,6 +1113,9 @@ def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarr
         backup, journal = copy.deepcopy(dna), _KeyJournal(head)
         graph = X.expression_graph(dna)
         for c in todo:
+            if before is not None:
+                before(dna, c)
+                rig.run_from(arm, "head", dna)      # its shape is taken against the head this change poses
             n = len(_keep_overlaps(arm, c, _st(context), locked=set(done)))
             if n:
                 missed[graph[c].name] = n
@@ -1112,12 +1127,14 @@ def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarr
         ex_commit(context, message(done, changed - set(done)) + _overlap_note(missed))
     except BaseException as exc:
         if pose_ui.commits != saved:                # the working copy has the edit: keep it everywhere
+            _record_layer(context, arm, backup, dna, done, changed)
             raise RuntimeError(f"The shapes were saved to the working copy, then this failed: {exc!r}") from exc
         _undo([journal and journal.restore,
                backup and (lambda: pose_ui.replace_dna(arm, "head", backup)),
                lambda: rig.forget(arm, "head"),
                lambda: _put_pose_state(arm, pose)])
         raise
+    _record_layer(context, arm, backup, dna, done, changed)
 
 
 class MFB_OT_expr_apply_mesh(_ExprOp):
@@ -1245,18 +1262,7 @@ def _mirror_targets(context, arm, pairs: list[tuple[int, int]], bare: set | None
     table = _mirror_table(dna, mi)
 
     def measure(values: dict, what: str) -> np.ndarray:
-        _set_raw(arm, values)
-        unskinned = _unskinned(head, arm, f" in {what}", context)
-        if unskinned:
-            raise _Refused(unskinned)
-        changed = _modifier_changes(context, head, dna.meshes[mi], bare)
-        if changed:
-            raise _Refused(f"A modifier on {head.name} changes its {changed} in {what}: turn it off")
-        posed = _evaluated_coords(context, head)
-        why = _not_as_dna(context, arm, dna, head, mi, posed, what)
-        if why:
-            raise _Refused(why)
-        return posed
+        return _measure(context, arm, dna, head, mi, values, what, bare)
     neutral = measure({}, "the neutral")
     off = _off_rest_mm(arm, dna, head, neutral)
     if off > AT_REST_MM:
@@ -1285,6 +1291,25 @@ def _mirror_targets(context, arm, pairs: list[tuple[int, int]], bare: set | None
             move = still + st.mirror_strength * M.mirrored_shape(move - still, table, axis)
         out[dst] = _world(head, neutral + move)
     return out
+
+
+def _measure(context, arm, dna, head, mi: int, values: dict, what: str, bare: set | None = None) -> np.ndarray:
+    """The head's points (its own space) with the face posed by raw attributes `values` (pose `what`, for the
+    messages), as the view layer evaluates them, for Mirror and Transfer, which copy a measured movement. Raises
+    _Refused when its joints don't skin it there (_unskinned), a modifier changes its vertex count or order, or it
+    doesn't move as its DNA does (_not_as_dna). `bare`: see _reordered."""
+    _set_raw(arm, values)
+    unskinned = _unskinned(head, arm, f" in {what}", context)
+    if unskinned:
+        raise _Refused(unskinned)
+    changed = _modifier_changes(context, head, dna.meshes[mi], bare)
+    if changed:
+        raise _Refused(f"A modifier on {head.name} changes its {changed} in {what}: turn it off")
+    posed = _evaluated_coords(context, head)
+    why = _not_as_dna(context, arm, dna, head, mi, posed, what)
+    if why:
+        raise _Refused(why)
+    return posed
 
 
 @contextmanager
@@ -2899,6 +2924,8 @@ class MFB_PT_expression(bpy.types.Panel):
             row.operator("mfb.expr_previews", text="Preview Downstream").selected_only = True
             op = row.operator("mfb.expr_previews", text="Unlocked Only"); op.unlocked_only = True
             row.operator("mfb.expr_delete_previews", text="", icon="TRASH")
+            from . import edit_layers
+            edit_layers.draw(layout, context)
 
 
 class MFB_PT_expression_helpers(bpy.types.Panel):
