@@ -12,6 +12,10 @@ from .blender import (bake, batch_export, bind, body_ui, export_ue, expression_u
 _MODULES = (menu, updates, ui, bind, garment, refit, penetration, pushout, hidden_skin, rig, bake, pose_ui,
             expression_ui, body_ui, fit_report, wrap, texture_transfer, unreal_check, export_ue, batch_export, groom)
 
+# Hand Corrective Poses (#170): a panel inside the Pose Editor, so after pose_ui
+from .blender import hand_correctives_ui  # noqa: E402
+_MODULES += (hand_correctives_ui,)
+
 
 def register():
     for mod in _MODULES:

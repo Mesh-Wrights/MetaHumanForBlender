@@ -51,6 +51,8 @@ Run-Suite "Character library (Blender)" { & $blender -b --factory-startup --pyth
 Run-Suite "Body rig (Blender)" { & $blender -b --factory-startup --python tests\blender_body_rig_test.py -- $arch "$out\body_rig" }
 Run-Suite "Face Rig LOD (Blender)" { & $blender -b --factory-startup --python tests\blender_rig_lod_test.py -- $arch }
 Run-Suite "Pose Editor (Blender)" { & $blender -b --factory-startup --python tests\blender_pose_test.py -- $arch "$out\pose" }
+Run-Suite "Hand Corrective Poses maths" { & $py tests\hand_correctives_core_test.py "$arch\SKM_Body.dna" }
+Run-Suite "Hand Corrective Poses (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_hand_correctives_test.py -- $arch "$out\hand_correctives" }
 Run-Suite "Expression Ed. (Blender)" { & $blender -b --factory-startup --python tests\blender_expression_test.py -- $tmpl "$out\expr" }
 Run-Suite "Mirror maths" { & $py tests\mirror_core_test.py $tmpl }
 Run-Suite "Mirror Expression (Blender)" { & $blender -b --factory-startup --python tests\blender_mirror_test.py -- $tmpl "$out\mirror" }

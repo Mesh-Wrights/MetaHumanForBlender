@@ -47,6 +47,12 @@ use the **Twist Axis** from the solver settings.
 - **Generate Default Swing Twist Setup** builds the standard ones.
 - **–** (Delete Setup) removes the selected one.
 
+## Hand corrective poses
+
+The body has no corrective for a spread hand, a thumb across the palm or a wrist bent sideways.
+The **Hand Corrective Poses** panel adds those poses and fits their helper joints to a shape you
+sculpt: see [Hand Corrective Poses](hand-corrective-poses.md).
+
 ## Tools, Checks and Export
 
 - **Replace Names** finds and replaces names (tick *Use Regex Pattern* for patterns).
