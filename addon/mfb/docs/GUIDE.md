@@ -257,6 +257,13 @@ Unreal's groom attributes (cm, Y-up by default). Every strand carries its group'
 (`groom_group_name`; the group ID when it has no name), which Unreal shows as the group's name. Presets save and load the settings.
 Guides must share a group ID with the hair they guide: Unreal does not import a group of guides
 on their own, so the exporter refuses that.
+**Attach Hair** ties the selected hair to the selected character's LOD 0 head or body (Auto: the
+one most roots are nearest at rest): it sets the hair's surface and UV map, stores each root's UV
+(`surface_uv_coordinate`), turns on the mesh's Rest Position and adds a modifier with Blender's
+Deform Curves on Surface first in the stack, so the strands follow blend shapes and joints. A
+surface deform modifier the hair already had is turned off. **Viewport Strands** thins attached
+hair in the viewport only. **Detach** puts back the parent, surface, UVs and modifiers. Export
+writes attached hair at rest.
 
 ## Export to Unreal
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and

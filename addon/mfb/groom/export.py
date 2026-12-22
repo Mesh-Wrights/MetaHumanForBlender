@@ -25,6 +25,8 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.interpolate import poly_3d_calc
 
+from . import attach
+
 GROOM_VERSION = (1, 5)
 TOOL_NAME = "MetaHuman for Blender - Groom Exporter"
 DEFAULT_RADIUS_M = 0.00005          # used when the hair has no radius attribute (0.1 mm wide)
@@ -245,7 +247,6 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
     scene = context.scene
     if opts.frame is not None:
         scene.frame_set(opts.frame)
-    depsgraph = context.evaluated_depsgraph_get()
     groom_props = {
         "groom_version_major": GROOM_VERSION[0],
         "groom_version_minor": GROOM_VERSION[1],
@@ -254,6 +255,16 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
                                         "groups": [(e.group_id, e.group_name) for e in entries]}),
     }
 
+    # Hair attached to a character (attach.py) is read at rest, as Unreal binds a groom: its surface deform
+    # modifiers are off while it is read, whatever pose the face and body are in.
+    with attach.at_rest([e.obj for e in entries if e.obj is not None]):
+        depsgraph = context.evaluated_depsgraph_get()
+        _export(context, entries, filepath, opts, report, depsgraph, groom_props)
+    return report
+
+
+def _export(context, entries, filepath, opts, report, depsgraph, groom_props) -> None:
+    scene = context.scene
     temp_coll = bpy.data.collections.new("_mfb_groom_export")
     scene.collection.children.link(temp_coll)
     view_layer = context.view_layer
@@ -307,4 +318,3 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
             if o is not None:
                 o.select_set(o.name in prev_names)
         view_layer.objects.active = view_layer.objects.get(active_name) if active_name else None
-    return report
