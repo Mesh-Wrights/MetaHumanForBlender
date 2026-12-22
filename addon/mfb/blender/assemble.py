@@ -38,6 +38,10 @@ class AssembleOptions:
     lights: bool = False
     body_rig: bool = True
     unreal_look: bool = False                   # with materials: show the Unreal Look (look.py) at once
+    # {kind: (DNA file, its fingerprint)}: what each part started from, when its DNA holds edits already (Keep My
+    # Edits' kept file): the rig records it as the editors do with the first edit (pose_ui.ORIGINAL_PROP), with the
+    # fingerprint the file had when the kept file was made from it
+    originals: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -228,6 +232,11 @@ def assemble(opts: AssembleOptions) -> dict:
     for a in armatures.values():
         a[rig.PROP_METRES] = opts.metres            # the live rig and the editors convert in these units
         a[rig.PROP_UNITS] = rig.UNITS_VERSION       # at the scale Space gives them today
+    if opts.originals:
+        from .pose_ui import record_original
+        for kind, (path, stamp) in opts.originals.items():
+            if kind in armatures and path:
+                record_original(armatures[kind], kind, path, stamp)
     result["armatures"] = armatures
 
     # meshes, one collection per LOD

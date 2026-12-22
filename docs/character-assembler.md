@@ -597,6 +597,57 @@ In Unreal, see [Extra bones in Unreal](export-to-unreal.md#extra-bones-in-unreal
 toenails, and tints the palms and soles, on a copy of the body's base colour texture. Each nail is
 found on the body for you. See [Nails and Palms](nails-and-palms.md).
 
+## Keep your edits on a new export: Keep My Edits
+
+Changed the character in MetaHuman Creator after you edited it in Blender (a new nose, say)? A new
+export is a new DNA file without your Blender work. **Keep My Edits** puts that work back on it: your
+sculpted expressions, neutral changes, joints, skin weights and the Pose Editor's driven joints.
+
+**Open it:** under **Character Assembler**, expand **Keep My Edits**.
+
+1. **Character**: the character you edited. With head and body on skeletons of their own, either
+   armature will do: both parts are read.
+2. **New Export**: the folder MetaHuman Creator exported the changed character to.
+3. **Click Find Edits.** The list shows each of your edits, ticked:
+   - **Neutral shape and joints**: the vertices and joints you moved at rest (Apply Neutral,
+     Update Lower LODs, the neck seam);
+   - **one line per expression** you sculpted or whose joints you changed, a corrective or a body pose
+     included;
+   - **Skin weights**: the vertices you weighted again.
+
+   Where the new export changed the same vertices or joints, the line says how many: both changes are
+   added there. Skin weights are the exception: on a vertex you weighted again, yours replace the new
+   export's.
+4. **Untick** what you don't want, and **click Reapply.** Each edit goes on the new export as a
+   difference, so what MetaHuman Creator changed stays. The result is written next to your .blend file
+   as `<name>_kept.dna` (the export folder is left as it was), and the Character Assembler is filled with
+   it, the new export's other DNA and its textures.
+5. **Click Assemble** to build the new version.
+
+The new character remembers the new export as the DNA it started from. Run Keep My Edits on it after the
+next change in MetaHuman Creator, and these edits come along again, with any you made since.
+
+Your edits are what the character's working copy changed against the DNA it was assembled from, so that
+file must still be there, as it was. **Export the new version to another folder** than the one you
+assembled from: a new export written over it can't be told apart from your edits, and is refused. Save
+the .blend file outside the export folder too.
+
+Keep My Edits knows the file was written over by a fingerprint it records with the character's first
+edit, and when Reapply reads the new export. **A character first edited with an earlier version of the
+add-on has no fingerprint**, so Keep My Edits can't check its original: it asks you to tick **Original
+Unchanged** first. Tick it only if no export was written over that file. If one was, put the earlier
+export back first (from a backup, or export it again from MetaHuman Creator's history). Otherwise the
+changes made in MetaHuman Creator since are taken for edits of yours, and undone.
+
+If the new export changes after **Find Edits**, Reapply asks for Find Edits again. If it changes between
+Reapply and Assemble, Assemble warns that the next Keep My Edits of that character will refuse it.
+
+Keep My Edits checks that the new export has the same joints, meshes, levels of detail, vertex counts,
+axes and units. Another character with the same rig passes that check: make sure the new export is the
+same character. **Not carried**, and listed under the edits: shapes, joints, controls or poses
+you added or removed, twist/swing setups you added, removed or changed, and the Pose Editor's solver and
+pose settings (set them again on the new character).
+
 ## If something doesn't work
 
 - **"... isn't bound to a body rig that runs"** (Sculpt Garment). Bind the garment with Bind to Body to
@@ -628,6 +679,28 @@ found on the body for you. See [Nails and Palms](nails-and-palms.md).
   have other local axes in one file than in the other, for example a head exported with Unreal's
   Default axes beside a MetaHuman body. Export both with the same axes. A left-handed head in
   MetaHuman axes (`left, down, front`) on a right-handed body is fine.
+- **"… has no edits: it is as it was assembled".** Keep My Edits finds the edits in the working copy the
+  Expression Editor or Pose Editor wrote. A character you haven't edited has none: assemble the new export.
+- **"The new export's head can't take the edits: …".** The new export has other joints, meshes, LODs,
+  vertex counts, axes or units than the one you started from. Keep My Edits carries edits between exports
+  of the same character, written with the same settings.
+- **"… in the new export is the head DNA … was assembled from"** or **"… changed since … was assembled
+  from it".** The new export is the file the character started from, or was written over it. Put the
+  earlier export back where it was, export the new one to another folder, and pick that one.
+- **"This .blend file is saved in the new export's folder".** Save the .blend file elsewhere, so the
+  kept DNA doesn't land in the export.
+- **"Can't find … the head DNA … was assembled from"** or **"Can't read the head DNA … was assembled
+  from".** The file the character was assembled from has moved or was deleted: put it back where it was,
+  so the edits can be told apart from the rest.
+- **"… was first edited before Keep My Edits recorded what … was"** or **"Keep My Edits couldn't read …
+  when … was first edited".** Keep My Edits has no fingerprint to check the original against. Make sure
+  no export was written over it (put the earlier export back if one was), tick **Original Unchanged**,
+  and click **Find Edits** again.
+- **"The new export changed since Find Edits".** Click **Find Edits** again, so the list and its
+  warnings are for the files that are there now.
+- **"… changed since Keep My Edits made the kept DNA from it"** (when you click Assemble). The new export
+  was written over after Reapply. The character still builds, but the next Keep My Edits refuses that
+  export: put it back, or click **Reapply** again before Assemble.
 - **The character's picture is missing.** The gallery uses `<name>.png`, `<folder>.png`,
   `thumbnail.png` or `preview.png` from the character folder; the character still builds without one.
 - **Bind to Body is greyed out.** Switch to Object Mode, select your meshes, and assemble the

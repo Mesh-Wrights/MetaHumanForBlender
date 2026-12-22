@@ -58,6 +58,8 @@ Run-Suite "Hand Corrective Poses (Blender)" { & $blender -b --factory-startup --
 Run-Suite "Expression Ed. (Blender)" { & $blender -b --factory-startup --python tests\blender_expression_test.py -- $tmpl "$out\expr" }
 Run-Suite "Mirror maths" { & $py tests\mirror_core_test.py $tmpl }
 Run-Suite "Mirror Expression (Blender)" { & $blender -b --factory-startup --python tests\blender_mirror_test.py -- $tmpl "$out\mirror" }
+Run-Suite "Keep My Edits maths" { & $py tests\keep_edits_core_test.py $tmpl "$out\keep_edits_core" "$arch\SKM_Body.dna" }
+Run-Suite "Keep My Edits (Blender)" { & $blender -b --factory-startup --python tests\blender_keep_edits_test.py -- $tmpl "$out\keep_edits" $arch }
 Run-Suite "Transfer maths" { & $py tests\transfer_core_test.py $tmpl }
 Run-Suite "Expression Transfer (Blender)" { & $blender -b --factory-startup --python tests\blender_transfer_test.py -- $tmpl "$out\transfer" }
 Run-Suite "Edit Layers (Blender)" { & $blender -b --factory-startup --python tests\blender_edit_layers_test.py -- $tmpl "$out\edit_layers" }

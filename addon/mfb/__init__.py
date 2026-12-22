@@ -45,6 +45,9 @@ _MODULES += (hand_shape_ui,)
 from .blender import blend  # noqa: E402  (Character Blend, under the Expression Editor)
 _MODULES += (blend,)
 
+from .blender import keep_edits_ui  # noqa: E402  (Keep My Edits)
+_MODULES += (keep_edits_ui,)
+
 
 def register():
     for mod in _MODULES:

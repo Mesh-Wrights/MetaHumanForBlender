@@ -180,6 +180,16 @@ Modifiers other than deforming ones, shared meshes and the character's own meshe
 gives the old materials, slots, faces' slots and UV maps back, also after saving. Export to Unreal writes
 `MFB Atlas` as the first UV map.
 
+**Keep My Edits** (under the Character Assembler): puts your Blender edits on a newer export of the same
+character from MetaHuman Creator. Pick the **Character** and the **New Export** folder, click **Find Edits**
+(the neutral, each expression, the skin weights, each ticked), untick any you don't want, and click
+**Reapply**: it writes `<name>_kept.dna` next to the .blend file with your edits added as differences (the new
+export's changes stay; on a vertex you weighted again, your weights replace the new export's), and fills the
+Character Assembler with it. Click **Assemble**. Export the new version to another folder than the one the
+character was assembled from: a new export written over it is refused. A character first edited with an earlier
+version has no fingerprint to check that by: tick **Original Unchanged** only if no export was written over its
+original. Shapes, joints or poses you added, twist/swing setups and Pose Editor settings aren't carried.
+
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on
   `FACIAL_C_FacialRoot` (the curves Unreal reads).
