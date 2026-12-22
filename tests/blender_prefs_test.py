@@ -20,8 +20,8 @@ sys.path.insert(0, str(ROOT / "addon"))
 import mfb  # noqa: E402
 from mfb.blender import menu  # noqa: E402
 
-PANELS = ("MFB_PT_assembler", "MFB_PT_face", "MFB_PT_expression", "MFB_PT_body", "MFB_PT_hand_pose", "MFB_PT_pose",
-          "MFB_PT_history", "MFB_PT_groom", "MFB_PT_export", "MFB_PT_dna_cleanup", "MFB_PT_photo_match")
+PANELS = ("MFB_PT_assembler", "MFB_PT_face", "MFB_PT_expression", "MFB_PT_body", "MFB_PT_retarget", "MFB_PT_hand_pose",
+          "MFB_PT_pose", "MFB_PT_history", "MFB_PT_groom", "MFB_PT_export", "MFB_PT_dna_cleanup", "MFB_PT_photo_match")
 ROWS = ["Blender version", "numpy", "Add-on data files", "Platform"]
 results = []
 

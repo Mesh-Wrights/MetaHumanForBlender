@@ -22,22 +22,23 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 5. [**Body Shape**](body-shape.md): reshape the body, or take it from another mesh; the limbs' joints and the lower LODs follow.
    - [**Finger Controls**](finger-controls.md): sliders that curl and spread each finger, and make a
      fist.
-6. [**Hand Poses**](hand-poses.md): put a hand in a fist, point, relax or grip in one click, and
+6. [**Body Motion Retarget**](motion-retarget.md): play a Mixamo, BVH or mocap clip on the body.
+7. [**Hand Poses**](hand-poses.md): put a hand in a fist, point, relax or grip in one click, and
    save your own hand poses.
-7. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
-8. [**Body Animation Controls**](body-animation-controls.md): animate the body by hand, with IK feet
+8. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
+9. [**Body Animation Controls**](body-animation-controls.md): animate the body by hand, with IK feet
    and hands and a few easy controls.
-9. [**DNA History**](dna-history.md): save versions of a character's DNA and put one back in the scene.
-10. [**Groom Exporter**](groom-exporter.md): attach hair to the character so it follows the face
+10. [**DNA History**](dna-history.md): save versions of a character's DNA and put one back in the scene.
+11. [**Groom Exporter**](groom-exporter.md): attach hair to the character so it follows the face
     and body, export hair as Alembic grooms for Unreal, and
     [refit hair](groom-exporter.md#refit-hair-to-a-changed-head-or-another-character) when the head changes
     or to put it on another character.
     - [**Grow Hair**](grow-hair.md): start a scalp, brow, beard or peach fuzz groom from ready-made regions.
     - [**Groom Check**](groom-exporter.md#groom-check): find what will go wrong with a groom before
       you export it.
-11. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
+12. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
     animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).
-12. [**Clean Up DNA Copies**](clean-up-dna-copies.md): find the DNA working copies no .blend file
+13. [**Clean Up DNA Copies**](clean-up-dna-copies.md): find the DNA working copies no .blend file
     uses any more, and move them out of the way.
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
@@ -110,11 +111,11 @@ and it tells you about the ones after it.
 ## Where the tools are
 
 - **Sidebar:** in the 3D Viewport press <kbd>N</kbd> and open the **MetaHuman** tab. It has a
-  panel for each tool: Character Assembler, Face Rig, Hand Poses, Pose Editor, Expression Editor,
-  Body Animation Controls, DNA History, Photo Match, Export to Unreal, Groom Exporter and Clean Up
-  DNA Copies. Click a panel's title to expand it.
+  panel for each tool: Character Assembler, Face Rig, Expression Editor, Body Shape, Retarget, Hand
+  Poses, Pose Editor, Body Animation Controls, DNA History, Photo Match, Export to Unreal, Groom
+  Exporter and Clean Up DNA Copies. Click a panel's title to expand it.
 - **Top-bar menu:** the **MetaHuman** menu opens the Character Assembler, Expression Editor, Body
-  Shape, Hand Poses, Body Animation Controls, Pose Editor, DNA History, Photo Match, Groom Exporter and Clean Up DNA Copies as floating panels. **Face Rig** and **Export to Unreal** are in the
+  Shape, Retarget, Hand Poses, Body Animation Controls, Pose Editor, DNA History, Photo Match, Groom Exporter and Clean Up DNA Copies as floating panels. **Face Rig** and **Export to Unreal** are in the
   sidebar only. The menu also has the built-in guide (**Documentation**), the add-on's licence,
   **Check for Updates** and **About**.
 - **Preferences:** **Edit → Preferences → Add-ons → MetaHuman for Blender** holds the

@@ -1,6 +1,6 @@
 # Hand Poses
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Body Shape](body-shape.md). Next: [Pose Editor](pose-editor.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Body Motion Retarget](motion-retarget.md). Next: [Pose Editor](pose-editor.md).*
 
 Hand Poses puts a hand of the MetaHuman body in a pose in one click: a fist, pointing, relaxed, open,
 a pinch, thumbs up, or a grip round a handle, a ball or something flat. It poses the left hand, the

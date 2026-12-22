@@ -1,6 +1,6 @@
 # Body Shape
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Photo Match](photo-match.md). Next: [Hand Poses](hand-poses.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Photo Match](photo-match.md). Next: [Body Motion Retarget](motion-retarget.md).*
 
 Body Shape gives your character the body you resculpted in Blender, or one from another mesh with
 the body's topology: thicker or thinner anywhere, longer or shorter arms, hands, legs and feet. The joints of the limbs move with the new shape, so
@@ -83,7 +83,8 @@ knees in a few poses, and touch them up in the [Pose Editor](pose-editor.md) if 
   what you change next. Undo, turn it on and apply again.
 - **Clothes don't follow.** Fit them to the new body, then run **Bind to Body** and the
   **Penetration Report** ([Character Assembler](character-assembler.md)).
-- **Animations aren't retargeted.** Longer legs on the same walk slide on the ground.
+- **An animation made for the old body isn't adjusted.** Longer legs on the same walk slide on the
+  ground: retarget the clip onto the new body with [Body Motion Retarget](motion-retarget.md).
 - [Export to Unreal](export-to-unreal.md) writes the new body DNA and the character FBX.
 
 ## If something doesn't work

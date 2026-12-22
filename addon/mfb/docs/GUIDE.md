@@ -344,6 +344,20 @@ moves the hand's helper joints. **Save Pose** stores a hand's pose in your pose 
 **Export Poses** and **Import Poses** (JSON, to share) change that file at once, without undo. For
 animation in Blender: body animation doesn't go to Unreal yet.
 
+## Retarget
+Plays a Mixamo, BVH or mocap clip on the body. Import the clip with **File → Import** (Motion Capture
+(.bvh) or FBX), pick its armature as **Source** and the character as **Target**. Picking the Source
+picks the bone map preset that fits its names (**Mixamo**, **BVH (CMU)**, **Rokoko**, **Unreal
+Mannequin**); edit any row, tick **Unmapped Only** to see the joints without a bone, and **Save** or
+**Load** a map as JSON. **Match Rest Pose** poses the character in the clip's rest pose, to check the
+map (not keyed). **Retarget** keys the body's main joints on every frame of the clip, in the
+character's own action: each joint turns as its clip bone turns from its rest pose, after the clip is
+turned to face the way the character faces, so T- or A-pose and bone axes don't matter. The twist
+and corrective joints follow through the body rig. **Scale Root Motion** scales the hips' motion by
+the legs' length; **Keep Feet on Ground** keeps the lowest foot as high above the floor as the clip's;
+**Fingers and Toes** off leaves them as they are. The animation plays in Blender: Export to Unreal
+writes the character FBX without it.
+
 ## Pose Editor
 - **Unpack RigLogic** for the body (or the neck correctives of the head).
 - Pick a solver and a pose; **Edit Selected** poses the drivers and holds the rig still; move the
