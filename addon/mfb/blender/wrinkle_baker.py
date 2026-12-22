@@ -227,7 +227,8 @@ def _bake_normals(state, target, source, size: int, reach: float) -> np.ndarray:
     source.select_set(True)
     target.select_set(True)
     layer.objects.active = target
-    r = bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", use_selected_to_active=True, use_cage=False,
+    r = bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", **TT.SWIZZLE,
+                            use_selected_to_active=True, use_cage=False,
                             cage_extrusion=reach, max_ray_distance=2.0 * reach, margin=0, use_clear=False,
                             target="IMAGE_TEXTURES", save_mode="INTERNAL")
     if r != {"FINISHED"}:

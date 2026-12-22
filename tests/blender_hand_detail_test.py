@@ -207,6 +207,15 @@ try:
     check("baking again gives the same normal map, not the detail twice", r == {"FINISHED"}
           and np.abs(again - new_n).max() < 1.5 / 255, np.abs(again - new_n).max() * 255)
 
+    # --- whatever axes the scene's own bakes use
+    ctx.scene.render.bake.normal_g = "NEG_Y"
+    r, msg = run(bpy.ops.mfb.hands_bake)
+    swizzled = pixels(HDB.texture_nodes(mat)["normal"].image)
+    check("the scene's bake Swizzle on -Y: the same normal map, and the setting stays", r == {"FINISHED"}
+          and np.abs(swizzled - new_n).max() < 1.5 / 255 and ctx.scene.render.bake.normal_g == "NEG_Y",
+          f"off by {np.abs(swizzled - new_n).max() * 255:.0f}/255")
+    ctx.scene.render.bake.normal_g = "POS_Y"
+
     # --- paint the left hand's back red
     attr = obj.data.color_attributes[HDB.PAINT]
     rgba = np.zeros((len(obj.data.vertices), 4), np.float32)

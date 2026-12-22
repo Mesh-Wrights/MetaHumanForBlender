@@ -45,6 +45,8 @@ REGION_GROUP = "MFB Texture Region"
 PROP = "mfb_texture_transfer"   # on the head material: what the transfer relinked; on its nodes: the record's token
 OUT_NODE = "MFB Transferred Base Color"  # the image node holding the transferred texture
 REGION_ATTR = "MFB Texture Region"      # on the temporary target mesh only
+# the axes of a normal bake: with none given, it takes those of Render Properties > Bake > Swizzle
+SWIZZLE = {"normal_r": "POS_X", "normal_g": "POS_Y", "normal_b": "POS_Z"}
 
 
 class Refused(Exception):

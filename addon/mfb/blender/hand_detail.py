@@ -371,7 +371,8 @@ def _bake(state, target, source, size: int, kind: str, reach: float = 0.0, mater
         source.select_set(True)
     target.select_set(True)
     layer.objects.active = target
-    r = bpy.ops.object.bake(type=kind, normal_space="TANGENT", use_selected_to_active=source is not None,
+    r = bpy.ops.object.bake(type=kind, normal_space="TANGENT", **TT.SWIZZLE,
+                            use_selected_to_active=source is not None,
                             use_cage=False, cage_extrusion=reach, max_ray_distance=2.0 * reach, margin=0,
                             use_clear=False, target="IMAGE_TEXTURES", save_mode="INTERNAL")
     if r != {"FINISHED"}:

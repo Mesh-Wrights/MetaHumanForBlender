@@ -232,6 +232,15 @@ try:
     check("Unreal's green channel: the same detail with its green turned over",
           r == {"FINISHED"} and flip < -0.95 and same < 2 / 255, f"green correlation {flip:.3f}, red off {same * 255:.1f}")
 
+    # --- whatever axes the scene's own bakes use
+    bpy.context.scene.render.bake.normal_g = "NEG_Y"
+    r = run(bpy.ops.mfb.wrinkle_bake)
+    swizzled = pixels(layers["head_wm1_normal"].image)[..., :3]
+    check("the scene's bake Swizzle on -Y: the same normal map, and the setting stays", r == {"FINISHED"}
+          and np.abs(swizzled - dx).max() < 2 / 255 and bpy.context.scene.render.bake.normal_g == "NEG_Y",
+          f"off by {np.abs(swizzled - dx).max() * 255:.0f}/255")
+    bpy.context.scene.render.bake.normal_g = "POS_Y"
+
     # --- a later bake doesn't depend on the face's pose
     bpy.ops.mfb.expr_neutral()
     r = run(bpy.ops.mfb.wrinkle_bake)
