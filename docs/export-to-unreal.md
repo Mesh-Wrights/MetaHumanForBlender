@@ -227,6 +227,10 @@ raises `ValueError` when the rig has no body DNA, or when its bones don't match 
 ## In Unreal
 
 1. Import the FBX, or apply the DNA files to your MetaHuman as usual.
+   Garments packed with [Garment Atlas](character-assembler.md#one-material-for-the-outfit-garment-atlas)
+   share one material: import its images from the `textures` folder beside the .blend, and set the
+   normal map's texture to **Normal Map** compression. The FBX gives them the atlas as their first UV
+   map, the one Unreal's materials read.
 2. To bring the face animation across:
    1. Select the Animation Sequence in the Content Browser, and only that one: the script changes
       and saves every Animation Sequence that is selected.

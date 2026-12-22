@@ -4,7 +4,8 @@ This guide walks through the tools in the order you would normally use them: bri
 Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool has its own page:
 
 1. [**Character Assembler**](character-assembler.md): bring a MetaHuman into Blender, with a live
-   face and body rig.
+   face and body rig, dress it, and pack its outfit into one material
+   ([Garment Atlas](character-assembler.md#one-material-for-the-outfit-garment-atlas)).
 2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves.
 3. **Expression Editor**, one page per tab:
    - [**Neutral Pose**](neutral-pose.md): reshape the face at rest; joints and lower LODs follow.
