@@ -1,0 +1,31 @@
+{
+  "name": "BVH (CMU)",
+  "description": "BVH files of the CMU motion capture library, and BVH files with Biovision names (Chest, LeftCollar, LeftShoulder, LeftElbow...)",
+  "order": 2,
+  "format": 1,
+  "bones": {
+    "pelvis": ["Hips"],
+    "spine_01": ["LowerBack", "Spine"],
+    "spine_03": ["Spine", "Spine1"],
+    "spine_05": ["Spine1", "Chest", "Spine2"],
+    "neck_01": ["Neck"],
+    "neck_02": ["Neck1"],
+    "head": ["Head"],
+    "clavicle_l": ["LeftCollar", "LeftShoulder"],
+    "upperarm_l": ["LeftArm", "LeftUpArm", "LeftShoulder"],
+    "lowerarm_l": ["LeftForeArm", "LeftLowArm", "LeftElbow"],
+    "hand_l": ["LeftHand", "LeftWrist"],
+    "thigh_l": ["LeftUpLeg", "LeftHip", "LeftThigh"],
+    "calf_l": ["LeftLeg", "LeftLowLeg", "LeftKnee"],
+    "foot_l": ["LeftFoot", "LeftAnkle"],
+    "ball_l": ["LeftToeBase", "LeftToe"],
+    "clavicle_r": ["RightCollar", "RightShoulder"],
+    "upperarm_r": ["RightArm", "RightUpArm", "RightShoulder"],
+    "lowerarm_r": ["RightForeArm", "RightLowArm", "RightElbow"],
+    "hand_r": ["RightHand", "RightWrist"],
+    "thigh_r": ["RightUpLeg", "RightHip", "RightThigh"],
+    "calf_r": ["RightLeg", "RightLowLeg", "RightKnee"],
+    "foot_r": ["RightFoot", "RightAnkle"],
+    "ball_r": ["RightToeBase", "RightToe"]
+  }
+}
