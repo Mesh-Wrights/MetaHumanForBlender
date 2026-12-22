@@ -30,6 +30,7 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    and body, export hair as Alembic grooms for Unreal, and
    [refit hair](groom-exporter.md#refit-hair-to-a-changed-head-or-another-character) when the head changes
    or to put it on another character.
+   - [**Grow Hair**](grow-hair.md): start a scalp, brow, beard or peach fuzz groom from ready-made regions.
 10. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
     animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).
 11. [**Clean Up DNA Copies**](clean-up-dna-copies.md): find the DNA working copies no .blend file

@@ -404,6 +404,16 @@ compare. The hair records the DNA it was refit to, which From offers next time; 
 character was assembled from. Roots more than 5 mm from the skin move with the whole head, and the status
 bar says how many.
 
+## Grow Hair
+In the Groom Exporter, **Grow Hair** starts a groom on a character's head from a ready-made region: scalp,
+hairline, sideburns, brows, beard, moustache, stubble or peach fuzz. The regions are drawn once on the UV layout
+every MetaHuman head shares, so they fit every character. Pick a **Style**, change **Density** (strands per cm²),
+**Length** and **Width** (mm), then click **Grow Hair**: a hair Curves object on the head's LOD 0, set up for
+Blender's hair tools (the head as surface, with its UV map), listed in the Groom Exporter with the region's group ID
+and name. The region goes into a vertex group on the head (`MFB Hair <Region>`): **Paint Region** paints it, Grow
+Hair grows from it, **Reset Region** draws it again. Growing the same style again replaces that hair. Dense hair
+shows a **Viewport Share** of its strands; Export Groom writes them all.
+
 ## Export to Unreal
 **Import Animation** (Animation Round Trip) brings animation from Unreal onto the character: a face
 curves file (`mfb_export_face_curves.py` writes one from an Animation Sequence in Unreal; **Save Unreal
