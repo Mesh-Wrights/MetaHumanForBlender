@@ -13,9 +13,10 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    - [**Joints Matching**](joints-matching.md): fit the joints to the face, and copy joint motion
      between expressions.
 4. [**Body Shape**](body-shape.md): reshape the body, or take it from another mesh; the limbs' joints and the lower LODs follow.
-5. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
-6. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
-7. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
+5. [**Body Motion Retarget**](motion-retarget.md): play a Mixamo, BVH or mocap clip on the body.
+6. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
+7. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
+8. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
    animation back to Unreal.
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
@@ -88,10 +89,10 @@ and it tells you about the ones after it.
 ## Where the tools are
 
 - **Sidebar:** in the 3D Viewport press <kbd>N</kbd> and open the **MetaHuman** tab. It has a
-  panel for each tool: Character Assembler, Face Rig, Pose Editor, Expression Editor, Export to
-  Unreal and Groom Exporter. Click a panel's title to expand it.
-- **Top-bar menu:** the **MetaHuman** menu opens the Character Assembler, Expression Editor, Pose
-  Editor and Groom Exporter as floating panels. **Face Rig** and **Export to Unreal** are in the
+  panel for each tool: Character Assembler, Face Rig, Expression Editor, Body Shape, Retarget, Pose
+  Editor, Export to Unreal and Groom Exporter. Click a panel's title to expand it.
+- **Top-bar menu:** the **MetaHuman** menu opens the Character Assembler, Expression Editor, Body
+  Shape, Retarget, Pose Editor and Groom Exporter as floating panels. **Face Rig** and **Export to Unreal** are in the
   sidebar only. The menu also has the built-in guide (**Documentation**), the add-on's licence,
   **Check for Updates** and **About**.
 - **Preferences:** **Edit → Preferences → Add-ons → MetaHuman for Blender** holds the
