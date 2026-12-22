@@ -132,19 +132,22 @@ expression's shape and the combination shapes Keep Combinations changed with it.
   layers, then applying once, is one undo step.
 - **Double-click a name** to rename it.
 - **Merge Down** joins the selected layer with the one below it, at the strengths they have
-  now, into one layer at strength 1. The face doesn't change.
+  now, into one layer at strength 1. The face doesn't change. Both must be on, with a strength
+  above 0: merging a layer that adds nothing now would lose it.
 - **Remove Layer** (the **X**) takes what the layer adds out of the face, and the layer out of
   the list.
 
 The face is what it was before the layers, plus each layer that is on: expression shapes are
-stored as differences from the neutral face, so switching a layer off gives back exactly the
-shape it had without it. Edits made before this version, and the neutral, skin weight and joint
+stored as differences from the neutral face, so switching a layer off gives back the shape it
+had without it. Edits made before this version, and the neutral, skin weight and joint
 editors, aren't layers. A sculpt made on top of a layer keeps only what it changed: remove the
 layer under it and that change stays, on the shape without the layer. If the head no longer
 has a layer's shape (another DNA was loaded), that part is left out and the status bar says so.
 
 The layers are saved in the .blend file, with the character's armature, so
-<kbd>Ctrl</kbd>+<kbd>Z</kbd> gives them back with the working copy they belong to.
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> gives them back with the working copy they belong to. While the
+character plays a [bake](face-rig.md#bake-the-animation-for-playback-and-rendering), **Un-bake** it
+before you change its layers.
 
 ## Apply shapes from other meshes
 
@@ -289,6 +292,12 @@ To use the new DNA in Unreal, see [Export to Unreal](export-to-unreal.md).
 - **"… part no longer fit the head"** after Apply Layers or Remove Layer. The head no longer has
   a shape the layer changed, or has fewer vertices: another DNA was loaded. The rest of the layer
   was applied.
+- **"Can't merge: … is off or at strength 0, and merging would lose it".** Switch the layer on, with
+  a **Strength** above 0, click **Apply Layers**, then **Merge Down**. To drop it instead, use
+  **Remove Layer**.
+- **"… was deleted from this .blend file".** What a layer adds is kept in a text block named
+  `.mfb_layer`, and that block was deleted: undo that, or use **Remove Layer**, which leaves the face
+  as it is.
 - **"The faces of … suggest another vertex order than the head of …".** The mesh has the right
   number of vertices, but its edges join other ones than the head's do, so its points would land on
   the wrong vertices. Vertices change order with **Mesh > Sort Elements**, after a Separate and

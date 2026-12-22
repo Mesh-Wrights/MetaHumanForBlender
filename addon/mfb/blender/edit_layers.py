@@ -4,10 +4,11 @@ Apply Sculpt, Apply From Mesh, Mirror and Apply Collection each add a layer to t
 in the expressions' blend shapes, as a difference per mesh and channel (matched by name). The list on the armature
 says, per layer, how much of it you want (on, strength) and how much the working DNA holds (applied); Apply Layers
 adds the difference to the working DNA and writes it, as one undo step. Expression shapes are stored as differences
-from the neutral, so this is exact: the character is what it was before the layers, plus each layer that is on.
+from the neutral, so these add up: the character is what it was before the layers, plus each layer that is on.
 
-The layers are stored in the .blend file, on the armature: undo gives back the layers with the working copy they
-belong to.
+The layers are stored in the .blend file: undo gives back the layers with the working copy they belong to. The list is
+on the armature; what each layer adds (megabytes, for a sculpt that reaches many correctives) is on a Text datablock
+the layer points at, as Blender copies an object's own properties each time one of its bones moves.
 """
 from __future__ import annotations
 
@@ -15,12 +16,13 @@ import time
 
 import bpy
 import numpy as np
-from bpy.props import BoolProperty, CollectionProperty, FloatProperty, IntProperty, StringProperty
+from bpy.props import BoolProperty, CollectionProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 
 from ..core import expression as X
 from . import pose_ui, rig
 
 EPS = 1e-9          # a vertex a layer moves less than this isn't kept
+DATA_NAME = ".mfb_layer"        # the Text datablocks' name: the dot keeps them out of Blender's menus
 
 
 def _effect(use: bool, strength: float) -> float:
@@ -28,7 +30,8 @@ def _effect(use: bool, strength: float) -> float:
 
 
 class MFB_EditLayer(bpy.types.PropertyGroup):
-    """One expression edit. Its data (item["entries"]: [{mesh, channel, i, d}]) is what it added, at strength 1."""
+    """One expression edit. Its data (data["entries"]: [{mesh, channel, i, d}]) is what it added, at strength 1. The
+    layers of a duplicated armature share it: it is replaced, never changed in place."""
     name: StringProperty(name="Name")
     date: StringProperty(name="Date")
     use: BoolProperty(name="On", default=True, description="Use this layer (click Apply Layers to change the face)")
@@ -37,6 +40,7 @@ class MFB_EditLayer(bpy.types.PropertyGroup):
                                         "makes it stronger (click Apply Layers to change the face)")
     applied_use: BoolProperty(default=True, options={"HIDDEN"})
     applied_strength: FloatProperty(default=1.0, options={"HIDDEN"})
+    data: PointerProperty(type=bpy.types.Text, options={"HIDDEN"})
 
     @property
     def wanted(self) -> float:
@@ -105,8 +109,12 @@ def add_layer(arm, name: str, entries: list[dict]):
     if not entries:
         return None
     la = arm.mfb_layers.add()
-    la.name, la.date = name, time.strftime("%Y-%m-%d %H:%M")
-    _put(la, entries)
+    try:
+        la.name, la.date = name, time.strftime("%Y-%m-%d %H:%M")
+        _put(la, entries)
+    except BaseException:
+        arm.mfb_layers.remove(len(arm.mfb_layers) - 1)      # no layer without what it adds
+        raise
     arm.mfb_layer_index = len(arm.mfb_layers) - 1
     return la
 
@@ -120,13 +128,43 @@ def record(arm, before, after, applied, propagated=()) -> None:
 
 
 def _put(la, entries: list[dict]) -> None:
-    la["entries"] = [{"mesh": e["mesh"], "channel": e["channel"], "i": np.asarray(e["i"], np.int32),
-                      "d": np.asarray(e["d"], np.float32)} for e in entries]
+    text = bpy.data.texts.new(DATA_NAME)
+    try:
+        text.use_fake_user = False              # it goes with the last layer that points at it
+        text["entries"] = [{"mesh": e["mesh"], "channel": e["channel"], "i": np.asarray(e["i"], np.int32),
+                            "d": np.asarray(e["d"], np.float32)} for e in entries]
+    except BaseException:
+        bpy.data.texts.remove(text)
+        raise
+    old, la.data = la.data, text
+    _drop(old)
+
+
+def _drop(text) -> None:
+    """Delete a layer's data once no layer points at it (a duplicated armature's may)."""
+    if text is not None and text.users == 0:
+        bpy.data.texts.remove(text)
+
+
+def _remove(arm, index: int) -> None:
+    """Take a layer out of the list, with its data."""
+    text = arm.mfb_layers[index].data
+    arm.mfb_layers.remove(index)
+    _drop(text)
 
 
 def entries(la) -> list[dict]:
-    return [{"mesh": str(e["mesh"]), "channel": str(e["channel"]), "i": np.array(e["i"], np.int64),
-             "d": np.array(e["d"], np.float32).reshape(-1, 3)} for e in la.get("entries", [])]
+    out = [{"mesh": str(e["mesh"]), "channel": str(e["channel"]), "i": np.array(e["i"], np.int64),
+            "d": np.array(e["d"], np.float32).reshape(-1, 3)} for e in (la.data.get("entries", []) if la.data else [])]
+    if any(len(e["i"]) != len(e["d"]) or (e["i"] < 0).any() for e in out):     # numpy would move other vertices
+        raise ValueError(f"the data of {la.name} is damaged")
+    return out
+
+
+def _lost(las) -> str:
+    """Why these layers can't be used: the data of one was deleted from the file; or ""."""
+    names = [la.name for la in las if la.data is None]
+    return f"what {', '.join(names)} adds was deleted from this .blend file" if names else ""
 
 
 # --------------------------------------------------------------------------- change the working DNA
@@ -167,24 +205,34 @@ def add_to_dna(dna, parts) -> tuple[dict[int, set[int]], int]:
             continue
         dense = X.target_delta(dna, mi, ch)
         np.add.at(dense, idx, d)
-        X.set_target_delta(dna, mi, ch, dense)
+        # all of it is kept, not only what is over set_target_delta's own 1e-5: a layer faded, in one step or many,
+        # then put back at its strength, gives back the small moves too
+        X.set_target_delta(dna, mi, ch, dense, eps=0.0)
         changed.setdefault(mi, set()).add(ch)
     return changed, missed
 
 
-def change(context, arm, parts, message: str) -> tuple[bool, int]:
+def change(op, context, arm, parts, message: str) -> tuple[int, str]:
     """Add factor x each (layer, factor) to the head's working DNA, show it on the head's shape keys and the live rig,
-    and write the working copy (one commit). All or nothing: if writing fails, the working DNA and the shape keys
-    are given back. Returns whether anything changed, and how many parts didn't fit."""
+    and write the working copy (one commit). All or nothing: if anything fails before the working copy is written, the
+    working DNA and the shape keys are given back, and the error raised. Returns how many parts didn't fit, and what
+    failed once it was written ("" when nothing did): the face has the change then, and so must the list."""
     from . import expression_ui as XU
     import copy
-    dna = XU._dna(arm)
-    head = XU._head_mesh(arm)
+    why = _lost([la for la, _factor in parts])
+    if why:
+        raise XU._Refused(why)
+    dna, head, bare = XU._dna(arm), None, set()
+    if XU._head_meshes(arm):                        # without one, only the DNA has the shapes
+        head, _mi, why = XU._target_head(arm, bare=bare, joints=False)
+        if head is None:
+            raise XU._Refused(why)
     backup, journal = copy.deepcopy(dna), XU._KeyJournal(head) if head is not None else None
-    changed, missed = add_to_dna(dna, parts)
-    if not changed:
-        return False, missed
+    saved, failed = pose_ui.commits, ""
     try:
+        changed, missed = add_to_dna(dna, parts)
+        if not changed:
+            return missed, ""
         if head is not None:
             mi = int(head["mfb_mesh_index"])
             space, basis = XU._space(arm, dna), XU._basis_coords(head)
@@ -195,13 +243,24 @@ def change(context, arm, parts, message: str) -> tuple[bool, int]:
         rig.forget(arm, "head")
         context.scene.mfb_expr.armature = arm
         XU.ex_commit(context, message)
-    except BaseException:
-        pose_ui.replace_dna(arm, "head", backup)
-        if journal is not None:
-            journal.restore()
-        rig.forget(arm, "head")
-        raise
-    return True, missed
+    except BaseException as exc:
+        if pose_ui.commits == saved:
+            XU._undo([lambda: pose_ui.replace_dna(arm, "head", backup),
+                      journal and journal.restore,
+                      lambda: rig.forget(arm, "head")])
+            raise
+        failed = repr(exc)                          # the working copy has the change: keep it everywhere
+    XU._warn_unchecked(op, bare)
+    return missed, failed
+
+
+def _tell(op, context, done: str, missed: int, failed: str, warn: bool = False) -> None:
+    """Say what a change did, in the editor and in the status bar."""
+    text = done + _missed_note(missed)
+    if failed:
+        text += f". It was saved to the working copy, then this failed: {failed}"
+    context.scene.mfb_expr.status = text
+    op.report({"ERROR"} if failed else {"WARNING"} if missed or warn else {"INFO"}, text)
 
 
 def _missed_note(missed: int) -> str:
@@ -225,6 +284,10 @@ def _active(arm):
 class _LayerOp(bpy.types.Operator):
     bl_options = {"REGISTER", "UNDO"}
 
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        rig.refuse_baked(cls, _arm, ("mfb.layers_revert",))     # as the Expression Editor's; Revert only sets the list
+
     @classmethod
     def poll(cls, context):
         arm = _arm(context)
@@ -245,17 +308,15 @@ class MFB_OT_layers_apply(_LayerOp):
         arm = _arm(context)
         todo = pending(arm)
         parts = [(la, la.wanted - la.applied) for la in todo]
-        n = len(todo)
+        done = f"Applied {len(todo)} edit layer{'s' if len(todo) != 1 else ''}"
         try:
-            _did, missed = change(context, arm, parts, f"Applied {n} edit layer{'s' if n != 1 else ''}")
+            missed, failed = change(self, context, arm, parts, done)
         except Exception as exc:
             self.report({"ERROR"}, f"The layers couldn't be applied, nothing changed: {exc}")
             return {"CANCELLED"}
         for la in todo:
             la.applied_use, la.applied_strength = la.use, la.strength
-        st = context.scene.mfb_expr
-        st.status = f"Applied {n} edit layer{'s' if n != 1 else ''}" + _missed_note(missed)
-        self.report({"WARNING"} if missed else {"INFO"}, st.status)
+        _tell(self, context, done, missed, failed)
         return {"FINISHED"}
 
 
@@ -286,18 +347,20 @@ class MFB_OT_layers_delete(_LayerOp):
         if la is None:
             self.report({"ERROR"}, "Select a layer in the list")
             return {"CANCELLED"}
-        name, missed = la.name, 0
-        if abs(la.applied) > 1e-9:
+        done, name, missed, failed = f"Removed edit layer {la.name}", la.name, 0, ""
+        in_face = abs(la.applied) > 1e-9
+        lost = in_face and la.data is None
+        if lost:                                    # it can't be taken out: the layer only leaves the list
+            done += f": the face keeps its shape, as {_lost([la])}"
+        elif in_face:
             try:
-                _did, missed = change(context, arm, [(la, -la.applied)], f"Removed edit layer {name}")
+                missed, failed = change(self, context, arm, [(la, -la.applied)], done)
             except Exception as exc:
                 self.report({"ERROR"}, f"{name} couldn't be removed, nothing changed: {exc}")
                 return {"CANCELLED"}
-        arm.mfb_layers.remove(arm.mfb_layer_index)
+        _remove(arm, arm.mfb_layer_index)
         arm.mfb_layer_index = min(arm.mfb_layer_index, len(arm.mfb_layers) - 1)
-        st = context.scene.mfb_expr
-        st.status = f"Removed edit layer {name}" + _missed_note(missed)
-        self.report({"WARNING"} if missed else {"INFO"}, st.status)
+        _tell(self, context, done, missed, failed, warn=lost)
         return {"FINISHED"}
 
 
@@ -320,6 +383,14 @@ class MFB_OT_layers_merge(_LayerOp):
             self.report({"ERROR"}, f"{a.name if a.pending else b.name} has changes not applied: click Apply Layers "
                                    f"or Revert first")
             return {"CANCELLED"}
+        none = [la.name for la in (a, b) if abs(la.applied) < 1e-9]
+        them = "them" if len(none) > 1 else "it"
+        why = _lost([a, b]) or (f"{' and '.join(none)} {'are' if len(none) > 1 else 'is'} off or at strength 0, and "
+                                f"merging would lose {them}: switch {them} on, with a strength above 0, and click "
+                                f"Apply Layers first" if none else "")
+        if why:
+            self.report({"ERROR"}, f"Can't merge: {why}")
+            return {"CANCELLED"}
         summed, _n = _sum([(a, a.applied), (b, b.applied)])
         merged = [{"mesh": m, "channel": c, "i": idx, "d": d.ravel()} for (m, c), (idx, d) in summed.items()
                   if len(idx)]
@@ -328,7 +399,7 @@ class MFB_OT_layers_merge(_LayerOp):
         a.name, a.date = name, max(a.date, b.date)
         a.use = a.applied_use = True
         a.strength = a.applied_strength = 1.0
-        arm.mfb_layers.remove(i + 1)
+        _remove(arm, i + 1)
         context.scene.mfb_expr.status = f"Merged into {name}"
         return {"FINISHED"}
 

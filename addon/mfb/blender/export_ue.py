@@ -437,10 +437,11 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     head = not character or any(m.get(PROP_ROLE) == "head" for m in meshes)
     has_head = bool(arm.get("mfb_head_dna"))
     curves = animation and has_head and head
-    if has_head and (dna or character):
+    if head and has_head and (dna or character):
         from .edit_layers import export_warning      # the list says one thing, the working copy another
-        if export_warning(arm):
-            warnings.append(export_warning(arm))
+        waiting = export_warning(arm)
+        if waiting:
+            warnings.append(waiting)
     if curves:
         scene = context.scene
         fs = frame_start if frame_start >= 0 else scene.frame_start

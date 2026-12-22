@@ -149,9 +149,9 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   (the expression's name and the date). Tick a layer off, or set its **Strength** (0 to 2), then
   click **Apply Layers**: the face is what it was before the layers plus each layer that is on.
   **Revert** undoes changes not applied, **Merge Down** joins the selected layer with the next one
-  (the face doesn't change), **X** removes a layer and what it adds. Double-click to rename. Saved
-  in the .blend file; Export to Unreal warns about changes not applied. A sculpt made on top of a
-  layer keeps only what it changed.
+  (the face doesn't change; both must be on, with a strength above 0), **X** removes a layer and what
+  it adds. Double-click to rename. Saved in the .blend file; Export to Unreal warns about changes not
+  applied. A sculpt made on top of a layer keeps only what it changed.
 - **Skin Weights**: weight-paint, then **Apply Skin Weights**.
 - **Joints Matching**: fit joints to the current neutral; copy joint motion between expressions.
 - **Game LOD**: see what each expression still moves (shapes, joints, wrinkle maps) at the level
