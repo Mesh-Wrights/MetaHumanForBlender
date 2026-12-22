@@ -28,6 +28,9 @@ from mathutils.interpolate import poly_3d_calc
 GROOM_VERSION = (1, 5)
 TOOL_NAME = "MetaHuman for Blender - Groom Exporter"
 DEFAULT_RADIUS_M = 0.00005          # used when the hair has no radius attribute (0.1 mm wide)
+# On a node group that shows only a share of the strands in the viewport (Grow Hair, grow.py): its modifiers are
+# turned off while the export reads the hair, so every strand is written.
+SHARE_TAG = "mfb_viewport_share"
 
 
 @dataclass
@@ -231,6 +234,15 @@ def _safe_name(s: str) -> str:
     return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in s) or "groom"
 
 
+def hide_viewport_share(objects) -> list:
+    """Turn off the viewport-share modifiers (SHARE_TAG) of these hair objects; returns them, to turn back on."""
+    mods = [m for o in objects if o is not None and o.type == "CURVES" for m in o.modifiers
+            if m.type == "NODES" and m.show_viewport and m.node_group and m.node_group.get(SHARE_TAG)]
+    for m in mods:
+        m.show_viewport = False
+    return mods
+
+
 def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: ExportOptions) -> ExportReport:
     if not entries:
         raise ValueError("No grooms chosen for export")
@@ -245,6 +257,7 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
     scene = context.scene
     if opts.frame is not None:
         scene.frame_set(opts.frame)
+    shared = hide_viewport_share([e.obj for e in entries])
     depsgraph = context.evaluated_depsgraph_get()
     groom_props = {
         "groom_version_major": GROOM_VERSION[0],
@@ -296,6 +309,8 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
         if result != {"FINISHED"}:
             raise RuntimeError(f"Alembic export failed: {result}")
     finally:
+        for m in shared:
+            m.show_viewport = True
         prev_names = {o.name for o in prev_sel}
         active_name = prev_active.name if prev_active else None
         for o in made:

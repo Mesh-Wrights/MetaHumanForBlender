@@ -9,6 +9,8 @@ The Groom Exporter writes Blender hair to Alembic files that Unreal imports as g
 
 The hair must be **Curves** objects, Blender's hair type (**Add → Curves**, then the hair tools).
 Old particle-system hair and other curve types aren't listed: convert them to Curves first.
+To start new hair on a MetaHuman head from a ready-made scalp, brow or beard region, use
+[**Grow Hair**](grow-hair.md) at the bottom of the panel.
 
 ![The Groom Exporter with numbered steps: 1 the list of hair objects (two layers of long hair and the eyebrows), 2 Group ID and Group Name, 3 Set Group ID and Toggle Guides, 4 File, 5 Export Groom](images/howto/steps/groom.jpg)
 
