@@ -80,6 +80,9 @@ jobs:
       - name: Hidden Skin maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/hidden_skin_core_test.py
+      - name: Nail Maker maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/nail_maker_core_test.py
       - name: Physics Guides maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/groom_guides_core_test.py

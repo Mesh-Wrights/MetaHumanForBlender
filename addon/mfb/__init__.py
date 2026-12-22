@@ -3,6 +3,7 @@
 Brings the MetaHuman workflow to Blender: Character Assembler, Expression
 Editor, Pose Editor, Groom Exporter and Hair Cards, on our own DNA reader/writer and RigLogic.
 """
+from .blender import nail_maker
 
 from .blender import fingers
 from . import groom
@@ -49,3 +50,6 @@ def register():
 def unregister():
     for mod in reversed(_MODULES):
         mod.unregister()
+
+
+_MODULES += (nail_maker,)       # Nail Maker: after ui, whose Character Assembler panel holds its own

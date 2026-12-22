@@ -14,6 +14,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    - [**Ring Fit**](ring-fit.md): slide rings onto a finger, sized and weighted to it.
    - [**Hand Contact Check**](hand-contact-check.md): find where the fingers go into the face, the
      body, the other hand or a prop.
+   - [**Nail Maker**](nail-maker.md): shaped and long nails that follow the fingers and toes, and go
+     to Unreal.
 2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves,
    [import an iPhone Live Link Face recording](face-rig.md#import-a-live-link-face-recording) or
    [lip sync](face-rig.md#import-lip-sync) from a free lip sync tool, and
