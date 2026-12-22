@@ -460,13 +460,6 @@ def _move_roots(arm, fcurves, placed, cm_per_unit: float, frame_start: int) -> N
             fc.update()
 
 
-    from .ctx import window_override
-    path = Path(path)
-    src = armature.animation_data.action if armature.animation_data else None
-    if src is None:
-        raise Refused(f"{armature.name} has no animation of its own (an action): nothing was exported")
-    scene = bpy.context.scene
-    unit_keep = scene.unit_settings.scale_length
 def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int) -> int:
     """Write the rig's own body animation (its action's bone keys) as an FBX Unreal imports as an Animation
     Sequence: the skeleton only, in centimetres as export_character_fbx writes it, every frame from frame_start to
@@ -475,6 +468,13 @@ def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int)
     copy; the scene is left as it was. Returns the number of frames."""
     from mathutils import Matrix
 
+    from .ctx import window_override
+    path = Path(path)
+    src = armature.animation_data.action if armature.animation_data else None
+    if src is None:
+        raise Refused(f"{armature.name} has no animation of its own (an action): nothing was exported")
+    scene = bpy.context.scene
+    unit_keep = scene.unit_settings.scale_length
     range_keep = scene.frame_start, scene.frame_end, scene.frame_current
     cm_per_unit = 100.0 * unit_keep
     coll = bpy.data.collections.new("_mfb_unreal_export")
@@ -486,6 +486,7 @@ def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int)
     made_actions = []
     data = armature.data.copy()
     try:
+        placed = _placements(armature, frame_start, frame_end)
         arm = bpy.data.objects.new("Armature", data)
         arm.name = "Armature"
         coll.objects.link(arm)
@@ -493,7 +494,6 @@ def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int)
         for pb in arm.pose.bones:
             src_pb = armature.pose.bones[pb.name]
             pb.rotation_mode = src_pb.rotation_mode
-        placed = _placements(armature, frame_start, frame_end)
             pb.matrix_basis = Matrix()
         data.transform(Matrix.Scale(cm_per_unit, 4))
         arm.matrix_world = Matrix.LocRotScale(placed[0].translation * cm_per_unit, placed[0].to_quaternion(), None)
@@ -513,6 +513,9 @@ def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int)
                     kp.handle_left.y *= cm_per_unit
                     kp.handle_right.y *= cm_per_unit
                 fc.update()
+        if len(placed) > 1 and fcurves is not None:
+            _move_roots(arm, fcurves, placed, cm_per_unit, frame_start)
+        for fc in fcurves or ():
             if fc.data_path.startswith("pose.bones[") and not fc.data_path.endswith('"]'):
                 channels.append((fc.data_path, fc.array_index))
         # The FBX exporter writes each bone's default transform (what an importer takes for the rest) as the pose
@@ -520,9 +523,6 @@ def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int)
         # track that holds the rest pose, and the frame before Start is current while the file is written.
         rest_act = _rest_action(channels)
         made_actions.append(rest_act)
-        if len(placed) > 1 and fcurves is not None:
-            _move_roots(arm, fcurves, placed, cm_per_unit, frame_start)
-        for fc in fcurves or ():
         ad = arm.animation_data_create()
         for a, s, first, last, extrapolation in ((rest_act, None, frame_start, frame_start, "HOLD"),
                                                  (act, own, frame_start, frame_end, "NOTHING")):
@@ -644,6 +644,24 @@ def _readable(path, what: str, full: bool = False):
         raise Refused(f"Can't read {what} {path} ({type(exc).__name__}: {exc}): nothing was exported") from exc
 
 
+def body_animation_problem(arm) -> str:
+    """Why Body Animation would write something else than what Blender shows: the controls that move the joints over
+    their keys, with the button that bakes them; or ""."""
+    from . import fingers, keying
+    why = keying.controls_problem(arm)
+    if not why and fingers.sides(arm):
+        why = (f"{arm.name} has Finger Controls, which turn the fingers over their own keys: click Bake to Bones in "
+               f"Finger Controls first")
+    return why
+
+
+def face_curves_problem(arm) -> str:
+    """Why the face curves would hold one face on every frame, or "": the Pose Editor holds the face rig still."""
+    if arm.get(rig.PROP_EDITING) == "head":
+        return f"Finish editing the pose in the Pose Editor first: it holds the face of {arm.name} still"
+    return ""
+
+
 def extra_part_meshes(arm, meshes) -> list:
     """The meshes of `meshes` the FBX skins to the rig's extra bones (extra_bones.py): the extra part's."""
     extra = set(rig.extra_bones(arm))
@@ -729,24 +747,6 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     elif joints is not None:
         joints = joints + extras   # Body Only keeps the bones added to the body
     # without a head mesh in the FBX, the head DNA and the face curves have nothing to drive
-def body_animation_problem(arm) -> str:
-    """Why Body Animation would write something else than what Blender shows: the controls that move the joints over
-    their keys, with the button that bakes them; or ""."""
-    from . import fingers, keying
-    why = keying.controls_problem(arm)
-    if not why and fingers.sides(arm):
-        why = (f"{arm.name} has Finger Controls, which turn the fingers over their own keys: click Bake to Bones in "
-               f"Finger Controls first")
-    return why
-
-
-def face_curves_problem(arm) -> str:
-    """Why the face curves would hold one face on every frame, or "": the Pose Editor holds the face rig still."""
-    if arm.get(rig.PROP_EDITING) == "head":
-        return f"Finish editing the pose in the Pose Editor first: it holds the face of {arm.name} still"
-    return ""
-
-
     head = not character or any(m.get(PROP_ROLE) == "head" for m in meshes)
     has_head = bool(arm.get("mfb_head_dna"))
     curves = animation and has_head and head
@@ -761,6 +761,8 @@ def face_curves_problem(arm) -> str:
         why = body_animation_problem(arm)       # before the action: with controls, the animation can be all on them
         if why:                         # the file would hold the keys under the controls, not what plays
             raise Refused(f"Body Animation: {why}, or turn Body Animation off. Nothing was exported")
+        if not (arm.animation_data and arm.animation_data.action):
+            raise Refused(f"Body Animation: {arm.name} has no animation of its own (an action): nothing was exported")
     if curves or body_animation:
         scene = context.scene
         fs = frame_start if frame_start >= 0 else scene.frame_start
@@ -769,6 +771,9 @@ def face_curves_problem(arm) -> str:
             raise Refused(f"End frame {fe} is before Start frame {fs}: nothing was exported")
         if curves and rig.baked(arm):   # the curves are the face controls run through the rig, which a bake holds
             raise Refused(f"{rig.baked_message(arm)}, or turn Face Animation Curves off: nothing was exported")
+        why = face_curves_problem(arm) if curves else ""
+        if why:
+            raise Refused(f"{why}, or turn Face Animation Curves off. Nothing was exported")
     # every DNA file the export reads is read before anything is written
     dnas = {}
     if dna:
@@ -808,6 +813,9 @@ def face_curves_problem(arm) -> str:
             lost = export_character_fbx(p, arm, meshes, joints, strict=True)
             written.append(p.name)
             files.append(p.name)
+        else:
+            warnings.append(f"{name}.fbx wasn't written: every mesh to export is on extra bones, in "
+                            f"{name}_extra_part.fbx")
         for lod, ms in lower.items():
             p = out / f"{name}_LOD{lod}.fbx"
             lost.update(export_character_fbx(p, arm, ms, joints, strict=True))
@@ -825,7 +833,8 @@ def face_curves_problem(arm) -> str:
                 files.append(p.name)
         from . import hidden_skin
         mask = out / f"{name}{hidden_skin.SUFFIX}"
-        masked, why = hidden_skin.export_mask(arm, [*meshes, *part], part_joints or joints, mask, hidden_skin.PB.mm_per_unit(context))
+        masked, why = hidden_skin.export_mask(arm, [*meshes, *part], part_joints or joints, mask,
+                                              hidden_skin.PB.mm_per_unit(context))
         if masked:
             written.append(masked)
             files.append(mask.name)
@@ -846,8 +855,6 @@ def face_curves_problem(arm) -> str:
         p = out / f"{name}_face_curves.json"
         p.write_text(json.dumps(data), encoding="utf-8")
         shutil.copy(UE_SCRIPT, out / UE_SCRIPT.name)
-        if not (arm.animation_data and arm.animation_data.action):
-            raise Refused(f"Body Animation: {arm.name} has no animation of its own (an action): nothing was exported")
         written += [p.name, UE_SCRIPT.name]
         files += [p.name, UE_SCRIPT.name]
     if body_animation:
@@ -856,9 +863,6 @@ def face_curves_problem(arm) -> str:
         written.append(p.name)
         files.append(p.name)
     left = [what for what, on in (("the head DNA", dna), ("the face curves", animation)) if on]
-        why = face_curves_problem(arm) if curves else ""
-        if why:
-            raise Refused(f"{why}, or turn Face Animation Curves off. Nothing was exported")
     if has_head and not head and left:
         warnings.append(f"No head mesh in the FBX: {' and '.join(left)} left out, with nothing to drive")
     elif animation and not has_head:
