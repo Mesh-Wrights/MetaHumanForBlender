@@ -75,6 +75,15 @@ removes it with. Select the whole outfit but its see-through garments, in the re
 Weight Paint, and check cuffs, neckline, waist and see-through parts in other poses. Run it again after
 you reshape a garment: the earlier mark's group stays beside the new one (`MFB Hidden Skin.001`) unless
 **Replace** is ticked.
+**Make Garment LODs** (under Bind to Body): makes `<garment>_LOD1` up to the body's last level (LOD 3 for the
+MetaHuman body) of each selected bound garment, in the character's `<name>_LOD<n>` collection (made and hidden if
+missing). Each copy is reduced by Decimate to a share of the faces (**LOD n Keeps**; by default what the body's own
+levels keep), with **Keep Seams and Borders** holding the vertices on open edges, UV and marked seams and material
+edges where they are. It takes the full garment's weights; a joint the body DNA drops at that level gives its weight
+to the nearest joint above it that stays, then the weights are cut to the level's joints per vertex (**Influences per
+Vertex**, 0: the body DNA's). With **Push Out**, vertices under that level's body (assembled, else from the body DNA)
+go above it by **Gap (mm)**. No shape keys on the copies; making them again replaces them. Export to Unreal writes
+them with **LOD Files**.
 
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on
@@ -294,7 +303,10 @@ targets included, is read before the first file is written: one that can't be re
 nothing written. With Face Animation Curves on, a character without a head gets the warning *No face curves
 written*. Scripts can call
 `export_ue.export_character_fbx(path, rig, meshes, joints=None, *, strict=False)`, with
-`export_ue.export_meshes(rig, scene)` and `export_ue.body_joints(rig)`.
+`export_ue.export_meshes(rig, scene)` and `export_ue.body_joints(rig)`. **LOD Files** writes each lower level
+(garment LODs and the character's LOD meshes) to `<name>_LOD<n>.fbx` and LOD 0 alone to `<name>.fbx`, for **LOD
+Import** in Unreal's skeletal mesh editor (Blender's FBX exporter writes no LOD groups); off, garment LODs are left
+out. A selection brings the selected garments' LODs along.
 
 **Batch Export** (under Export to Unreal) runs the export on a list of .blend files, with the same
 settings, each file's character into a folder of its own in the Output Folder. Add files with **+**, or a

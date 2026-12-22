@@ -45,6 +45,11 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
      - **Skeleton:** **Full** writes every bone of the rig. **Body Only** writes the joints of the
        body DNA, with its hierarchy, and leaves out the face joints (`FACIAL_*`). Weights on face
        joints are dropped: the status bar names each mesh with vertices left without any weight.
+     - **LOD Files:** each lower level of detail in a file of its own, `<name>_LOD1.fbx`,
+       `<name>_LOD2.fbx`…, with the LODs [Make Garment LODs](character-assembler.md#lower-levels-of-detail-for-clothes-make-garment-lods)
+       made and the character's LOD meshes; `<name>.fbx` then holds LOD 0 only. Off: the garment LODs
+       are left out, and the status bar says so
+       ([Clothes with levels of detail](#clothes-with-levels-of-detail)).
    - **Face Animation Curves:** `<name>_face_curves.json`, plus the Unreal script
      `mfb_import_face_curves.py`. **Start** and **End** set the frames; -1 uses the scene's range.
      The curves come from the face rig run on each frame: a baked character must be un-baked first
@@ -109,6 +114,26 @@ clothes made in Blender:
 
 The export works on copies: the clothes in your scene keep their vertex groups, parent and
 modifiers.
+
+## Clothes with levels of detail
+
+Make the clothes' lower levels with [Make Garment LODs](character-assembler.md#lower-levels-of-detail-for-clothes-make-garment-lods)
+first. Then:
+
+1. Click **Export to Unreal** and turn on **LOD Files** (with **Selected Meshes Only** and **Body Only**
+   for clothes on their own, as above: select the garments, and their LODs come with them).
+2. The folder gets `<name>.fbx` with LOD 0 and `<name>_LOD<n>.fbx` for each level.
+3. In Unreal, import `<name>.fbx` as a skeletal mesh as usual.
+4. Open the skeletal mesh. In its details, under **LOD Settings**, use **LOD Import** and pick
+   `<name>_LOD1.fbx` for LOD 1, then the next file for the next level.
+
+Each level file holds the same skeleton as `<name>.fbx`, so Unreal adds it to the same mesh. Blender's
+FBX exporter can't write the LOD groups that Unreal's **Import Mesh LODs** reads from one file, hence a
+file per level.
+
+If you export the whole character with LOD Files on, assemble it with the same LODs as the clothes:
+a level file without a body mesh would give Unreal a level with clothes and no body, and the status
+bar names those levels.
 
 ## Export several characters at once (Batch Export)
 
@@ -254,6 +279,13 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
 ([See the face as the game shows it](expression-poses.md#see-the-face-as-the-game-shows-it)).
 
 ## If something doesn't work
+
+- **"Left out … garment LODs … turn on LOD Files".** The scene has LODs made with Make Garment LODs, and
+  LOD Files is off: `<name>.fbx` holds LOD 0 only. Turn LOD Files on to write the levels.
+- **"No body mesh in LOD 2, LOD 3".** Those level files hold clothes only. Assemble the character with
+  those LODs, or export the clothes on their own (Selected Meshes Only, Body Only).
+- **"LOD Files needs the LOD 0 meshes too".** Only LOD copies were selected: select the garments
+  themselves.
 
 - **"No assembled character found".** Assemble the character with the
   [Character Assembler](character-assembler.md) first.

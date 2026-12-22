@@ -350,6 +350,48 @@ group removes the mark. The export finds the mark by that name, so don't give it
 own: it would be used as the mark. When the group isn't as the tool left it, the export says so beside
 the mask's name.
 
+### Lower levels of detail for clothes: Make Garment LODs
+
+The character's body comes with lower levels of detail (LODs) for a game to show far from the camera.
+**Make Garment LODs** (under **Bind to Body**) makes the same levels for your clothes: lighter copies
+that follow the same joints as that level of the body and stay above it.
+
+1. **Bind the garments** with [Bind to Body](#dress-the-character-bind-to-body) (or a small piece with
+   Bind to Garment), and paint their weights if you want to.
+2. **Select the garments**, in **Object Mode**.
+3. **Click Make Garment LODs** and choose the options:
+   - **Levels**: how many lower levels to make, LOD 1 up to this. At most as many as the body has
+     (the MetaHuman body has LOD 1 to 3).
+   - **LOD 1 Keeps**, **LOD 2 Keeps**…: the share of the garment's faces each level keeps. They start
+     at what the body's own levels keep of its LOD 0 (25%, 11% and 3% for the MetaHuman body).
+   - **Keep Seams and Borders**: the vertices on an open edge (a collar, a hem, a cuff), a UV seam, a
+     seam you marked, or between two materials stay where they are, so the UVs and the edges hold. A
+     garment with many seams then keeps more faces than asked: the status bar says so.
+   - **Influences per Vertex**: joints kept per vertex. 0: what each level of the body allows (8 at
+     LOD 1 and 2, 4 at LOD 3 for the MetaHuman body).
+   - **Push Out**, **Gap (mm)**, **Falloff (mm)**: move the vertices that go under that level's body
+     above it, as [Push Out](#move-the-garment-back-above-the-skin-push-out) does (on by default).
+4. **Click OK.** The status bar gives the triangles of each level and how many vertices were pushed out.
+
+Each copy is named `<garment>_LOD<n>` and goes into the character's collection for that level
+(`<name>_LOD<n>`, made and hidden if the character has none, as the Character Assembler hides the
+levels it doesn't show). It is bound to the rig as the garment is:
+
+- **Fewer faces.** Blender's Decimate reduces a copy of the garment, as its shape keys put it.
+- **The garment's weights.** Each vertex takes the weights of the full garment at its nearest point.
+  A joint that the body drops at that level (the body DNA lists the joints each level keeps) gives
+  its weight to the nearest joint above it that stays, as Unreal does when a level removes bones.
+  Then the weights are cut to the level's number of joints per vertex.
+- **Above that level's body.** A lower body is coarser, so the garment's copy is checked against
+  it: the body of that level if you assembled it, else the one in the body DNA.
+
+Making the LODs of a garment again replaces those made before. The garment itself doesn't change, and
+**Ctrl+Z** takes the copies away. The copies have no shape keys. To change a level, change the garment
+and make its LODs again: an edit to a copy is lost the next time.
+
+[Export to Unreal](export-to-unreal.md#clothes-with-levels-of-detail) writes the copies with **LOD
+Files** on, each level in a file of its own, and leaves them out otherwise.
+
 ## If something doesn't work
 
 - **Assemble is greyed out.** Switch to Object Mode, and make sure **Head** or **Body** is ticked
@@ -525,3 +567,15 @@ the mask's name.
   **Band End**, or mark only the hair with a vertex group (**Hair: Vertex Group**).
 
 Next, animate the face with the [Face Rig](face-rig.md).
+- **"… isn't bound to a character: bind it with Bind to Body first".** Make Garment LODs works on
+  garments with an Armature modifier on a rig that holds an assembled body.
+- **"… is a LOD of …: select the garment itself".** Select the garment the copies were made from: its
+  LODs are made again from it.
+- **"…'s body has 3 lower levels of detail (LOD 1 to 3): make at most 3".** Lower **Levels**.
+- **"… keeps … triangles for … asked".** The garment's seams, borders and material edges hold that
+  many. Turn **Keep Seams and Borders** off to go lower; the UVs can then stretch along the seams.
+- **"The body's lower levels come from its DNA, which differs from the LOD 0 body …".** You changed the
+  body in Blender without its lower levels. Assemble the character with those LODs, so that the copies
+  are checked against the body as it is.
+- **A copy pokes through the body in a pose.** Its weights are cut to fewer joints, as the body's at
+  that level are. Raise **Gap (mm)**, or paint the garment's weights and make the LODs again.
