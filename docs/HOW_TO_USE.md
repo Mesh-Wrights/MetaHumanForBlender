@@ -5,7 +5,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 
 1. [**Character Assembler**](character-assembler.md): bring a MetaHuman into Blender, with a live
    face and body rig.
-2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves.
+2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves, or
+   [import an iPhone Live Link Face recording](face-rig.md#import-a-live-link-face-recording).
 3. **Expression Editor**, one page per tab:
    - [**Neutral Pose**](neutral-pose.md): reshape the face at rest; joints and lower LODs follow.
    - [**Expression Poses**](expression-poses.md): change how each expression moves the face.
@@ -16,8 +17,9 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    - [**Finger Controls**](finger-controls.md): sliders that curl and spread each finger, and make a
      fist.
 5. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
-6. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
-7. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
+6. [**DNA History**](dna-history.md): save versions of a character's DNA and put one back in the scene.
+7. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
+8. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
    animation back to Unreal.
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
@@ -90,10 +92,10 @@ and it tells you about the ones after it.
 ## Where the tools are
 
 - **Sidebar:** in the 3D Viewport press <kbd>N</kbd> and open the **MetaHuman** tab. It has a
-  panel for each tool: Character Assembler, Face Rig, Pose Editor, Expression Editor, Export to
-  Unreal and Groom Exporter. Click a panel's title to expand it.
-- **Top-bar menu:** the **MetaHuman** menu opens the Character Assembler, Expression Editor, Pose
-  Editor and Groom Exporter as floating panels. **Face Rig** and **Export to Unreal** are in the
+  panel for each tool: Character Assembler, Face Rig, Pose Editor, Expression Editor, DNA History,
+  Export to Unreal and Groom Exporter. Click a panel's title to expand it.
+- **Top-bar menu:** the **MetaHuman** menu opens the Character Assembler, Expression Editor, Body
+  Shape, Pose Editor, DNA History and Groom Exporter as floating panels. **Face Rig** and **Export to Unreal** are in the
   sidebar only. The menu also has the built-in guide (**Documentation**), the add-on's licence,
   **Check for Updates** and **About**.
 - **Preferences:** **Edit → Preferences → Add-ons → MetaHuman for Blender** holds the

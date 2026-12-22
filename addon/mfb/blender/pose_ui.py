@@ -10,6 +10,7 @@ import contextlib
 import copy
 import math
 import os
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -204,6 +205,43 @@ def _write_working_copies(items) -> None:
         arm[KIND_PROP[kind]] = str(path)
         _dna_cache[(rig.owner_key(arm), kind)] = (str(path), dna)   # what is in memory is what was just written
         rig.forget(arm, kind)
+
+
+def copy_working_copies(items) -> list[Path]:
+    """New working copies holding the bytes of other DNA files (a DNA History version): for each (armature, kind,
+    file), a copy of the file under the name _new_working_copy gives. All or none, as _write_working_copies. The
+    armatures don't point at them yet: use_working_copies does once the rest of the change has gone through, and
+    discard removes them if it didn't."""
+    paths, parts = [], []
+    try:
+        for arm, kind, src in items:
+            original_key = ORIGINAL_PROP.format(kind=kind)
+            if original_key not in arm:
+                arm[original_key] = arm[KIND_PROP[kind]]
+            paths.append(_new_working_copy(arm, kind))
+            parts.append(_temporary(paths[-1], ".part"))
+            shutil.copyfile(src, parts[-1])
+        for path, part in zip(paths, parts):
+            os.replace(part, path)
+    except BaseException:
+        _discard([*paths, *parts])
+        raise
+    return paths
+
+
+def use_working_copies(items, paths) -> None:
+    """Point each armature of copy_working_copies' `items` at its new working copy: the DNA is read from it again."""
+    global commits
+    commits += 1
+    for (arm, kind, _), path in zip(items, paths):
+        arm[KIND_PROP[kind]] = str(path)
+        forget_dna(arm, kind)
+        rig.forget(arm, kind)
+
+
+def discard(paths) -> None:
+    """Delete working copies nothing points at (copy_working_copies' after a change that failed)."""
+    _discard(paths)
 
 
 _refreshing = False
