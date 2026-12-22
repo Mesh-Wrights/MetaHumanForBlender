@@ -457,6 +457,12 @@ class MFB_PT_face(bpy.types.Panel):
                     col.prop(switch, "mfb_switch", text=label, slider=True)
                 elif obj is not None and rig.PROP_FOLLOW in obj:
                     col.prop(obj, f'["{rig.PROP_FOLLOW}"]', text=label, slider=True)
+            if arm.get("mfb_head_dna"):
+                row = box.row(align=True)
+                row.enabled = span is None                      # a baked character plays its bake
+                op = row.operator("mfb.live_link_face_import", icon="IMPORT")
+                op.armature = arm.name
+                row.operator("mfb.live_link_face_mapping", text="", icon="PRESET")
             row = box.row(align=True)
             row.enabled = bake.in_scene(arm, context.scene)     # a bake plays this scene's frames
             op = row.operator("mfb.bake_rig", icon="REC")
