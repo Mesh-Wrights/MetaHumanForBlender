@@ -1,6 +1,6 @@
 # Clean Up DNA Copies
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Export to Unreal](export-to-unreal.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Export for Other Apps](export-for-other-apps.md).*
 
 Every edit in the Expression Editor, Body Shape or the Pose Editor writes a new working copy of the
 DNA next to the .blend file: `<name>_edit.dna`, then `<name>_edit_2.dna` and so on. A head copy

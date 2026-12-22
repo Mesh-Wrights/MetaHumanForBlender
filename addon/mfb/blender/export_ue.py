@@ -126,12 +126,13 @@ def export_meshes(armature, scene, selected=None) -> tuple[list, list]:
     The rig's mesh children, and the meshes of the scene that an Armature modifier (on in the viewport or in
     renders) deforms with the rig (clothes bound to it but parented elsewhere, or not at all), whatever the
     objects' visibility; never the meshes
-    the Game LOD preview builds, nor a child in no scene (deleted, but still in the file: something points at it, such
+    the Game LOD preview builds, nor the ARKit copies of the head (arkit.py), nor a child in no scene (deleted, but still in the file: something points at it, such
     as a piece bound to it with Bind to Garment). With selected (a list of objects), only those of them; the selected
     meshes the rig doesn't deform are returned second, so the caller can name them.
     """
     def eligible(o):
-        return o.type == "MESH" and not o.get(game_lod.PROP_BUILT) and bool(o.users_scene)
+        return (o.type == "MESH" and not o.get(game_lod.PROP_BUILT) and rig.PROP_ARKIT not in o
+                and bool(o.users_scene))
     meshes = [o for o in armature.children if eligible(o)]
     seen = set(meshes)
     for o in scene.objects:
@@ -207,7 +208,8 @@ def lost_weights(obj, armature, joints) -> int:
     return count
 
 
-def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: bool = False) -> dict[str, int]:
+def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: bool = False,
+                         keep_names: bool = False) -> dict[str, int]:
     """Write the character as Unreal expects it: data in centimetres, no scale on any node, and the
     armature node named "Armature" (Unreal's FBX importers drop that wrapper, so the DNA's own root
     joint becomes the root bone). Works on temporary copies, so the scene is left untouched.
@@ -225,6 +227,9 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
     strict: skin each mesh only through its Armature modifiers on this rig (what Export to Unreal does). Without it,
     a mesh with none keeps its other Armature modifiers, pointed at this rig: a script can pass a prepared copy of
     the rig with the meshes still bound to the original.
+
+    keep_names: the meshes keep their own names in the file (the copies' names would end in .001): the scene's meshes
+    are renamed while it writes, and get their names back after.
 
     Scripted exports may rely on this signature and on export_meshes() and body_joints().
     """
@@ -250,7 +255,7 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
     taken = bpy.data.objects.get("Armature")
     if taken is not None:
         taken.name = "Armature_mfb_hold"
-    copies, datas = [], []
+    copies, datas, held = [], [], []
     try:
         arm = armature.copy()
         arm.data = armature.data.copy()
@@ -285,6 +290,11 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
             shown = eye_mouth_colours(ob.data)             # the Eyes and Mouth Fit Check's colours stay in Blender
             if shown is not None:
                 ob.data.color_attributes.remove(shown)
+            if keep_names:
+                own = src.name
+                src.name = f"{own}_mfb_hold"
+                held.append((src, own))
+                ob.name = own
             report = penetration_colours(ob.data)          # the Penetration Report's colours stay in Blender
             if report is not None:
                 ob.data.color_attributes.remove(report)
@@ -357,6 +367,8 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
         for d in datas:
             (bpy.data.armatures if isinstance(d, bpy.types.Armature) else bpy.data.meshes).remove(d)
         bpy.data.collections.remove(coll)
+        for src, own in held:
+            src.name = own
         if taken is not None:
             taken.name = "Armature"
     return lost

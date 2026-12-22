@@ -186,6 +186,8 @@ Run-Suite "Unreal face curves script" { & $py tests\face_curves_script_test.py }
 Run-Suite "Groom Binding Kit" { & $py tests\groom_binding_core_test.py }
 Run-Suite "Groom Binding Kit (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_groom_binding_test.py -- $arch "$out\groom_binding" }
 Run-Suite "Unreal Check rules" { & $py tests\unreal_check_core_test.py }
+Run-Suite "ARKit Face Shapes maths" { & $py tests\arkit_core_test.py }
+Run-Suite "ARKit Face Shapes (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_arkit_test.py -- $arch "$out\arkit" $tmpl }
 Run-Suite "Send to Unreal link and Unreal script" { & $py tests\unreal_sync_core_test.py }
 Run-Suite "Unreal Check (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_check_test.py -- $arch "$out\unreal_check" $tmpl }
 Run-Suite "Contact Sheet layout" { & $py tests\contact_sheet_core_test.py }

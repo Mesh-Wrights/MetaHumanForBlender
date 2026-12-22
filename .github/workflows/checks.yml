@@ -170,6 +170,9 @@ jobs:
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: ARKit Face Shapes maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/arkit_core_test.py
       - name: Body Game LOD maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/body_lod_core_test.py

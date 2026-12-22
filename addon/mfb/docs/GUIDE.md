@@ -733,7 +733,7 @@ copies: the scene is left unchanged. Every DNA file it reads, the one that names
 targets included, is read before the first file is written: one that can't be read stops the export with
 nothing written. With Face Animation Curves on, a character without a head gets the warning *No face curves
 written*. Scripts can call
-`export_ue.export_character_fbx(path, rig, meshes, joints=None, *, strict=False)`, with
+`export_ue.export_character_fbx(path, rig, meshes, joints=None, *, strict=False, keep_names=False)`, with
 `export_ue.export_meshes(rig, scene)` and `export_ue.body_joints(rig)`. **LOD Files** writes each lower level
 (garment LODs and the character's LOD meshes) to `<name>_LOD<n>.fbx` and LOD 0 alone to `<name>.fbx`, for **LOD
 Import** in Unreal's skeletal mesh editor (Blender's FBX exporter writes no LOD groups); off, garment LODs are left
@@ -780,6 +780,23 @@ no longer has. **Unreal Project** picks the editor by its project (empty: the on
 fills it in). Unreal checks first that no asset in the folder has unsaved changes, and changes nothing if one
 has; it closes asset editors open on what it updates, and saves what it changed. Blender waits on a thread, so
 it stays usable; Esc stops waiting. `ue/mfb_unreal_sync.py` is the script the editor runs.
+
+## Export for Other Apps
+**Make ARKit Shapes** gives a copy of the character's head the 52 ARKit shape keys (Basis, then Apple's
+ARFaceAnchor.BlendShapeLocation names: `eyeBlinkLeft` … `tongueOut`), for engines and apps that don't run
+RigLogic. Each shape poses the face controls our own mapping gives it (the Live Link Face table) through the
+add-on's RigLogic at the chosen **LOD**, from the head's working DNA, and keeps the blend shapes and the face
+joints' moves together (skinned linearly, as the Armature modifier does). Left and Right are the face's own sides.
+`mouthClose` is what the lips-together controls add to `jawOpen`, as ARKit uses it. One mesh per part of that LOD
+(head, teeth, eyes, eyelashes; **Helper Meshes** adds saliva, eye shell, eye edge and cartilage) goes into the
+collection `<rig> ARKit`, parented and skinned to the rig, the face joints' weights given to the head: the copy
+follows the neck and the head, its face only its shape keys. The face rig and Export to Unreal leave it alone. A
+character that has copies is refused (delete them first, so sculpted fixes aren't lost). **Export ARKit FBX** writes
+the copies (with **With Body**, the visible body and clothes too) in centimetres, Y up, the skeleton at rest without
+face joints, the meshes under their Blender names; the scene is left unchanged. Shapes bake turns into straight
+lines (the jaw and eyes at half way), and wrinkle maps and the neck correctives of a head turn don't come along. Use
+it under the MetaHuman licence terms that apply to you.
+
 ## Clean Up DNA Copies
 Lists the DNA files of a folder (empty: the open file's) with the .blend files that use them. **Scan**
 reads every .blend file and backup (`.blend1`, ...) in the folder, and in its sub-folders with **Read
