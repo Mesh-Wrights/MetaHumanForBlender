@@ -22,7 +22,8 @@ Assembler**, then **Bind to Body**, then **Hand Contact Check**. Work in **Objec
      - **Face**: the head mesh (the face, the scalp, the ears and the neck).
      - **Body**: the body, without the forearm each hand belongs to.
      - **Other Hand**: each hand against the other.
-     - **Props**: each selected mesh that isn't the character's.
+     - **Props**: each selected mesh that isn't the character's. A sculpt copy a tool made (Hand
+       Detail's, a clothing corrective's) isn't a prop.
    - **Frame Range**: check each frame from **Start** to **End**, every **Step** frames, as the
      animation poses it. It starts on the frame range of the rig's action, or of the scene. Off: the
      current frame only, as it shows, changes you haven't keyed included.

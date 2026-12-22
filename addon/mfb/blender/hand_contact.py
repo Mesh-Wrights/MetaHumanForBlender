@@ -21,6 +21,7 @@ from mathutils.bvhtree import BVHTree
 from . import bind
 from . import meshio as MIO
 from . import penetration as PB
+from . import rig
 from ..core import hand_contact as H
 from ..core import penetration as P
 
@@ -64,10 +65,18 @@ def hands_of(arm, body) -> H.Hands:
     return hands
 
 
+def _is_working_copy(obj) -> bool:
+    """A copy of the character or its clothes that a tool made to sculpt or export: it lies on the hands, and is no
+    prop."""
+    from . import clothing_correctives, game_lod, hand_correctives_ui, hand_detail, wrinkle_baker
+    return any(p in obj for p in (hand_detail.PROP_SCULPT, clothing_correctives.PROP_COPY, game_lod.SCULPT,
+                                  hand_correctives_ui.PROP_SCULPT_RIG, wrinkle_baker.PROP_SCULPT, rig.PROP_ARKIT))
+
+
 def props_of(context, arm, skins) -> list:
-    """The selected meshes that aren't the character's: the props."""
+    """The selected meshes that aren't the character's, nor the copies its tools work on: the props."""
     return [o for o in context.selected_objects if o.type == "MESH" and o not in skins and len(o.data.vertices)
-            and not bind._is_character_mesh(o)]
+            and not bind._is_character_mesh(o) and not _is_working_copy(o)]
 
 
 # ---------------------------------------------------------------- measuring
