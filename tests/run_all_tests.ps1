@@ -101,3 +101,5 @@ Run-Suite "Batch Export (window)" { & $blender -b --factory-startup --python-exi
 Run-Suite "Unreal face curves script" { & $py tests\face_curves_script_test.py }
 Run-Suite "Unreal Check rules" { & $py tests\unreal_check_core_test.py }
 Run-Suite "Unreal Check (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_check_test.py -- $arch "$out\unreal_check" $tmpl }
+Run-Suite "Pose Stress Test maths" { & $py tests\stress_core_test.py $tmpl "$arch\SKM_Body.dna" }
+Run-Suite "Pose Stress Test (Blender)" { & $blender -b --factory-startup --python tests\blender_stress_test.py -- $tmpl "$arch\SKM_Body.dna" "$out\stress" }
