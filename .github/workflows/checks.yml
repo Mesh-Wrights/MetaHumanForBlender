@@ -101,6 +101,9 @@ jobs:
       - name: Fit Report maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/fit_core_test.py
+      - name: Character Blend maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/blend_core_test.py
       - name: Body Shape maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/body_core_test.py

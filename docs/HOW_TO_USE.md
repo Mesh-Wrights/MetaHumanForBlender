@@ -32,6 +32,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
    - [**Skin Weights**](skin-weights.md): paint how much each face joint moves the skin.
    - [**Joints Matching**](joints-matching.md): fit the joints to the face, and copy joint motion
      between expressions.
+   - [**Character Blend**](character-blend.md): mix two or more MetaHumans' faces, region by
+     region.
 4. [**Photo Match**](photo-match.md): line up a camera with each photo of a person, to sculpt
    their likeness on the head.
 5. [**Body Shape**](body-shape.md): reshape the body, or take it from another mesh; the limbs' joints and the lower LODs follow.

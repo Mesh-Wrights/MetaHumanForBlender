@@ -310,6 +310,14 @@ gives the old materials, slots, faces' slots and UV maps back, also after saving
   last bake. Wrinkle maps show at LOD 0 and 1 only.
 - **Skin Weights**: weight-paint, then **Apply Skin Weights**.
 - **Joints Matching**: fit joints to the current neutral; copy joint motion between expressions.
+- **Character Blend** (under Expression Editor): mixes other characters' faces into the Head Rig's,
+  with a mix per region (head shape, jaw, mouth, nose, eyes) that fades into the next (**Soft
+  Edges**). The others are head rigs of the same MetaHuman version; their neutral comes from their
+  DNA, lined up with the base at the neck. **Preview** shows the blend on the head's Basis, **Back
+  to Base** takes it off, **Apply Blend** makes it the neutral as Neutral From Mesh does, with the
+  Neutral Pose tab's Match Joints, Update Lower LODs, Eyes and Teeth Follow and Neck. The base
+  keeps its own expressions. **Regions to Vertex Groups** puts the regions in `MFB Blend <Region>`
+  vertex groups on the head; while one exists, the blend uses its painted weights.
 - **Game LOD**: see what each expression still moves (shapes, joints, wrinkle maps) at the level
   of detail the game shows, and **Preview** the face at that level. Sculpting, and changing the
   head's DNA or exporting geometry in the Pose Editor, end the preview.
