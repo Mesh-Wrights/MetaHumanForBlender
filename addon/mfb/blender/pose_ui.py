@@ -672,15 +672,17 @@ class MFB_OT_pose_rename(_PoseOp):
 
 
 class MFB_OT_pose_delete(_PoseOp):
-    """Delete the selected pose and its correction"""
+    """Delete the selected pose and its correction. A pose other solvers use too stays with them"""
     bl_idname = "mfb.pose_delete"
     bl_label = "Delete Pose"
 
     def execute(self, context):
         st, arm, dna = self.ctx(context)
         pose = st.poses[st.pose_index]
-        E.remove_pose(dna, pose.index)
-        commit(context, f"Deleted pose {pose.name}")
+        others = [i for i in E.pose_solvers(dna, pose.index) if i != st.solver_index]
+        E.remove_pose(dna, pose.index, st.solver_index)
+        commit(context, f"Took pose {pose.name} out of this solver: {len(others)} others keep it" if others
+               else f"Deleted pose {pose.name}")
         return {"FINISHED"}
 
 
@@ -756,7 +758,7 @@ class MFB_OT_pose_mirror(_PoseOp):
         existing = [p.name for p in dna.rbf.poses]
         scale = dna.rbf.poses[pose.index].scale         # read first: removing a pose before it moves its index
         if mirror_pose in existing:
-            E.remove_pose(dna, existing.index(mirror_pose))
+            E.remove_pose(dna, existing.index(mirror_pose), msi)
             msi = E.solver_index(dna, mirror_solver)
         E.add_pose(dna, msi, mirror_pose, target, deltas, scale=scale)
         commit(context, f"Mirrored {pose.name} to {mirror_pose} on {mirror_solver}")

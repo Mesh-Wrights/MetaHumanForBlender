@@ -285,17 +285,30 @@ def add_pose(dna: DNA, si: int, name: str, target: np.ndarray, deltas: dict[int,
     return pi
 
 
-def remove_pose(dna: DNA, pi: int) -> None:
+def pose_solvers(dna: DNA, pi: int) -> list[int]:
+    """The solvers that use a pose. Most have poses of their own, but the solvers of a MetaHuman body share `default`."""
+    return [i for i, s in enumerate(dna.rbf.solvers) if pi in s.pose_indices]
+
+
+def _take_out(dna: DNA, si: int, pi: int) -> None:
+    """Take a pose, and its target, out of one solver. The pose itself stays."""
+    s = dna.rbf.solvers[si]
+    pos = np.nonzero(s.pose_indices == pi)[0]
+    if len(pos):
+        s.raw_control_values = np.delete(solver_targets(dna, si), pos[0], axis=0).ravel()
+        s.pose_indices = np.delete(s.pose_indices, pos[0])
+
+
+def remove_pose(dna: DNA, pi: int, si: int | None = None) -> None:
+    """Remove a pose with its correction. With a solver `si`: from that one, and altogether only when no other solver
+    uses it."""
     ensure_rbf_layers(dna)
+    if si is not None and any(other != si for other in pose_solvers(dna, pi)):
+        _take_out(dna, si, pi)
+        return
     control = pose_control(dna, pi, create=False)
-    for s in dna.rbf.solvers:
-        pos = np.nonzero(s.pose_indices == pi)[0]
-        if len(pos):
-            k = max(len(s.raw_control_indices), 1)
-            t = solver_targets(dna, dna.rbf.solvers.index(s))
-            t = np.delete(t, pos[0], axis=0)
-            s.raw_control_values = t.ravel()
-            s.pose_indices = np.delete(s.pose_indices, pos[0])
+    for i, s in enumerate(dna.rbf.solvers):
+        _take_out(dna, i, pi)
         s.pose_indices = np.array([p - 1 if p > pi else p for p in s.pose_indices], np.uint16)
     del dna.rbf.poses[pi]
     del dna.rbf_ext.poses[pi]
@@ -336,8 +349,9 @@ def add_solver(dna: DNA, name: str, driver_joints: list[str], *, solver_type=1, 
 
 
 def remove_solver(dna: DNA, si: int) -> None:
+    """Remove a solver and the poses only it uses."""
     for pi in sorted((int(p) for p in dna.rbf.solvers[si].pose_indices), reverse=True):
-        remove_pose(dna, pi)
+        remove_pose(dna, pi, si)
     del dna.rbf.solvers[si]
     lods = dna.rbf.lod_solvers
     lods.indices = [np.array([i - 1 if i > si else i for i in row if i != si], np.uint16) for row in lods.indices]
