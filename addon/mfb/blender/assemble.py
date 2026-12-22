@@ -37,6 +37,7 @@ class AssembleOptions:
     materials: bool = True
     lights: bool = False
     body_rig: bool = True
+    unreal_look: bool = False                   # with materials: show the Unreal Look (look.py) at once
 
 
 @dataclass
@@ -269,6 +270,9 @@ def assemble(opts: AssembleOptions) -> dict:
     if opts.materials:
         head_maps = head.definition.animated_map_names if head else []
         result["materials"] = materials.apply_materials(result["meshes"], opts.textures, name, head_maps)
+        if opts.unreal_look:
+            from . import look                      # it reads the character this builds
+            look.turn_on(root, scene)
     if opts.lights:
         target = armatures["head"].matrix_world @ armatures["head"].data.bones[0].head_local             if head else (0.0, 0.0, 1.5)
         face_root = armatures.get("head") and armatures["head"].data.bones.get(rig.FACE_ROOT)

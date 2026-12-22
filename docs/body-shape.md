@@ -1,6 +1,6 @@
 # Body Shape
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Joints Matching](joints-matching.md). Next: [Body Motion Retarget](motion-retarget.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Photo Match](photo-match.md). Next: [Body Motion Retarget](motion-retarget.md).*
 
 Body Shape gives your character the body you resculpted in Blender, or one from another mesh with
 the body's topology: thicker or thinner anywhere, longer or shorter arms, hands, legs and feet. The joints of the limbs move with the new shape, so

@@ -1,6 +1,6 @@
 # Body Motion Retarget
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Body Shape](body-shape.md). Next: [Pose Editor](pose-editor.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Body Shape](body-shape.md). Next: [Hand Poses](hand-poses.md).*
 
 Body Motion Retarget plays a ready-made body animation on your character: a Mixamo clip, a BVH file,
 or a mocap suit's export. It copies the motion of the clip's armature onto the MetaHuman body,
