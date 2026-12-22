@@ -457,8 +457,7 @@ def unedited_body():
 
 
 def neck_seam_normals():
-    was = {k: read_dna(arch / f"SKM_{'Face' if k == 'head' else 'Body'}.dna", blend_shapes=False)
-           for k in ("head", "body")}
+    was = {"head": read_dna(arch / "SKM_Face.dna"), "body": read_dna(arch / "SKM_Body.dna")}
     space = {k: Space.for_dna(d) for k, d in was.items()}
     mesh = {k: was[k].definition.mesh_names.index(f"{k}_lod0_mesh") for k in was}
     m = {k: was[k].meshes[mesh[k]] for k in was}

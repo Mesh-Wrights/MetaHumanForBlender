@@ -220,6 +220,10 @@ if len(args) > 2:
         return all(n in b and a[n].keys() == b[n].keys() and all(np.allclose(a[n][j], b[n][j]) for j in a[n])
                    for n in a if n not in skip)
 
+    def renamed_poses(a, b):
+        return {b.rbf.poses[i].name: a.rbf.poses[j].name for i, j in K._match(a, b)[1].items()
+                if b.rbf.poses[i].name != a.rbf.poses[j].name}
+
     last = len(body.rbf.poses) - 1
     mpi = next(i for i, p in enumerate(body.rbf_ext.poses) if i < last - 1
                and any(E.joint_column(body, int(c)) for c in p.output_control_indices))
@@ -234,7 +238,7 @@ if len(args) > 2:
     E.add_pose(mirrored, si, name, target,
                {j: v + (0.25 if j == j0 else 0.0) for j, v in col.items()})
     check("Mirror over a pose that isn't the last: no pose taken for a renamed one",
-          K._renamed_poses(body, mirrored) == {}, str(K._renamed_poses(body, mirrored)))
+          renamed_poses(body, mirrored) == {}, str(renamed_poses(body, mirrored)))
     edits, notes = K.find_edits(body, mirrored, bnew)
     check("... only the mirrored pose is an edit, the poses after it in the list aren't",
           [e.label for e in edits if e.kind == K.EXPRESSION] == [f"Pose: {name}"], str([e.label for e in edits]))
@@ -250,7 +254,7 @@ if len(args) > 2:
     E.add_pose(gone, si, "my_new_pose", other_target, {j0: np.full(E.ATTRS, 0.5)})
     edits, notes = K.find_edits(body, gone, bnew)
     check("a pose removed and another made: no rename, both named as not carried",
-          K._renamed_poses(body, gone) == {} and not any(e.kind == K.EXPRESSION for e in edits)
+          renamed_poses(body, gone) == {} and not any(e.kind == K.EXPRESSION for e in edits)
           and any("removed" in n and name in n for n in notes) and any("my_new_pose" in n for n in notes),
           str([e.label for e in edits]) + str(notes))
     res, _ = K.reapply(body, gone, bnew, [e.id for e in edits])

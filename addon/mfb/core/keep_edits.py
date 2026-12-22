@@ -231,12 +231,6 @@ def _match(original: DNA, edited: DNA) -> tuple[dict[int, int], dict[int, int]]:
     return solvers, _match_poses(original, edited, solvers)
 
 
-def _renamed_poses(original: DNA, edited: DNA) -> dict[str, str]:
-    """{edited name: original name} of the RBF poses renamed in Blender."""
-    return {edited.rbf.poses[i].name: original.rbf.poses[j].name for i, j in _match(original, edited)[1].items()
-            if edited.rbf.poses[i].name != original.rbf.poses[j].name}
-
-
 def _edited_names(original: DNA, edited: DNA, poses: dict[int, int]) -> dict[int, str]:
     """{RBF pose index of the working copy: its name in the original}, or one the original doesn't use."""
     if not edited.rbf:
