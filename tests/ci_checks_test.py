@@ -7,6 +7,7 @@ Needs git and no Epic data. Builds small repositories in a temporary folder and 
   core/ or dna/ fails the static check, wherever the
   statement is, and a docstring or comment that mentions bpy doesn't;
 - a tracked .dna / .uasset / .ma / .mb file, in any case, fails it;
+- a page or an add-on text that says body animation doesn't go to Unreal fails it, also over two lines;
 - a suite that exits 0 after a failed check, exits non-zero after a pass, prints no pass at all, or prints a
   traceback fails the suite runner, and a clean run passes.
 """
@@ -93,6 +94,19 @@ check("a module whose name only starts like a Blender module or mfb.blender pass
 root = repo({**CLEAN, "addon/mfb/core/other.py": "from .. import dna\nfrom ..dna import writer\n"})
 check("an import of mfb.dna from core passes", ci_static_checks.pure_violations(root) == [],
       ci_static_checks.pure_violations(root))
+
+# --- body animation goes to Unreal: nothing may say it doesn't
+for name, text, line in (("docs/a.md", "# A\n\n- **Body animation doesn't\n  reach Unreal yet.** More.\n", 3),
+                         ("README.md", "[Export](docs/a.md) goes without the body's animation.\n", 1),
+                         ("addon/mfb/blender/panel.py",
+                          'A = 1\nB = ("Body animation isn\'t "\n     "sent to Unreal yet")\n', 2)):
+    found = ci_static_checks.stale_claims(repo({**CLEAN, name: text}))
+    check(f"{name} saying body animation doesn't go to Unreal fails the check", len(found) == 1
+          and found[0].startswith(f"{name}:{line}:"), found)
+found = ci_static_checks.stale_claims(repo({**CLEAN, "docs/a.md": "Export writes body animation to Unreal. The export "
+                                            "refuses Body Animation while the controls are on, and the board's knobs "
+                                            "don't go to Unreal.\n"}))
+check("a page that says it does, and when it is refused, passes", found == [], found)
 
 # --- the Epic file check
 root = repo(CLEAN)

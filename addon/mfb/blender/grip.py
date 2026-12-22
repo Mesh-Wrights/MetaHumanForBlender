@@ -9,7 +9,8 @@ measured again on the body as Blender shows it: what the report gives is that.
 Grip records the hand's pose before (`mfb_grip` on the armature, per hand), so Release gives it back, and a second
 Grip on the same hand starts from it. Parent Prop to Hand makes the prop a child of the hand bone, where it is;
 Release gives it its parent back, where it is then. Key keys the finger joints at the current frame (Grip and
-Release), so the grip plays in an animation.
+Release), so the grip plays in an animation. A parent can't be keyed: with Key, the prop follows the hand by a Child
+Of constraint instead, whose influence is keyed from the Grip's frame to the Release's (_hold and _let_go).
 """
 from __future__ import annotations
 
@@ -21,11 +22,13 @@ from mathutils.bvhtree import BVHTree
 
 from ..core import grip as C
 from ..core import penetration as P
-from . import fit_report, penetration, rig
+from . import fit_report, keying, penetration, rig
 from . import meshio as MIO
 from .build import PROP_ROLE
 
 PROP_GRIP = "mfb_grip"      # armature: {side: {"pose": {joint: 16 floats}, "prop", "parented", "parent", ...}}
+#                             held with keys: "hold" (its constraint), "start" (frame), "placed" (_key_place)
+HOLD = "MFB Grip"           # name of the Child Of constraint a prop held with keys follows the hand by
 FAR_MM = 200.0              # a vertex further than this from the prop is this far, as far as closing goes
 SETTLE_MM = 0.1             # a finger the body rig takes further than this past the gap opens back to it
 SETTLE_STEPS = 12           # ... halving the turn back that many times
@@ -59,7 +62,8 @@ class MFB_GripState(bpy.types.PropertyGroup):
                        description="How far the skin stops from the prop's surface, in millimetres")
     parent: BoolProperty(name="Parent Prop to Hand", default=False,
                          description="Make the prop a child of the hand bone, where it is, so it moves with the hand. "
-                                     "Release gives it its parent back")
+                                     "Release gives it its parent back. With Key on, a keyed constraint holds it "
+                                     "instead, from the Grip's frame to the Release's")
     key: BoolProperty(name="Key", default=False,
                       description="Key the finger joints at the current frame, on Grip and on Release")
     status: StringProperty()
@@ -91,6 +95,13 @@ def pick(context):
     return arm, props[0]
 
 
+def _check_keys(arm, prop=None) -> None:
+    """Raise Refused when the fingers, or the prop when it is held with keys, can't be keyed now."""
+    why = keying.action_problem(arm, strips=False) or (keying.action_problem(prop, strips=False) if prop else "")
+    if why:
+        raise Refused(why)
+
+
 def _check(context, arm, prop) -> None:
     """Raise Refused when the grip can't be made now."""
     if rig.baked(arm):
@@ -99,6 +110,8 @@ def _check(context, arm, prop) -> None:
         raise Refused(f"Finish editing the pose of {arm.name} in the Pose Editor first")
     if context.mode not in ("OBJECT", "POSE"):
         raise Refused("Go back to Object Mode or Pose Mode first")
+    if _st(context).key:
+        _check_keys(arm, prop if _st(context).parent else None)
     for obj in (arm, prop):
         hidden = fit_report.not_shown(context, obj)
         if hidden:
@@ -219,7 +232,8 @@ class Hand:
         self.aw = np.array(arm.matrix_world, np.float64)
 
     def finger(self, finger: str) -> tuple:
-        """(core.grip.Finger, its vertex numbers, its joints) of a finger now. Raises Refused."""
+        """(core.grip.Finger, its vertex numbers, its joints, the axis to turn() each joint about) of a finger now.
+        Raises Refused."""
         joints = C.chain(finger, self.side)
         pbs = [self.arm.pose.bones[j] for j in joints]
         under = [_under(self.arm, j) for j in joints]
@@ -245,17 +259,19 @@ class Hand:
         axes = np.array([C.local_axis(np.array(pb.bone.matrix_local), self.bend[finger]) for pb in pbs])
         limits, opens = [], []
         for pb, axis, most, back in zip(pbs, axes, C.LIMIT_DEGREES[finger], C.OPEN_DEGREES[finger]):
-            done = C.twist(tuple(pb.matrix_basis.to_quaternion()), axis)
+            done = C.twist(tuple(rig.joint_rotation(self.arm, pb)), axis)
             limits.append(max(np.radians(most) - done, 0.0))
             opens.append(min(-np.radians(back) - done, 0.0))
         fg = C.Finger(frames, axes, wp, limits, opens)
         keep = fg.moved[:, 0] >= C.FINGER_SHARE
         fg.points, fg.segment, fg.moved = fg.points[keep], fg.segment[keep], fg.moved[keep]
-        return fg, rows[keep], joints
+        # Finger Controls turn the joint after its own rotation: its own axis is the one that comes out as `axis`
+        own = [axis if (add := rig.added_turn(pb)) is None else np.array(add) @ axis for pb, axis in zip(pbs, axes)]
+        return fg, rows[keep], joints, own
 
 
 def turn(pb, axis, radians: float) -> None:
-    """Turn a pose bone by `radians` about `axis` of its own frame, after its own rotation."""
+    """Turn a pose bone by `radians` about `axis` of its own frame, after its own rotation (Hand.finger's axis)."""
     pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(float(radians), 4, Vector(axis))
 
 
@@ -340,18 +356,123 @@ def _unparent(context, prop, was) -> None:
     prop.matrix_world = world
 
 
+def _put_key(owner, path: str, frame: int, constant: bool = False) -> list[tuple]:
+    """Key a property of an object or of its constraint. Returns the (data path, index) that had no key there."""
+    obj = owner.id_data
+    full = owner.path_from_id(path)
+
+    def there():
+        ad = obj.animation_data
+        curves = rig.slot_fcurves(ad.action, getattr(ad, "action_slot", None)) if ad is not None else None
+        return {(fc.data_path, fc.array_index): k for fc in curves or () if fc.data_path == full
+                for k in fc.keyframe_points if abs(k.co[0] - frame) < 0.5}
+    before = set(there())
+    owner.keyframe_insert(path, frame=frame)
+    keys = there()
+    if constant:
+        for k in keys.values():
+            k.interpolation = "CONSTANT"
+    return [k for k in keys if k not in before]
+
+
+def _drop_keys(obj, keys, frame=None) -> None:
+    """Remove the keys at `frame` (all of them by default) of an object's curves `keys` ((data path, index)), and a
+    curve left without any."""
+    ad = obj.animation_data
+    curves = rig.slot_fcurves(ad.action, getattr(ad, "action_slot", None)) if ad is not None else None
+    for fc in [fc for fc in curves or () if (fc.data_path, fc.array_index) in keys]:
+        for k in [k for k in fc.keyframe_points if frame is not None and abs(k.co[0] - frame) < 0.5]:
+            fc.keyframe_points.remove(k)
+        if frame is None or not len(fc.keyframe_points):
+            curves.remove(fc)
+
+
+def _key_place(prop, frame: int, constant: bool = False) -> list[tuple]:
+    """Key where the prop is by itself. Returns the curves that had no key there."""
+    rotation = {"QUATERNION": "rotation_quaternion", "AXIS_ANGLE": "rotation_axis_angle"}.get(prop.rotation_mode,
+                                                                                            "rotation_euler")
+    return [k for path in ("location", rotation, "scale") for k in _put_key(prop, path, frame, constant)]
+
+
+def _moves_itself(prop, frame: int) -> str:
+    """What moves the prop after `frame` besides a hand: a parent (or the parent's own) that is animated or
+    constrained, or its own later keys; or ""."""
+    up = prop.parent
+    while up is not None:
+        if up.animation_data is not None or len(up.constraints) or up.type == "ARMATURE":
+            return f"its parent {prop.parent.name}"
+        up = up.parent
+    ad = prop.animation_data
+    curves = rig.slot_fcurves(ad.action, getattr(ad, "action_slot", None)) if ad is not None else None
+    later = any(fc.data_path.startswith(("location", "rotation", "scale")) and fc.range()[1] > frame + 0.5
+                for fc in curves or ())
+    return "its own later keys" if later else ""
+
+
+def _hold(context, prop, arm, side, frame: int) -> dict:
+    """Make the prop follow the hand bone from `frame` on, where it is: a Child Of constraint, its influence keyed 0
+    the frame before and 1 here. Its own place is keyed too, and stays until its next key: it is where the prop goes
+    on from. What to record."""
+    con = prop.constraints.new("CHILD_OF")
+    con.name = f"{HOLD} {LABELS[side]} hand"
+    con.target, con.subtarget = arm, C.hand(side)
+    con.inverse_matrix = (arm.matrix_world @ arm.pose.bones[C.hand(side)].matrix).inverted()
+    placed = _key_place(prop, frame, constant=True)
+    for f, value in ((frame - 1, 0.0), (frame, 1.0)):
+        con.influence = value
+        _put_key(con, "influence", f, constant=True)
+    context.view_layer.update()
+    return {"hold": con.name, "start": frame, "placed": "\n".join(f"{i} {path}" for path, i in placed)}
+
+
+def _let_go(context, prop, rec, frame: int) -> None:
+    """End a hold (_hold's record) at `frame`: the prop stays where the hand has it then. At or before the frame it
+    began, the hold goes as if it never was."""
+    con = prop.constraints.get(rec["hold"])
+    if con is None:                             # removed by hand
+        return
+    world = prop.matrix_world.copy()
+    ended = frame > rec["start"]
+    if ended:
+        con.influence = 0.0
+        _put_key(con, "influence", frame, constant=True)
+    else:
+        _drop_keys(prop, {(con.path_from_id("influence"), 0)})
+        prop.constraints.remove(con)
+        placed = (row.partition(" ") for row in rec.get("placed", "").splitlines())
+        _drop_keys(prop, {(path, int(i)) for i, _, path in placed}, rec["start"])
+    context.view_layer.update()
+    prop.matrix_world = world
+    if ended:
+        _key_place(prop, frame)
+    context.view_layer.update()
+
+
+def _free(context, arm, side, rec, frame: int) -> bool:
+    """Take the prop of a hand's record off the hand, by keys when it is held with them. Whether it was on it."""
+    prop = rec.get("prop")
+    if prop is None:
+        return False
+    if rec.get("hold"):
+        _let_go(context, prop, rec, frame)
+    elif rec.get("parented") and prop.parent == arm and prop.parent_bone == C.hand(side):
+        _unparent(context, prop, rec)
+    else:
+        return False
+    return True
+
+
 def release(context, arm, side) -> list[str]:
     """Give a hand the pose it had before its grip, and the prop its parent: what was done, for the report. Nothing
     without a grip on that hand."""
     record = arm.get(PROP_GRIP)
     if record is None or side not in record.keys():
         return []
-    rec = record[side]
+    rec = record[side].to_dict()
     _set_pose(arm, {j: list(v) for j, v in rec["pose"].items()})
     done = [f"opened the {LABELS[side]} hand"]
     prop = rec.get("prop")
-    if rec.get("parented") and prop is not None and prop.parent == arm and prop.parent_bone == C.hand(side):
-        _unparent(context, prop, {k: rec.get(k) for k in ("parent", "parent_type", "parent_bone")})
+    if _free(context, arm, side, rec, context.scene.frame_current):
         done.append(f"{prop.name} let go")
     del record[side]
     if not record.keys():
@@ -436,10 +557,10 @@ def grip(op, context) -> set:
             _update(context, arm)
         hand = Hand(context, arm, body, side)
         for i, f in enumerate(fingers):
-            fg, rows, joints = hand.finger(f)
+            fg, rows, joints, axes = hand.finger(f)
             closed = C.close(fg, surface.signed, st.gap / mm, mm)
-            results[f] = (closed, rows[fg.segment >= 0], fg.segment[fg.segment >= 0], joints, fg.axes, fg.opens)
-            for j, axis, a in zip(joints, fg.axes, closed.angles):
+            results[f] = (closed, rows[fg.segment >= 0], fg.segment[fg.segment >= 0], joints, axes, fg.opens)
+            for j, axis, a in zip(joints, axes, closed.angles):
                 if a:
                     turn(arm.pose.bones[j], axis, a)
             wm.progress_update(i + 1)
@@ -456,17 +577,26 @@ def grip(op, context) -> set:
         wm.progress_end()
 
     rec = {"pose": before, "prop": prop, "parented": False}
-    was = held.get("prop") if held is not None and held.get("parented") else None
-    if was is not None and was != prop:         # another prop: the one held before gets its parent back
-        if was.parent == arm and was.parent_bone == C.hand(side):
-            _unparent(context, was, held)
-    elif was is not None:
-        rec.update({k: held.get(k) for k in ("parented", "parent", "parent_type", "parent_bone")})
-    if st.parent and not (prop.parent == arm and prop.parent_bone == C.hand(side)):
+    frame, by_key = context.scene.frame_current, st.parent and st.key
+    other = {s: record[s].to_dict() for s in (record.keys() if record is not None else ()) if s != side}
+    if held is not None:
+        if held.get("prop") != prop or by_key:  # another prop, or held anew from here: the one before is let go
+            _free(context, arm, side, held, frame)
+        else:
+            rec.update({k: held.get(k) for k in ("parented", "parent", "parent_type", "parent_bone", "hold", "start",
+                                                 "placed")})
+    for s, r in other.items():                  # the prop goes from the other hand to this one
+        if st.parent and r.get("prop") == prop and (by_key or r.get("hold")) and _free(context, arm, s, r, frame):
+            other[s] = {"pose": r["pose"], "prop": prop, "parented": False}
+    on_hand = prop.parent == arm and prop.parent_bone == C.hand(side)
+    if by_key and not on_hand:
+        moving = _moves_itself(prop, frame)     # before the hold keys its place
+        rec.update(_hold(context, prop, arm, side, frame))
+        if moving:
+            op.report({"WARNING"}, f"{prop.name} also moves by {moving}, which adds to the hand's while it holds it")
+    elif st.parent and not on_hand and not rec.get("hold"):
         rec.update(_parent(context, prop, arm, side), parented=True)
-    record = arm.get(PROP_GRIP)
-    arm[PROP_GRIP] = {**({k: record[k] for k in record.keys() if k != side} if record is not None else {}),
-                      side: {k: v for k, v in rec.items() if v is not None}}
+    arm[PROP_GRIP] = {**other, side: {k: v for k, v in rec.items() if v is not None}}
     joints = [j for f in fingers for j in C.chain(f, side)]
     keyed = _key(arm, joints, context.scene.frame_current) if st.key else 0
 
@@ -522,7 +652,8 @@ class MFB_OT_grip(bpy.types.Operator):
 
 
 class MFB_OT_grip_release(bpy.types.Operator):
-    """Open the hand to the pose it had before Grip, and give the prop its parent back"""
+    """Open the hand to the pose it had before Grip, and give the prop its parent back. A prop gripped with Key on is
+    let go from the current frame on"""
     bl_idname = "mfb.grip_release"
     bl_label = "Release"
     bl_options = {"REGISTER", "UNDO"}
@@ -550,11 +681,18 @@ class MFB_OT_grip_release(bpy.types.Operator):
             which = arm.name if st.hand == "AUTO" else f"{arm.name}'s {LABELS[st.hand]} hand"
             self.report({"ERROR"}, f"{which} has no grip to release")
             return {"CANCELLED"}
+        keyed = {s for s in sides if st.key or record[s].get("hold")}      # what is held with keys is let go with them
+        try:
+            for side in keyed:
+                _check_keys(arm, record[side].get("prop") if record[side].get("hold") else None)
+        except Refused as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
         done = []
         for side in sides:
             joints = [j for f in C.FINGERS for j in C.chain(f, side)]
             done += release(context, arm, side)
-            if st.key:
+            if side in keyed:
                 _key(arm, joints, context.scene.frame_current)
         _update(context, arm)
         st.status = "Released: " + ", ".join(done)

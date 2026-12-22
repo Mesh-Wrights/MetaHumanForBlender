@@ -73,7 +73,8 @@ the eyes look and the head turn.
 3. **Choose the options** on the right of the file browser, then click **Import Live Link Face**:
    - **Start Frame:** the frame the take begins on (the scene's start, at first).
    - **Head Turn:** keys the head turn on the `neck_01`, `neck_02` and `head` bones, a share on each.
-   - **Eyes:** keys where the eyes look. Off, the eyes look ahead (or at the eye aim).
+   - **Eyes:** keys where the eyes look. Off, the eyes look ahead, or play the keys their look
+     controls have. (The eye aim only works on the Face Board, not in Raw Attributes.)
    - **Neutral:** a frame of the take where the face is at rest. Its values are taken off the
      whole take, so a face that rests slightly open doesn't stay open. Import once, find that frame
      on the timeline, then import again with **Neutral** on.
@@ -88,6 +89,9 @@ the eyes look and the head turn.
    `FACIAL_C_FacialRoot`, one per frame at the scene's frame rate (a take recorded at 30 or 60
    samples a second fits any scene rate). Samples the phone dropped are filled in straight. The
    status bar says how many there were.
+
+A control the take doesn't have, and that has no keys, goes to neutral: a pose left on the Face Board
+doesn't mix into the take.
 
 Importing again replaces the keys within the take's frames and keeps your keys outside them.
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes the whole import back. Clean it up like any Raw Attributes
@@ -274,6 +278,8 @@ away, click the **X**. **Ctrl+Z** undoes **Add** and the **X**.
 - **Key Face:** sets a keyframe on every face control at the current frame: the board knobs and
   the eye aim, or the raw attributes in Raw Attributes mode. In Raw Attributes mode it first ends
   a game LOD preview of the Expression Editor, so the wrinkle values it keys are your character's.
+  It is refused while the character plays its [Hand Range of Motion](hand-range-of-motion.md) in Raw
+  Attributes mode, or an action that something else plays too or that comes from a linked file.
 - **LOD:** the level of detail the face rig runs at, next to the rig's name. A lower LOD drives
   fewer face joints: when you switch to it, the joints it doesn't drive go to rest, as in the game.
 

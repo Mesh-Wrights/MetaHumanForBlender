@@ -207,7 +207,11 @@ original. Shapes, joints or poses you added, twist/swing setups and Pose Editor 
   `neck_01`, `neck_02` and `head` bones (on a split skeleton, the body's). Options: Start Frame, Head
   Turn, Eyes, Neutral (a frame at rest taken off the take), Smooth, a Strength per region, Mirror,
   Set Frame Range, Timecode Rate. Dropped samples are filled in; keys within the take's frames are
-  replaced, the others kept; one undo takes it back.
+  replaced, the others kept, and a control without a key goes to neutral; one undo takes it back.
+- Tools that add keys (Key Face, Import Animation, Import Live Link Face, Import Lip Sync, Retarget, Apply
+  and Key, Grip with Key, Key Sliders, the bakes of the Body Animation Controls and Finger Controls) refuse
+  the hand range-of-motion animation, an action that also plays elsewhere and one from a linked file, and say
+  what to do.
 - **Blink and Eye Life**: keys natural blinks (fast close, slower open, random intervals around
   **Blinks per Minute**, some half blinks, optional **Double Blinks**) and small eye jumps with slow
   drift (**Eye Movement**: None, Subtle, Lively) over a frame range, from a **Seed** (the same seed
@@ -447,8 +451,8 @@ Body**: the body DNA gets the shape.
   don't need a pose. **Spread**, **Fist**, **Thumb Across** and the wrist toward the thumb and the
   little finger come from the hand's rest frames. The character's own action is set aside (kept by the
   add-on) while it plays; **Remove** deletes the animation and gives back that action, the hand
-  joints' rotations and the end frame. Run the Penetration Report over its frames to check gloves and
-  rings.
+  joints' rotations and the end frame (an animation you edited is kept in the file). Run the Penetration
+  Report over its frames to check gloves and rings.
 - Each apply writes a working copy of its own, so undo gives back the DNA too.
 
 **Finger Controls** (under Body Shape): **Add Finger Controls** puts sliders on each hand, custom
@@ -472,7 +476,9 @@ each finger's own vertices of the LOD 0 body are measured, against the object as
 the body rig runs and a finger its knuckle bulges take past the Gap opens back to it. A finger that
 starts in the object opens out of it first. **Hand**: the nearer one, or left or right. **Parent Prop
 to Hand** parents the object to the hand bone where it is; **Key** keys the finger joints at the
-current frame. **Release** gives the hand its pose before the grip and the object its parent. One
+current frame; with both, the hand holds the object from that frame to the one you **Release** it at (a
+keyed Child Of constraint, `MFB Grip`), and before it stays where it was, after where it was let go.
+**Release** gives the hand its pose before the grip and the object its parent. One
 frame at a time; fingers don't collide with each other. Gripping another prop with the hand releases the first.
 
 ## Hand Poses
@@ -691,7 +697,8 @@ curves file (`mfb_export_face_curves.py` writes one from an Animation Sequence i
 Scripts** saves it) becomes keys on the face root's raw attributes, in Raw Attributes mode, resampled to
 the scene's frame rate; a body FBX exported from Unreal (with Export Preview Mesh) is fitted onto the rig
 by the joints' rest positions (units and axes) and each bone of the same name is keyed with its turn
-from rest, every frame; joints the rigs drive aren't keyed. Refused, with nothing changed: a file it
+from rest, every frame; joints the rigs drive aren't keyed. On two skeletons (Combine Skeletons off), the
+face goes on the head's and the body on the body's. Refused, with nothing changed: a file it
 can't use, a skeleton not at the character's rest. **Body Animation** in Export to Unreal writes the
 rig's own bone animation as `<name>_body_anim.fbx` (the skeleton, in cm, Start to End).
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and

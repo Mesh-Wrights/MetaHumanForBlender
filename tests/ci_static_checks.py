@@ -8,11 +8,14 @@
    statements (AST), so a docstring or a comment that mentions bpy is fine. Every statement counts, wherever it is:
    in a function, a `try`, or under any `if`.
 2. No tracked file is an Epic file that must never be committed: .dna, .uasset, .ma or .mb (any case).
+3. No page (README.md, docs/, the add-on's guide) and no text in the add-on's code says that body animation doesn't
+   go to Unreal: Export to Unreal's Body Animation sends it. Line breaks, bold and links don't hide the words.
 
 Prints a [PASS] or [FAIL] line per check and exits 1 if any fails. Needs git for check 2.
 """
 
 import ast
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +27,13 @@ BLENDER = ("bpy", "bpy_extras", "bpy_types", "_bpy", "bmesh", "mathutils", "gpu"
            "bgl", "aud", "idprop", "imbuf", "freestyle", "addon_utils", "bl_ui", "bl_operators", "bl_keymap_utils")
 BLENDER_LAYER = ("mfb.blender", "mfb.groom")
 EPIC = (".dna", ".uasset", ".ma", ".mb")
+PAGES = ("README.md", "docs/*.md", "addon/mfb/docs/*.md", "addon/mfb/**/*.py")
+_NOT = r"(?:doesn't|does not|isn't|is not|don't|do not|can't|cannot|won't|never)"
+NO_BODY_ANIMATION = re.compile(
+    rf"body(?:'s)? animations?\b[^.:;,]{{0,40}}?\b{_NOT} (?:go|reach|get|be sent|sent|exported)\b[^.:;]{{0,40}}\bunreal"
+    rf"|\b{_NOT} (?:send|write|export) (?:the |any )?body(?:'s)? animation"
+    r"|\b(?:sends|writes|exports) no body animation|\bwithout (?:the )?body(?:'s)? animation"
+    r"|\bnot exported to unreal yet", re.IGNORECASE)
 
 
 def _within(name: str, prefixes) -> bool:
@@ -70,11 +80,35 @@ def epic_files(root: Path) -> list[str]:
     return [p for p in listed.decode("utf-8", "replace").split("\0") if p and p.lower().endswith(EPIC)]
 
 
+def stale_claims(root: Path) -> list[str]:
+    """`file:line: words` for each text that says body animation doesn't go to Unreal."""
+    found = []
+    for path in sorted({p for pattern in PAGES for p in root.glob(pattern)}):
+        text = path.read_text(encoding="utf-8-sig").replace("\u2019", "'")
+
+        def blank(m):
+            """The same line breaks, so a match still tells its line."""
+            return " " + "\n" * m.group().count("\n")
+        if path.suffix == ".py":                       # a string continued on the next line
+            text = re.sub(r"""(["'])[ \t]*\r?\n\s*[rf]*\1""", lambda m: "\n", text)
+        else:
+            text = re.sub(r"\]\([^)]*\)|[\[*]", lambda m: "\n" * m.group().count("\n"), text)
+        text = re.sub(r"[ \t]*\n[ \t#>]*", blank, text)
+        flat = re.sub(r"\s", " ", text)
+        # squeeze runs of blanks, keeping where each character came from
+        kept = [i for i, c in enumerate(flat) if c != " " or not i or flat[i - 1] != " "]
+        for m in NO_BODY_ANIMATION.finditer("".join(flat[i] for i in kept)):
+            line = text.count("\n", 0, kept[m.start()]) + 1
+            found.append(f"{path.relative_to(root).as_posix()}:{line}: {m.group()}")
+    return found
+
+
 def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent).resolve()
     failed = 0
     for label, found in (("dna/ and core/ import nothing from Blender", pure_violations(root)),
-                         ("no Epic file (.dna, .uasset, .ma, .mb) is tracked", epic_files(root))):
+                         ("no Epic file (.dna, .uasset, .ma, .mb) is tracked", epic_files(root)),
+                         ("no page or text says body animation doesn't go to Unreal", stale_claims(root))):
         if found:
             failed += 1
             print(f"[FAIL] {label}:")

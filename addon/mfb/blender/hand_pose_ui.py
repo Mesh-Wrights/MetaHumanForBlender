@@ -8,7 +8,7 @@ from them (rig.update_body), as it does when the fingers are posed by hand, so t
 Your own poses are kept in a JSON pose file (by default hand_poses.json in Blender's config folder, so every .blend
 file has them): Save Pose stores the left or right hand there, Remove Pose takes one out, Export and Import copy
 poses to and from another file, to share them. Saving and removing write the file at once: Undo doesn't bring a pose
-back. Hand poses are for animation in Blender: body animation isn't sent to Unreal yet.
+back. Keyed poses go to Unreal with Export to Unreal's Body Animation.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, PointerProperty
 from mathutils import Quaternion
 
 from ..core import hand_pose as H
-from . import rig
+from . import keying, rig
 
 FILE_NAME = "hand_poses.json"
 BUILTIN, MINE = "B:", "U:"          # the start of a pose's id in the list: built in, or one of the pose file's
@@ -257,6 +257,9 @@ def apply_pose(context, arm, pose: H.HandPose, sides, strength: float, key: bool
     if missing:
         raise _Refused(f"{arm.name} has no {', '.join(missing[:3])}{' and more' if len(missing) > 3 else ''}: "
                        f"hand poses need the joints of a MetaHuman body's hands")
+    why = keying.problem(arm, [n for side in sides for n in _segments(side)], strips=False) if key else ""
+    if why:
+        raise _Refused(why)
     rest = rest_frames(arm)
     pbs = arm.pose.bones
     target = {}

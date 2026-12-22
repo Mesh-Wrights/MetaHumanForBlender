@@ -122,16 +122,11 @@ def problem(arm) -> str:
         return f"{arm.name} has no {rig.FACE_ROOT} bone to hold the face's raw attributes"
     if arm.get(rig.PROP_EDITING) == "head":
         return f"{arm.name}: finish editing the pose in the Pose Editor first"
-    if keying.action_problem(arm):
-        return keying.action_problem(arm)
     for owner in {arm, *(o for o, _ in head_bones(arm).values())}:
         for idb in (owner, owner.data):
             if idb.library is not None or idb.override_library is not None:
                 return f"{owner.name} comes from a linked file: keys can't go on it here"
-        ad = owner.animation_data
-        if ad is not None and ad.action is not None and ad.action.library is not None:
-            return f"{owner.name} plays an action from a linked file ({ad.action.name}): give it an action of its own"
-    return ""
+    return keying.action_problem(arm)
 
 
 def key_take(arm, frames: np.ndarray, raw: dict, turns: dict) -> int:
@@ -183,8 +178,8 @@ class MFB_OT_live_link_face_import(bpy.types.Operator):
                              description="The frame the take's first sample goes on")
     head: BoolProperty(name="Head Turn", default=True,
                        description="Key the head turn on the neck_01, neck_02 and head bones")
-    eyes: BoolProperty(name="Eyes", default=True, description="Key where the eyes look (off: the eyes look ahead, "
-                                                              "or follow the eye aim)")
+    eyes: BoolProperty(name="Eyes", default=True, description="Key where the eyes look. Off: the eyes look ahead, "
+                                                              "or play the keys their own look controls have")
     use_neutral: BoolProperty(name="Neutral", default=False,
                               description="Take the face at rest, at the Neutral Frame, off the whole take, so a face "
                                           "that rests slightly open doesn't stay open")
@@ -292,10 +287,9 @@ class MFB_OT_live_link_face_import(bpy.types.Operator):
                 return {"CANCELLED"}
 
         try:
-            rig.drop_life_from_root(arm)        # Raw Attributes starts from the board's values, without the life
-            arm[rig.PROP_DRIVE] = "RAW"
-            rig.drop_seed_keys(arm)
+            rig.drop_seed_keys(arm)             # first: it knows them by every attribute having its one key
             count = key_take(arm, frames, raw, turns)
+            rig.face_to_take(arm)
         except (RuntimeError, TypeError, AttributeError) as exc:
             # finished, so that the undo step is there to take back what was keyed
             self.report({"ERROR"}, f"Couldn't key the whole take on {arm.name}: {exc}. Press Ctrl+Z to undo what "

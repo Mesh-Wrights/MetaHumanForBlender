@@ -1243,9 +1243,33 @@ def nla_strips(strips):
             yield from nla_strips(st.strips)
 
 
-def _plays_elsewhere(arm, action, slot) -> bool:
+def animated_paths(obj) -> set[str]:
+    """The data paths of `obj` its own animation gives values: its action, its NLA strips and its drivers."""
+    ad = obj.animation_data
+    if ad is None:
+        return set()
+    plays = [(ad.action, getattr(ad, "action_slot", None))]
+    plays += [(s.action, getattr(s, "action_slot", None)) for t in ad.nla_tracks for s in nla_strips(t.strips)]
+    return {fc.data_path for act, slot in plays for fc in slot_fcurves(act, slot) or ()} | {
+        fc.data_path for fc in ad.drivers}
+
+
+def face_to_take(arm) -> None:
+    """Switch the face to Raw Attributes for a take keyed on its raw controls. The controls without a key go to
+    neutral: a pose left on the face board, or a blink of this frame, would else stay under the whole take."""
+    drop_seed_keys(arm)
+    root = _face_root(arm)
+    if root is not None:
+        keyed = animated_paths(arm)
+        for attr in runtime(arm, "head").raw_attrs:
+            if "_q" not in attr and f'{root.path_from_id()}["{attr}"]' not in keyed:     # _q: joint rotations
+                root[attr] = 0.0
+    arm[PROP_DRIVE] = "RAW"
+
+
+def _plays_elsewhere(arm, action, slot, own_strips: bool = True) -> bool:
     """True when something but `arm`'s own action plays that slot of `action`: another datablock's action, or an NLA
-    strip (of `arm` too). Editing its F-curves would change that animation as well."""
+    strip (of `arm` too, unless own_strips is off). Editing its F-curves would change that animation as well."""
     for idb in bpy.data.user_map(subset={action}).get(action, ()):
         ad = getattr(idb, "animation_data", None)
         if ad is None:
@@ -1253,6 +1277,8 @@ def _plays_elsewhere(arm, action, slot) -> bool:
         plays = [(st.action, getattr(st, "action_slot", None)) for t in ad.nla_tracks for st in nla_strips(t.strips)]
         if idb != arm:
             plays.append((ad.action, getattr(ad, "action_slot", None)))
+        elif not own_strips:
+            continue
         if any(a == action and s == slot for a, s in plays):
             return True
     return False

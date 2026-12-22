@@ -8,8 +8,9 @@ bent at rest): a bar (a mug's body), a ring (a mug's handle: the fingers curl ar
 the body rig run, against the closed form, not the add-on's own distance: every finger touches at the Gap, no vertex
 of the body is closer. Then: only the fingers picked move, and nothing but the fingers; Release gives the pose
 before back; a second Grip starts from that pose; undo; Parent Prop to Hand (the prop stays where it is, moves with
-the hand, gets its parent back on Release); Key (the grip plays after a frame change); a larger Gap; a prop out of
-reach (the fingers close all the way); a finger in the prop opens out of it first; a hand deep in a prop is left as
+the hand, gets its parent back on Release); Key (the grip plays after a frame change; the prop is held from the
+Grip's frame to the Release's, also by one hand after the other); fingers that the Finger Controls curl and spread; a larger
+Gap; a prop out of reach (the fingers close all the way); a finger in the prop opens out of it first; a hand deep in a prop is left as
 it is and said so; the right hand found as the nearer one; a character assembled in centimetres; what is refused
 changes nothing.
 """
@@ -23,14 +24,14 @@ from types import SimpleNamespace as NS
 
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import grip as GR, penetration, rig  # noqa: E402
+from mfb.blender import fingers as FC, grip as GR, penetration, rig  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble  # noqa: E402
 from mfb.core import grip as C  # noqa: E402
 
@@ -332,14 +333,31 @@ def main():
                                                          for j in finger_joints(fingers=("thumb", "ring", "pinky"))))
     run("grip_release")
 
-    # --- Parent Prop to Hand, Key
-    settings(parent=True, key=True)
+    # --- Parent Prop to Hand
+    settings(parent=True)
     world = prop.matrix_world.copy()
     select(prop, arm)
     done, said = grip()
     check("Parent Prop to Hand: the prop's parent is the hand bone, and it stayed where it was",
           prop.parent == arm and prop.parent_type == "BONE" and prop.parent_bone == "hand_l"
           and np.abs(np.array(prop.matrix_world) - np.array(world)).max() < 1e-6)
+    hand = arm.pose.bones["hand_l"]
+    before = prop.matrix_world.copy()
+    hand.rotation_quaternion = Matrix.Rotation(0.3, 3, "X").to_quaternion()
+    ctx.view_layer.update()
+    check("... and the prop moves with the hand", np.abs(np.array(prop.matrix_world) - np.array(before)).max() > 1e-3)
+    held = prop.matrix_world.copy()
+    r = run("grip_release")
+    check("Release: the prop gets its parent back (none), where it is", r == {"FINISHED"} and prop.parent is None
+          and np.abs(np.array(prop.matrix_world) - np.array(held)).max() < 1e-6)
+    hand.rotation_quaternion = (1, 0, 0, 0)
+    prop.matrix_world = world
+    ctx.view_layer.update()
+
+    # --- Key
+    settings(key=True)
+    select(prop, arm)
+    grip()
     fcurves = rig.slot_fcurves(arm.animation_data.action, getattr(arm.animation_data, "action_slot", None))
     keyed = {fc.data_path for fc in fcurves}
     check("Key: each finger joint's rotation keyed at the current frame",
@@ -348,18 +366,8 @@ def main():
     ctx.scene.frame_set(20)
     ctx.scene.frame_set(1)
     check("... the grip plays after a frame change", same_pose(gripped, pose(arm, finger_joints())))
-    hand = arm.pose.bones["hand_l"]
-    before = prop.matrix_world.copy()
-    hand.rotation_quaternion = Matrix.Rotation(0.3, 3, "X").to_quaternion()
-    ctx.view_layer.update()
-    check("... and the prop moves with the hand", np.abs(np.array(prop.matrix_world) - np.array(before)).max() > 1e-3)
-    hand.rotation_quaternion = (1, 0, 0, 0)
-    ctx.view_layer.update()
     ctx.scene.frame_set(30)
-    held = prop.matrix_world.copy()
     r = run("grip_release")
-    check("Release: the prop gets its parent back (none), where it is", r == {"FINISHED"} and prop.parent is None
-          and np.abs(np.array(prop.matrix_world) - np.array(held)).max() < 1e-6)
     check("... the release keyed at its frame: the hand opens there",
           same_pose(pose(arm, finger_joints()), {k: rest[k] for k in finger_joints()}, 1e-5))
     ctx.scene.frame_set(1)
@@ -369,6 +377,162 @@ def main():
         pb.matrix_basis = Matrix(rest[pb.name])
     rig.update_rig(arm, force=True)
     ctx.view_layer.update()
+
+    # --- Parent Prop to Hand with Key: held from the Grip's frame to the Release's
+    world = prop.matrix_world.copy()
+    tray = bpy.data.objects.new("Tray", None)
+    ctx.scene.collection.objects.link(tray)
+    tray.location = (0.2, 0.1, 0.9)
+    ctx.view_layer.update()
+    prop.parent, prop.matrix_parent_inverse = tray, tray.matrix_world.inverted()
+    for side, f0 in (("l", 1), ("r", 61)):
+        pb = arm.pose.bones[f"hand_{side}"]
+        for frame, angle in ((f0, 0.4), (f0 + 9, 0.0), (f0 + 49, 1.0)):
+            pb.rotation_quaternion = Matrix.Rotation(angle, 3, "X").to_quaternion()
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
+
+    def at(frame, side="l"):
+        """(the prop, the prop in the hand's space) on a frame"""
+        ctx.scene.frame_set(frame)
+        ctx.view_layer.update()
+        w = np.array(prop.matrix_world)
+        return w, np.linalg.inv(np.array(arm.matrix_world @ arm.pose.bones[f"hand_{side}"].matrix)) @ w
+
+    def same(a, b):
+        return np.abs(a - b).max() < 1e-5
+
+    def key_curves():
+        ad = prop.animation_data
+        found = rig.slot_fcurves(ad.action, getattr(ad, "action_slot", None)) if ad and ad.action else None
+        return list(found or ())
+
+    settings(parent=True, key=True)
+    start, in_hand = at(10)
+    select(prop, arm)
+    done, said = grip()
+    now, held = at(10)
+    check("gripped with Key at frame 10: it stays where it is, its parent too", done == {"FINISHED"}
+          and same(now, start) and prop.parent == tray, said)
+    ctx.scene.frame_set(10)
+    run("grip_release")
+    check("released on the same frame: no constraint and no key are left on the prop", not len(prop.constraints)
+          and not key_curves() and same(at(40)[0], start))
+    ctx.scene.frame_set(10)
+    select(prop, arm)
+    grip()
+    let_go = at(40)[0]
+    settings(parent=True)                       # Key off since: what is held with keys is let go with keys
+    ctx.scene.frame_set(40)
+    r = run("grip_release")
+    check("released at frame 40: it stays where the hand had it", r == {"FINISHED"} and prop.parent == tray
+          and same(at(40)[0], let_go) and not same(let_go, start), np.abs(at(40)[0] - let_go).max())
+    check("between the two it is in the hand as at the grip", all(same(at(f)[1], in_hand) for f in (10, 11, 25, 39)))
+    check("before, it is where it was, whatever the hand does", all(same(at(f)[0], start) for f in (1, 5, 9)))
+    check("after, it stays where it was let go", all(same(at(f)[0], let_go) for f in (41, 50, 100)))
+    settings(parent=True, key=True)
+    first = at(45)[1]
+    select(prop, arm)
+    grip()
+    first_ok = same(at(58)[1], first)
+    second = at(75, "r")
+    settings(parent=True, key=True, hand="r")
+    select(prop, arm)
+    done, said = grip()
+    check("gripped again at 45, then by the right hand at 75: each hand has it on its own frames", done == {"FINISHED"}
+          and first_ok and all(same(at(f)[1], first) for f in (45, 60, 74))
+          and all(same(at(f, "r")[1], second[1]) for f in (75, 90, 105)) and same(at(75)[0], second[0]), said)
+    check("... and the first hold is as it was", all(same(at(f)[1], in_hand) for f in (10, 25, 39))
+          and same(at(42)[0], let_go))
+    ctx.scene.frame_set(100)
+    settings()
+    last = at(100)[0]
+    run("grip_release")
+    check("Release opens both hands and leaves the prop there", GR.PROP_GRIP not in arm and same(at(110)[0], last))
+    tray.keyframe_insert("location", frame=1)
+    settings(parent=True, key=True)
+    ctx.scene.frame_set(110)
+    select(prop, arm)
+    done, said = grip()
+    check("a parent that is animated is named: the prop follows it too", any(
+        k == "WARNING" and "Tray" in t for k, t in said), said)
+    bpy.data.objects.remove(prop)
+    bpy.data.objects.remove(tray)
+    del arm[GR.PROP_GRIP]
+    ctx.scene.frame_set(1)
+    arm.animation_data_clear()
+    for pb in arm.pose.bones:
+        pb.matrix_basis = Matrix(rest[pb.name])
+    rig.update_rig(arm, force=True)
+
+    # --- another prop in the same hand: each gets its own parent back, where it is
+    prop, signed = bar(arm)
+    second = bar(arm, name="Second")[0]
+    trays = []
+    for i, p in enumerate((prop, second)):
+        trays.append(bpy.data.objects.new(f"Tray {i}", None))
+        ctx.scene.collection.objects.link(trays[-1])
+        p.parent = trays[-1]
+    ctx.view_layer.update()
+    places = [np.array(p.matrix_world) for p in (prop, second)]
+    for key in (False, True):
+        settings(parent=True, key=key)
+        for p in (prop, second):
+            select(p, arm)
+            grip()
+        run("grip_release")
+        ctx.view_layer.update()
+        check(f"grip one, grip another, Release{' (with Key)' if key else ''}: both have their parents and places",
+              [p.parent for p in (prop, second)] == trays
+              and all(same(np.array(p.matrix_world), m) for p, m in zip((prop, second), places)))
+    for o in (second, *trays):
+        bpy.data.objects.remove(o)
+    bpy.data.objects.remove(prop)
+    arm.animation_data_clear()
+
+    # --- Finger Controls that curl and spread the fingers: they still touch at the Gap
+    FC.add(arm)
+    for name, value in (("spread_all", 0.8), ("curl_index", 0.2)):
+        arm.pose.bones["hand_l"][name] = value
+    arm.update_tag()
+    ctx.view_layer.update()
+    rig.update_rig(arm, force=True)
+    prop, signed = bar(arm)
+    select(prop, arm)
+    settings()
+    done, said = grip()
+    g = gaps(arm, signed, rows)
+    check("with the Finger Controls' sliders off 0, every finger touches at the Gap", done == {"FINISHED"}
+          and all(abs(v - 0.5) < TOL for v in g.values()), {f: round(v, 3) for f, v in g.items()})
+    check("... and none is in the bar", signed(shown(arm)).min() > 0.5 - TOL, signed(shown(arm)).min())
+    run("grip_release")
+    # nothing in reach: each index joint turns about its own bend axis only, to its limit with the slider's share
+    prop.location.z += 1.0
+    ctx.view_layer.update()
+
+    def index_turns():
+        return [arm.convert_space(pose_bone=arm.pose.bones[j], matrix=arm.pose.bones[j].matrix, from_space="POSE",
+                                  to_space="LOCAL").to_quaternion() for j in C.chain("index", "l")]
+    bend = C.bend_axes({b.name: np.array(b.head_local) for b in arm.data.bones}, "l")["index"]
+    axes = [C.local_axis(np.array(arm.data.bones[j].matrix_local), bend) for j in C.chain("index", "l")]
+    was = index_turns()
+    select(prop, arm)
+    grip()
+    now = index_turns()
+    aside, ends = [], []
+    for a, b, axis in zip(was, now, axes):
+        turned = a.inverted() @ b
+        aside.append(math.degrees((turned @ Quaternion(axis, -C.twist(tuple(turned), axis))).angle))
+        ends.append(math.degrees(C.twist(tuple(b), axis)))
+    aside = [min(d, 360.0 - d) for d in aside]
+    check("... a spread finger closes in its own plane", max(aside) < 0.1, [round(d, 2) for d in aside])
+    check("... and a slider's curl counts for how far it bends", all(
+        e < most + 0.1 for e, most in zip(ends, C.LIMIT_DEGREES["index"])), [round(e, 1) for e in ends])
+    run("grip_release")
+    FC.remove(arm)
+    ctx.view_layer.update()
+    rig.update_rig(arm, force=True)
+    bpy.data.objects.remove(prop)
+    prop, signed = bar(arm)
 
     # --- a finger keyed, Key off: warned the grip lasts until the frame changes
     arm.pose.bones["index_02_l"].keyframe_insert("rotation_quaternion", frame=1)

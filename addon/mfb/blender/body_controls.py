@@ -25,7 +25,7 @@ from bpy.props import EnumProperty, IntProperty, StringProperty
 from mathutils import Matrix, Vector
 
 from ..core import body_controls as C
-from . import rig
+from . import keying, rig
 from .build import FOLLOW
 from .ctx import set_mode
 
@@ -361,7 +361,7 @@ def problem_bake(arm, scene, start: int, end: int) -> str:
         return f"{arm.name} is linked from another file"
     if scene.objects.get(arm.name) != arm:
         return f"{arm.name} isn't in the scene {scene.name}: bake it from its own scene, whose frames it plays"
-    return ""
+    return keying.action_problem(arm)
 
 
 def _channels(pb, rows: np.ndarray) -> dict:
@@ -388,16 +388,6 @@ def _channels(pb, rows: np.ndarray) -> dict:
         scales.append(tuple(scale))
     path = {"QUATERNION": "rotation_quaternion", "AXIS_ANGLE": "rotation_axis_angle"}.get(mode, "rotation_euler")
     return {"location": np.array(locs), path: np.array(rots), "scale": np.array(scales)}
-
-
-def _own_paths(arm) -> set[str]:
-    """The data paths the armature's own animation keys: its action and its NLA strips."""
-    ad = arm.animation_data
-    if ad is None:
-        return set()
-    plays = [(ad.action, getattr(ad, "action_slot", None))]
-    plays += [(s.action, getattr(s, "action_slot", None)) for t in ad.nla_tracks for s in t.strips]
-    return {fc.data_path for act, slot in plays if act is not None for fc in rig.slot_fcurves(act, slot) or ()}
 
 
 def bake(context, arm, start: int, end: int, report=None) -> int:
@@ -428,7 +418,7 @@ def bake(context, arm, start: int, end: int, report=None) -> int:
     names = [pb.name for pb in pbs]
     remove(arm)
     small = SAME * _size(arm)
-    own = _own_paths(arm)
+    own = rig.animated_paths(arm)
     for k, name in enumerate(names):
         pb = arm.pose.bones[name]
         for path, values in _channels(pb, rows[:, k]).items():
@@ -675,7 +665,7 @@ class MFB_PT_body_controls(bpy.types.Panel):
             coll = ctrl.data.collections.get(label)
             if coll is not None:
                 row.prop(coll, "is_visible", text=label, toggle=True)
-        layout.label(text="Body animation doesn't go to Unreal yet", icon="INFO")
+        layout.label(text="Bake before you export to Unreal", icon="INFO")
         col = layout.column(align=True)
         col.operator("mfb.body_controls_bake", icon="KEYINGSET")
         col.operator("mfb.body_controls_remove", icon="X")
