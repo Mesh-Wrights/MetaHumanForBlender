@@ -10,6 +10,7 @@ import contextlib
 import copy
 import math
 import os
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -206,6 +207,43 @@ def _write_working_copies(items) -> None:
         rig.forget(arm, kind)
 
 
+def copy_working_copies(items) -> list[Path]:
+    """New working copies holding the bytes of other DNA files (a DNA History version): for each (armature, kind,
+    file), a copy of the file under the name _new_working_copy gives. All or none, as _write_working_copies. The
+    armatures don't point at them yet: use_working_copies does once the rest of the change has gone through, and
+    discard removes them if it didn't."""
+    paths, parts = [], []
+    try:
+        for arm, kind, src in items:
+            original_key = ORIGINAL_PROP.format(kind=kind)
+            if original_key not in arm:
+                arm[original_key] = arm[KIND_PROP[kind]]
+            paths.append(_new_working_copy(arm, kind))
+            parts.append(_temporary(paths[-1], ".part"))
+            shutil.copyfile(src, parts[-1])
+        for path, part in zip(paths, parts):
+            os.replace(part, path)
+    except BaseException:
+        _discard([*paths, *parts])
+        raise
+    return paths
+
+
+def use_working_copies(items, paths) -> None:
+    """Point each armature of copy_working_copies' `items` at its new working copy: the DNA is read from it again."""
+    global commits
+    commits += 1
+    for (arm, kind, _), path in zip(items, paths):
+        arm[KIND_PROP[kind]] = str(path)
+        forget_dna(arm, kind)
+        rig.forget(arm, kind)
+
+
+def discard(paths) -> None:
+    """Delete working copies nothing points at (copy_working_copies' after a change that failed)."""
+    _discard(paths)
+
+
 _refreshing = False
 
 
@@ -303,7 +341,7 @@ def driver_target_now(arm, dna, si) -> np.ndarray:
     out = []
     for joint in E.solver_drivers(dna, si):
         pb = arm.pose.bones.get(joint)
-        q = pb.matrix_basis.to_quaternion() if pb else Quaternion()
+        q = rig.joint_rotation(arm, pb) if pb else Quaternion()      # as the controls and Finger Controls pose it
         out += [q.x, q.y, q.z, q.w]
     return np.array(out, np.float32)
 
@@ -451,10 +489,16 @@ class MFB_OT_pose_edit(_PoseOp):
         st, arm, dna = self.ctx(context)
         if not st.poses:
             return {"CANCELLED"}
+        si, pose = st.solver_index, st.poses[st.pose_index]
+        held = [j for j in E.solver_drivers(dna, si)
+                if j in arm.pose.bones and arm.pose.bones[j].constraints.get(rig.CONTROLLED) is not None]
+        if held:
+            self.report({"ERROR"}, f"{held[0]} follows the Body Animation Controls, so it can't be put at the pose: "
+                                   f"pose it with the controls and use Create Pose, or remove the controls first")
+            return {"CANCELLED"}
         if st.kind == "head":                       # poses are stored as the full rig (LOD 0) makes them
             _end_game_preview(context, arm, "head poses are edited at full detail")
         rig.update_rig(arm, force=True)
-        si, pose = st.solver_index, st.poses[st.pose_index]
         k = list(dna.rbf.solvers[si].pose_indices).index(pose.index)
         set_drivers_to_target(arm, dna, si, E.solver_targets(dna, si)[k])
         bpy.context.view_layer.update()

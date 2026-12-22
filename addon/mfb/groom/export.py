@@ -27,9 +27,14 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.interpolate import poly_3d_calc
 
+from . import attach
+
 GROOM_VERSION = (1, 5)
 TOOL_NAME = "MetaHuman for Blender - Groom Exporter"
 DEFAULT_RADIUS_M = 0.00005          # used when the hair has no radius attribute (0.1 mm wide)
+# On a node group that shows only a share of the strands in the viewport (Grow Hair, grow.py): its modifiers are
+# turned off while the export reads the hair, so every strand is written.
+SHARE_TAG = "mfb_viewport_share"
 
 
 @dataclass
@@ -237,6 +242,15 @@ def _safe_name(s: str) -> str:
     return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in s) or "groom"
 
 
+def hide_viewport_share(objects) -> list:
+    """Turn off the viewport-share modifiers (SHARE_TAG) of these hair objects; returns them, to turn back on."""
+    mods = [m for o in objects if o is not None and o.type == "CURVES" for m in o.modifiers
+            if m.type == "NODES" and m.show_viewport and m.node_group and m.node_group.get(SHARE_TAG)]
+    for m in mods:
+        m.show_viewport = False
+    return mods
+
+
 def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: ExportOptions) -> ExportReport:
     if not entries:
         raise ValueError("No grooms chosen for export")
@@ -251,7 +265,6 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
     scene = context.scene
     if opts.frame is not None:
         scene.frame_set(opts.frame)
-    depsgraph = context.evaluated_depsgraph_get()
     groom_props = {
         "groom_version_major": GROOM_VERSION[0],
         "groom_version_minor": GROOM_VERSION[1],
@@ -260,6 +273,22 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
                                         "groups": [(e.group_id, e.group_name) for e in entries]}),
     }
 
+    # Every strand is written, whatever share of them the viewport shows (Grow Hair). Hair attached to a character
+    # (attach.py) is read at rest, as Unreal binds a groom: its surface deform modifiers are off while it is read,
+    # whatever pose the face and body are in.
+    shared = hide_viewport_share([e.obj for e in entries])
+    try:
+        with attach.at_rest([e.obj for e in entries if e.obj is not None]):
+            depsgraph = context.evaluated_depsgraph_get()
+            _export(context, entries, filepath, opts, report, depsgraph, groom_props)
+    finally:
+        for m in shared:
+            m.show_viewport = True
+    return report
+
+
+def _export(context, entries, filepath, opts, report, depsgraph, groom_props) -> None:
+    scene = context.scene
     temp_coll = bpy.data.collections.new("_mfb_groom_export")
     scene.collection.children.link(temp_coll)
     view_layer = context.view_layer
@@ -319,4 +348,3 @@ def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: Expor
             if o is not None:
                 o.select_set(o.name in prev_names)
         view_layer.objects.active = view_layer.objects.get(active_name) if active_name else None
-    return report
