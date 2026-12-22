@@ -285,7 +285,7 @@ class MFB_OT_key_face(bpy.types.Operator):
                     skipped.append(obj.name)
                     continue
                 if obj.get(rig.PROP_DRIVE, "BOARD") == "RAW":
-                    if game_lod.previewing(obj):    # the face root's wrinkle values are the game LOD's meanwhile
+                    if game_lod.previewing(obj, "head"):    # the face root's wrinkle values are the game LOD's
                         game_lod.stop(obj)
                         self.report({"INFO"}, f"Game LOD preview of {obj.name} off: keys are for its own LOD")
                     count += rig.key_face_root(obj)
@@ -432,7 +432,8 @@ class MFB_PT_face(bpy.types.Panel):
             sub.enabled = span is None                   # a baked character's rigs don't run
             sub.prop(arm, '["mfb_rig_lod"]', text="LOD")
             if game_lod.previewing(arm):
-                box.label(text=f"Face shown at game LOD {game_lod.preview_lod(arm)} (Expression Editor)",
+                box.label(text=f"{'Body' if game_lod.previewing(arm, 'body') else 'Face'} shown at game LOD "
+                               f"{game_lod.preview_lod(arm)} ({game_lod.panel(arm)})",
                           icon="HIDE_OFF")
             mode = arm.get(rig.PROP_DRIVE, "BOARD")
             row = box.row(align=True)

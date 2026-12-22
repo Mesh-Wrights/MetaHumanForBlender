@@ -98,14 +98,21 @@ def has_working_dna(arm, kind) -> bool:
 
 
 def _end_game_preview(context, arm, why: str) -> None:
-    """End the Expression Editor's game LOD preview of this armature, and say so in both editors."""
+    """End the game LOD preview of this armature (the face's or the body's), and say so in both editors."""
     if not game_lod.previewing(arm):
         return
+    body = game_lod.previewing(arm, "body")
     game_lod.stop(arm)
-    log(context, "INFO", f"Game LOD preview off: {why}")
-    expr = getattr(context.scene, "mfb_expr", None)
-    if expr is not None and expr.armature == arm:
-        expr.status = "Game LOD preview off"
+    log(context, "INFO", f"{'Body game' if body else 'Game'} LOD preview off: {why}")
+    state = getattr(context.scene, "mfb_body_lod" if body else "mfb_expr", None)
+    if state is not None and (body or state.armature == arm):
+        state.status = f"{'Body game' if body else 'Game'} LOD preview off"
+
+
+def _ends_preview(arm, kind: str) -> bool:
+    """Whether reading or editing the poses of this rig ends the armature's game LOD preview: the head's always (as
+    before the body had a preview), the body's when the preview shows the body."""
+    return kind == "head" or game_lod.previewing(arm, "body")
 
 
 def log(context, level: str, text: str) -> None:
@@ -153,8 +160,8 @@ def commit(context, message: str, also=()) -> None:
     the same edit changed, written with it, all or none."""
     st = _state(context)
     arm = _arm(context)
-    if st.kind == "head":                   # the preview runs the head's DNA as it was when it started
-        _end_game_preview(context, arm, "the head's DNA changed")
+    if _ends_preview(arm, st.kind):         # the preview runs the DNA as it was when it started
+        _end_game_preview(context, arm, f"the {st.kind}'s DNA changed")
     _write_working_copies([*also, (arm, st.kind)])
     refresh_lists(context)
     log(context, "INFO", message)
@@ -275,10 +282,10 @@ def _joint_frames(arm, kind):
 
 
 def bone_delta(arm, kind, joint_name) -> np.ndarray:
-    """A pose bone's current transform as a DNA joint delta (cm, degrees, scale-1). The head's game LOD preview
+    """A pose bone's current transform as a DNA joint delta (cm, degrees, scale-1). The rig's game LOD preview
     ends first: it holds the bones as that LOD leaves them, not as the character's DNA does."""
-    if kind == "head":
-        _end_game_preview(bpy.context, arm, "head poses are read at full detail")
+    if _ends_preview(arm, kind):
+        _end_game_preview(bpy.context, arm, f"{kind} poses are read at full detail")
     rt, frames = _joint_frames(arm, kind)
     _, b, rest_r = frames[joint_name]
     pb = arm.pose.bones[b]
@@ -451,8 +458,8 @@ class MFB_OT_pose_edit(_PoseOp):
         st, arm, dna = self.ctx(context)
         if not st.poses:
             return {"CANCELLED"}
-        if st.kind == "head":                       # poses are stored as the full rig (LOD 0) makes them
-            _end_game_preview(context, arm, "head poses are edited at full detail")
+        if _ends_preview(arm, st.kind):             # poses are stored as the full rig (LOD 0) makes them
+            _end_game_preview(context, arm, f"{st.kind} poses are edited at full detail")
         rig.update_rig(arm, force=True)
         si, pose = st.solver_index, st.poses[st.pose_index]
         k = list(dna.rbf.solvers[si].pose_indices).index(pose.index)

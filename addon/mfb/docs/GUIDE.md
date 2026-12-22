@@ -234,6 +234,15 @@ Body**: the body DNA gets the shape.
   world space.
 - Each apply writes a working copy of its own, so undo gives back the DNA too.
 
+## Body Game LOD
+Inside Body Shape. Set **Body LOD** to the level of detail the game shows the body at: the report gives, per body
+part, how many of LOD 0's joints, helper joints (correctives and twists) and RBF correctives it keeps (LOD 2 of a
+MetaHuman body: no finger helper joints, no finger correctives). **Preview** shows that LOD's body mesh (built for the
+preview if the character wasn't assembled with it, left out of the export), run by the body rig at that LOD; helper
+joints it doesn't move go to rest. Click it again to go back; every bone gets its pose back. It shares one preview with
+the face's Game LOD (starting one ends the other), and the Expression Editor has the same row for a character with one
+skeleton. Pose Editor edits of the body and Apply Body end it. Body animation doesn't reach Unreal yet.
+
 ## Pose Editor
 - **Unpack RigLogic** for the body (or the neck correctives of the head).
 - Pick a solver and a pose; **Edit Selected** poses the drivers and holds the rig still; move the

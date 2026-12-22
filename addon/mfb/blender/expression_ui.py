@@ -550,12 +550,13 @@ class MFB_OT_expr_game_lod_preview(_ExprOp):
     bl_label = "Preview Game LOD"
 
     def bake_ok(self, context) -> bool:
-        return G.previewing(_arm(context))      # ending a preview (a file saved by an earlier version may hold both) is fine
+        # ending a preview (a file saved by an earlier version may hold both) is fine
+        return G.previewing(_arm(context), "head")
 
     def execute(self, context):
         st = _st(context)
         arm = _arm(context)
-        if G.previewing(arm):
+        if G.previewing(arm, "head"):
             G.stop(arm)                         # a baked character plays its bake again (game_lod.stop)
             st.status = "Game LOD preview off"
             return {"FINISHED"}
@@ -2785,7 +2786,9 @@ class MFB_PT_expression(bpy.types.Panel):
         box = layout.box()
         row = box.row(align=True)
         row.prop(st, "game_lod")
-        row.operator("mfb.expr_game_lod_preview", text="Preview", icon="HIDE_OFF", depress=G.previewing(arm))
+        row.operator("mfb.expr_game_lod_preview", text="Preview", icon="HIDE_OFF", depress=G.previewing(arm, "head"))
+        from . import body_lod_ui                       # (it imports body_ui, which imports this module)
+        body_lod_ui.draw_in_expression_editor(box, context, arm)
         if lod:
             low, top = _reach(arm, lod), _reach(arm, 0)
             if low is None:

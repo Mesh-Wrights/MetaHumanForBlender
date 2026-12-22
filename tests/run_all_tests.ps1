@@ -76,6 +76,8 @@ Run-Suite "Metre DNA (Blender)" { & $blender -b --factory-startup --python tests
 Run-Suite "Face board units (Blender)" { & $blender -b --factory-startup --python tests\blender_faceboard_units_test.py -- $tmpl }
 Run-Suite "LOD reach" { & $py tests\lod_reach_test.py $tmpl }
 Run-Suite "Game LOD preview (Blender)" { & $blender -b --factory-startup --python tests\blender_game_lod_test.py -- $tmpl "$out\game_lod" }
+Run-Suite "Body Game LOD maths" { & $py tests\body_lod_core_test.py }
+Run-Suite "Body Game LOD (Blender)" { & $blender -b --factory-startup --python tests\blender_body_lod_test.py -- $arch "$out\body_lod" }
 Run-Suite "Groom Exporter (Blender)" { & $blender -b --factory-startup --python tests\blender_groom_test.py -- "$out\groom" }
 Run-Suite "Preferences (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_prefs_test.py }
 Run-Suite "Bake keys (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_bake_keys_test.py -- "$out\bake_keys" }
