@@ -371,6 +371,39 @@ transferred paint as they did on the original, and where the transfer kept the b
 head looks as before. A later transfer only changes the new texture; **Restore Base Colour**
 removes the added nodes.
 
+## Match the head and body textures at the neck
+
+The head and the body have textures of their own, which meet at the neck. After Transfer Texture,
+or any repaint of the head, their colours no longer match and a line shows there, in Blender and
+in Unreal. **Neck Seam Match**, under Transfer Texture, takes the line away. The character needs
+its body, assembled with its textures.
+
+1. **Click Check.** The status line gives how far the head and the body differ along the seam,
+   in levels of 255 (the largest and the average). Both meshes show it around the neck in an
+   `MFB Neck Seam Difference` colour attribute: blue where they match, red at 16 levels or more
+   (Solid shading, **Color > Attribute**).
+2. **Choose what changes:** **Body** (the default: a painted head stays as it is), **Head**, or
+   **Both**, which meet halfway.
+3. **Set the Band**: how far from the seam the change fades out, measured across the mesh (3 cm by
+   default).
+4. **Click Match.** At the seam, the side that changes takes the other's colour; further away it
+   takes less and less of the change, and from the band on, none. The texture's own detail (pores,
+   paint) stays: each colour channel is made lighter or darker, not painted over. The colours are
+   averaged over about 2 cm along the seam, so a detail right at the seam doesn't count.
+5. **Restore** shows the original textures again.
+
+Match makes a copy of each texture that changes, `<texture>_neck_matched`, saved in a `textures`
+folder next to the .blend (packed into the .blend if it isn't saved yet), and the material shows
+it on every LOD. The original files are never changed. On the head, Match changes the texture its
+Base Color shows: the one Transfer Texture made, if any, else the base colour texture and the
+wrinkle colour maps blended over it, so an expression's wrinkles keep the new tone. Match always
+starts from the original textures: click it again with another band or side to replace the last
+match. Check's colours stay out of [Export to Unreal](export-to-unreal.md).
+
+Only the base colour changes. The normal map stays as it is: its colours are directions in each
+mesh's own UV layout, so the same colour on both sides of the seam isn't the same direction, and
+changing its brightness would bend the normals. Roughness and specular maps stay too.
+
 ## Things to keep in mind
 
 - Move vertices, but don't add or delete them: the DNA keeps a fixed vertex count for every mesh.
@@ -509,6 +542,19 @@ removes the added nodes.
   `MFB Texture Region` group.
 - **The transferred texture is gone after moving the .blend.** It is saved in `textures/` next to
   the .blend, with a relative path: move that folder with it.
+- **"… has no body"** (Neck Seam Match). The character was assembled without a body: there is no
+  seam to match.
+- **"… has no base colour texture"** (Neck Seam Match). Assemble the character with its textures
+  folder: Match changes textures, not a flat colour.
+- **"Can't find the neck seam: …"** (Neck Seam Match). The DNA files the character was assembled
+  from are needed to find the seam, at the same place; or the head or body mesh no longer has the
+  vertex count of its file.
+- **"… is a UDIM tile set"** (Neck Seam Match). Match reads one image per material.
+- **"… the image it showed before Neck Seam Match … is gone"**. The original image was deleted from
+  the file. Pick the original in the image node by hand.
+- **A faint line is left after Match.** The tone matches at the seam, but the detail can still
+  differ (pores, a painted pattern). Try a wider Band, or **Both**. A line in the shading, not the
+  colour, comes from the normal maps, which Match doesn't change.
 - **The face board stopped moving the face.** Click **Face Board** in the Face Rig panel.
 - **The neck changed back near the body.** That is **Neck** on **Keep Seam**: the seam stays on the body.
   To move the neckline itself, see [Reshape the neckline](#reshape-the-neckline).
