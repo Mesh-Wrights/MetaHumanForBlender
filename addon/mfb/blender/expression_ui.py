@@ -31,7 +31,7 @@ from ..core.space import UNIT_TO_METRES, Space
 from ..dna.reader import read_dna
 from ..dna.writer import write_dna
 from . import game_lod as G
-from . import build, ctx, pose_ui, rig
+from . import build, ctx, keying, pose_ui, rig
 from .ctx import set_mode
 
 COLOURS = (("NONE", "None", "", "BLANK1", 0), ("RED", "Red", "", "COLORSET_01_VEC", 1),
@@ -2647,6 +2647,10 @@ class MFB_OT_expr_rom(_ExprOp):
     def execute(self, context):
         st = _st(context)
         arm = _arm(context)
+        problem = keying.action_problem(arm)
+        if problem:
+            self.report({"ERROR"}, problem)
+            return {"CANCELLED"}
         graph = _graph(arm)
         root = arm.pose.bones.get(rig.FACE_ROOT)
         rt = rig.runtime(arm, "head")

@@ -313,17 +313,12 @@ def _plan(context, arm, src):
 
 
 def _channels(arm):
-    """The character's action (one is made if it has none) and a function giving the F-curve of a channel of it.
-    Raises _Refused when the action plays on something else too."""
+    """The character's action (one is made if it has none) and a function giving the F-curve of a channel of it."""
     ad = arm.animation_data or arm.animation_data_create()
     act = ad.action
     if act is None:
         act = bpy.data.actions.new(f"{arm.name}Action")
         ad.action = act
-    slot = getattr(ad, "action_slot", None)
-    if rig._plays_elsewhere(arm, act, slot):
-        raise _Refused(f"{arm.name}'s action {act.name} also plays elsewhere (another object, or an NLA strip): give "
-                       f"{arm.name} an action of its own first")
     if hasattr(act, "fcurve_ensure_for_datablock"):            # Blender 4.4 and later: slotted actions
         def get(path, index, group):
             return act.fcurve_ensure_for_datablock(arm, path, index=index, group_name=group)

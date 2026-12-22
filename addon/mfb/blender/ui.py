@@ -11,7 +11,7 @@ from bpy.props import (BoolProperty, BoolVectorProperty, CollectionProperty, Enu
 
 from ..dna.reader import DNAError, read_dna
 from . import assemble as asm
-from . import bake, faceboard, game_lod, rig
+from . import bake, faceboard, game_lod, keying, rig
 from .menu import _prefs
 
 LOD_COUNT = 8
@@ -296,19 +296,30 @@ class MFB_OT_key_face(bpy.types.Operator):
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
-        count, skipped = 0, []
+        count, skipped, held = 0, [], []
         for obj in bpy.data.objects:
             if obj.type == "ARMATURE" and obj.get(rig.PROP_RIG):
                 if rig.baked(obj):
                     skipped.append(obj.name)
                     continue
-                if obj.get(rig.PROP_DRIVE, "BOARD") == "RAW":
+                raw = obj.get(rig.PROP_DRIVE, "BOARD") == "RAW"
+                on = [obj] if raw else [bpy.data.objects.get(obj.get(p, "")) for p in (rig.PROP_BOARD_NAME,
+                                                                                       rig.PROP_AIM_NAME)]
+                why = next(filter(None, (keying.action_problem(o, strips=False) for o in on if o is not None)), "")
+                if why:
+                    held.append(why)
+                    continue
+                if raw:
                     if game_lod.previewing(obj, "head"):    # the face root's wrinkle values are the game LOD's
                         game_lod.stop(obj)
                         self.report({"INFO"}, f"Game LOD preview of {obj.name} off: keys are for its own LOD")
                     count += rig.key_face_root(obj)
                 else:
                     count += rig.key_face_board(obj)
+        if held:
+            self.report({"WARNING"} if count else {"ERROR"}, "; ".join(held))
+            if not count:
+                return {"CANCELLED"}
         self.report({"INFO"}, f"Keyed {count} channels at frame {context.scene.frame_current}"
                     + (f"; left {', '.join(skipped)} as baked: Un-bake to edit" if skipped else ""))
         return {"FINISHED"}
