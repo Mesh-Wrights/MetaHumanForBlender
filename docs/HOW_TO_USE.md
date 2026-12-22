@@ -47,6 +47,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
      both hands at once.
    - [**Grip a Prop**](grip-a-prop.md): close a hand around an object, each finger stopping where it
      touches.
+   - [**Hand Range of Motion**](hand-range-of-motion.md): an animation that bends every finger and
+     the wrist, to check a hand edit, a glove or a ring.
 6. [**Body Motion Retarget**](motion-retarget.md): play a Mixamo, BVH or mocap clip on the body.
 7. [**Hand Poses**](hand-poses.md): put a hand in a fist, point, relax or grip in one click, and
    save your own hand poses.

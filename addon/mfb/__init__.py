@@ -58,6 +58,10 @@ def register():
 from .blender import hand_correctives_ui  # noqa: E402
 _MODULES += (hand_correctives_ui,)
 
+# Hand Range of Motion: a sub-panel of Body Shape, so it registers after body_ui
+from .blender import hand_rom  # noqa: E402
+_MODULES += (hand_rom,)
+
 
 def unregister():
     for mod in reversed(_MODULES):
