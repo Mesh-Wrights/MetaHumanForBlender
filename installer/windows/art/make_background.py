@@ -55,7 +55,7 @@ def bezier(p0, p1, p2, p3, n=24):
 
 
 def logo(size):
-    """The favicon (pages/assets/favicon.svg), drawn at size x size."""
+    """The add-on's mark (the website's favicon), drawn at size x size."""
     ss = 4
     s = size * ss / 24
     im = Image.new("RGBA", (size * ss, size * ss))
