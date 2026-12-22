@@ -258,6 +258,17 @@ Unreal's groom attributes (cm, Y-up by default). Every strand carries its group'
 Guides must share a group ID with the hair they guide: Unreal does not import a group of guides
 on their own, so the exporter refuses that.
 
+## Hair Cards
+Turns a hair Curves object into game hair cards. **Make Cards** groups the strands into clumps
+(by shape and place, or by an integer **Clump Attribute** on the curves), lays one card along the
+middle of each clump, flat to the scalp and as wide as the clump, and draws the clump's strands into
+one texture atlas per LOD: Depth, Coverage, Tangent, Attributes (root UV, root-to-tip, seed) and the
+strands' colour. Each lower LOD has half the cards, wider. The textures are packed into the .blend
+file; making cards again replaces them. **Export Cards** writes per LOD an FBX static mesh in cm,
+the PNGs in the slot order of Unreal's **Card Default** layout, and a JSON file, for the groom
+asset's **Cards** panel (Guide Type **Generated**). The cards carry a `hair` vertex group, so
+**Bind to Body** can hand them to the head joint instead.
+
 ## Export to Unreal
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and
 `mfb_import_face_curves.py`. In Unreal, select the Animation Sequence (only that one: the script changes and

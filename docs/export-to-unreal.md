@@ -1,6 +1,6 @@
 # Export to Unreal
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Groom Exporter](groom-exporter.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Hair Cards](hair-cards.md).*
 
 Export to Unreal sends the character, its DNA and its face animation back to Unreal Engine 5.
 

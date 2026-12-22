@@ -19,7 +19,8 @@ TOOLS = (("MFB_PT_assembler", "Character Assembler", "ARMATURE_DATA"),
          ("MFB_PT_expression", "Expression Editor", "SHAPEKEY_DATA"),
          ("MFB_PT_body", "Body Shape", "OUTLINER_OB_ARMATURE"),
          ("MFB_PT_pose", "Pose Editor", "POSE_HLT"),
-         ("MFB_PT_groom", "Groom Exporter", "CURVES_DATA"))
+         ("MFB_PT_groom", "Groom Exporter", "CURVES_DATA"),
+         ("MFB_PT_hair_cards", "Hair Cards", "OUTLINER_OB_HAIR"))
 
 
 def addon_version() -> str:
