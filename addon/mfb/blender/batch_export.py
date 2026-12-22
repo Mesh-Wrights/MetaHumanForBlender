@@ -141,6 +141,10 @@ class MFB_PG_batch(bpy.types.PropertyGroup):
         description="Bake each character's face animation, over its file's frame range unless Same Frames for "
                     "All is on")
     skeleton: EnumProperty(name="Skeleton", items=export_ue.SKELETONS, default="FULL", update=_touch)
+    lod_files: BoolProperty(
+        name="LOD Files", update=_touch,
+        description="Write each lower level of detail (garment LODs, and the character's LOD meshes) to "
+                    "<name>_LOD<n>.fbx, for LOD Import in Unreal. Off: garment LODs are left out")
     same_frames: BoolProperty(
         name="Same Frames for All", update=_touch,
         description="Bake the face curves of every file over the frames below, instead of each file's own range")
@@ -547,7 +551,8 @@ def _child_export(job: dict) -> dict:
     try:
         done = export_ue.export_unreal(context, arm, job["staging"], character=o["character"],
                                        animation=o["animation"], dna=o["dna"], skeleton=o["skeleton"],
-                                       frame_start=o["frame_start"], frame_end=o["frame_end"])
+                                       frame_start=o["frame_start"], frame_end=o["frame_end"],
+                                       lod_files=bool(o.get("lod_files", False)))
     except export_ue.Refused as exc:
         return {"ok": False, "reason": str(exc)}
     return {"ok": True, "armature": arm.name, "written": done.written, "warnings": done.warnings,
@@ -991,6 +996,7 @@ def plan(context) -> tuple[list, Path, dict]:
                       f"give each file its own. Nothing was exported")
     jobs = [Job(str(Path(bpy.path.abspath(f.path))), f.folder.strip()) for f in st.files]
     options = {"dna": st.dna, "character": st.character, "animation": st.animation, "skeleton": st.skeleton,
+               "lod_files": st.lod_files,
                "frame_start": st.frame_start if st.same_frames else -1,
                "frame_end": st.frame_end if st.same_frames else -1}
     return jobs, out, options
@@ -1330,6 +1336,7 @@ class MFB_PT_batch_export(bpy.types.Panel):
         sub = col.column()
         sub.active = st.character
         sub.prop(st, "skeleton")
+        sub.prop(st, "lod_files")
         col.prop(st, "animation")
         sub = col.column()
         sub.active = st.animation
