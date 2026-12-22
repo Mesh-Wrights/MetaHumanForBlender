@@ -1,6 +1,6 @@
 # DNA History
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Pose Editor](pose-editor.md). Next: [Groom Exporter](groom-exporter.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Body Animation Controls](body-animation-controls.md). Next: [Groom Exporter](groom-exporter.md).*
 
 DNA History saves a character's DNA as a **version** while you work, with a short note, and puts any
 version back on the character in the scene. The rest of the scene stays as it is: the animation, the

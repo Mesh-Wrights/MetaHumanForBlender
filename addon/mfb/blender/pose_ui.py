@@ -341,7 +341,7 @@ def driver_target_now(arm, dna, si) -> np.ndarray:
     out = []
     for joint in E.solver_drivers(dna, si):
         pb = arm.pose.bones.get(joint)
-        q = rig.joint_rotation(pb) if pb else Quaternion()      # with its Finger Controls' turn
+        q = rig.joint_rotation(arm, pb) if pb else Quaternion()      # as the controls and Finger Controls pose it
         out += [q.x, q.y, q.z, q.w]
     return np.array(out, np.float32)
 
@@ -489,10 +489,16 @@ class MFB_OT_pose_edit(_PoseOp):
         st, arm, dna = self.ctx(context)
         if not st.poses:
             return {"CANCELLED"}
+        si, pose = st.solver_index, st.poses[st.pose_index]
+        held = [j for j in E.solver_drivers(dna, si)
+                if j in arm.pose.bones and arm.pose.bones[j].constraints.get(rig.CONTROLLED) is not None]
+        if held:
+            self.report({"ERROR"}, f"{held[0]} follows the Body Animation Controls, so it can't be put at the pose: "
+                                   f"pose it with the controls and use Create Pose, or remove the controls first")
+            return {"CANCELLED"}
         if st.kind == "head":                       # poses are stored as the full rig (LOD 0) makes them
             _end_game_preview(context, arm, "head poses are edited at full detail")
         rig.update_rig(arm, force=True)
-        si, pose = st.solver_index, st.poses[st.pose_index]
         k = list(dna.rbf.solvers[si].pose_indices).index(pose.index)
         set_drivers_to_target(arm, dna, si, E.solver_targets(dna, si)[k])
         bpy.context.view_layer.update()

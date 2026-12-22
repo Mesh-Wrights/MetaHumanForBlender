@@ -1,6 +1,6 @@
 # Pose Editor
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Hand Poses](hand-poses.md). Next: [DNA History](dna-history.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Hand Poses](hand-poses.md). Next: [Body Animation Controls](body-animation-controls.md).*
 
 The Pose Editor edits the RBF corrective poses that fix shoulders, elbows, knees, the neck and so on
 when they bend. Each **solver** watches one or more driver joints (say, the upper arm); each

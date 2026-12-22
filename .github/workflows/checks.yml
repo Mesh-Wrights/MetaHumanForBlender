@@ -125,6 +125,9 @@ jobs:
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: Body Animation Controls layout
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/body_controls_core_test.py
       - name: Groom Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/groom_check_core_test.py

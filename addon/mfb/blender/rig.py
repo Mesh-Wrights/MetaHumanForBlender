@@ -375,7 +375,22 @@ def _release_bones(arm, old: _Runtime, new: _Runtime) -> None:
         pbs[i].scale = (1.0, 1.0, 1.0)
 
 
+CONTROLLED = "MFB Controls"    # the Copy Transforms constraint a joint follows Body Animation Controls by
 TURN_PREFIX = "MFB Finger "        # name of the Transformation constraints Finger Controls (fingers.py) turn joints with
+
+
+def local_matrix(arm, pb) -> Matrix:
+    """A bone's pose in its rest frame, as the rigs read it: its channels, or, for a joint that follows the Body
+    Animation Controls (body_controls.py), the pose its constraint gives it, as the depsgraph last evaluated it."""
+    if not controlled(pb):
+        return pb.matrix_basis
+    return arm.convert_space(pose_bone=pb, matrix=pb.matrix, from_space="POSE", to_space="LOCAL")
+
+
+def controlled(pb) -> bool:
+    """Whether a joint follows the Body Animation Controls now: its CONTROLLED constraint is on, with a target."""
+    con = pb.constraints.get(CONTROLLED)
+    return not (con is None or con.mute or con.influence <= 0.0 or con.target is None)
 
 
 def added_turn(pb):
@@ -395,9 +410,13 @@ def added_turn(pb):
     return out
 
 
-def joint_rotation(pb) -> Quaternion:
-    """A joint's rotation relative to its rest frame, as RigLogic reads it: the pose bone's own, and the turns of its
-    Finger Controls after it (added_turn), so the hand's helper joints follow the sliders too."""
+def joint_rotation(arm, pb) -> Quaternion:
+    """A joint's rotation relative to its rest frame, as RigLogic reads it. For a joint that follows the Body
+    Animation Controls, the pose its constraints give it (local_matrix, which holds every constraint's effect, so
+    nothing is added twice); else the pose bone's own, and the turns of its Finger Controls after it (added_turn), so
+    the hand's helper joints follow the sliders too."""
+    if controlled(pb):
+        return local_matrix(arm, pb).to_quaternion()
     q = pb.matrix_basis.to_quaternion()
     turn = added_turn(pb)
     return q if turn is None else (q.to_matrix() @ turn).to_quaternion()
@@ -409,7 +428,7 @@ def read_quats(arm, rt: _Runtime) -> np.ndarray:
     pbs = arm.pose.bones
     for i, b in enumerate(rt.quat_bones):
         if b >= 0:
-            q = joint_rotation(pbs[b])
+            q = joint_rotation(arm, pbs[b])
             out[i] = (q.x, q.y, q.z, q.w)
     return out
 
