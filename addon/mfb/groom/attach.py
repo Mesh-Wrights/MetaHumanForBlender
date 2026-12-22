@@ -39,7 +39,7 @@ SHARE_NODE = "Viewport Strands"         # the group's Random Value node: its Pro
 # "parent" and "prev_surface" are names, as in files saved before; "parent_ob" and "prev_surface_ob" point to the
 # objects, which can be renamed.
 PROP_ATTACH = "mfb_hair_attach"
-PROP_REST_BY = "mfb_rest_by_attach"     # on a skin mesh: Attach turned its Rest Position on
+PROP_REST_BY = "mfb_rest_by_attach"     # on a skin mesh: need_rest turned its Rest Position on
 UV_ATTR = "surface_uv_coordinate"
 SAVED_UV = ".mfb_uv_before_attach"      # the strands' UVs on the surface they had before Attach
 
@@ -64,6 +64,16 @@ def deforms_on_surface(mod) -> bool:
     they may do more than deform."""
     tree = getattr(mod, "node_group", None) if mod.type == "NODES" else None
     return tree is not None and any(n.bl_idname == DEFORM_NODE for n in tree.nodes)
+
+
+def _moves_with_surface(mod) -> bool:
+    """deforms_on_surface, or a node group inside the modifier's does it: hair set up by hand."""
+    def holds(tree, seen):
+        if tree is None or tree in seen:
+            return False
+        seen.add(tree)
+        return any(n.bl_idname == DEFORM_NODE or holds(getattr(n, "node_tree", None), seen) for n in tree.nodes)
+    return mod.type == "NODES" and holds(mod.node_group, set())
 
 
 def own_modifier(obj):
@@ -116,6 +126,13 @@ def share_socket(tree):
     return next(s for s in tree.nodes[SHARE_NODE].inputs if s.name == "Probability")
 
 
+def shares(objects) -> list:
+    """The share_socket of each node group that moves these hair objects with the skin."""
+    trees = {m.node_group for o in objects for m in getattr(o, "modifiers", ())
+             if m.type == "NODES" and m.node_group is not None and PROP_GROUP in m.node_group}
+    return [share_socket(t) for t in trees if t.nodes.get(SHARE_NODE) is not None]
+
+
 def _move_first(obj, mod) -> None:
     index = list(obj.modifiers).index(mod)
     if index == 0:
@@ -126,13 +143,6 @@ def _move_first(obj, mod) -> None:
         from ..blender.ctx import window_override
         with bpy.context.temp_override(**window_override(), object=obj, active_object=obj):
             bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
-
-
-def shares(objects) -> list:
-    """The share_socket of each node group that moves these hair objects with the skin."""
-    trees = {m.node_group for o in objects for m in getattr(o, "modifiers", ())
-             if m.type == "NODES" and m.node_group is not None and PROP_GROUP in m.node_group}
-    return [share_socket(t) for t in trees if t.nodes.get(SHARE_NODE) is not None]
 
 
 @contextmanager
@@ -306,16 +316,6 @@ def keep_world(obj, parent, parent_type: str = "OBJECT", parent_bone: str = "") 
     obj.matrix_world = world
 
 
-def need_rest(surface) -> None:
-    """Turn Rest Position on on a skin mesh hair moves with, remembering that this did it."""
-    if not surface.add_rest_position_attribute:
-        surface.add_rest_position_attribute = True
-        surface[PROP_REST_BY] = True
-
-
-def _release_rest(surface) -> None:
-    """Turn Rest Position off again on `surface` when Attach turned it on and no hair that moves with it (attached, or
-    the eyelashes) grows from it now."""
 def _hold(state: dict, key: str, obj) -> None:
     """Keep an object in an attached hair's record (PROP_ATTACH): the object, and its name."""
     state.pop(f"{key}_ob", None)
@@ -336,9 +336,18 @@ def _record(hair) -> dict:
     return {k: v for k, v in hair[PROP_ATTACH].to_dict().items() if v is not None}
 
 
-    from .eyelash import PROP as LASHES
+def need_rest(surface) -> None:
+    """Turn Rest Position on on a skin mesh hair moves with, remembering that this did it."""
+    if not surface.add_rest_position_attribute:
+        surface.add_rest_position_attribute = True
+        surface[PROP_REST_BY] = True
+
+
+def release_rest(surface) -> None:
+    """Turn Rest Position off again on `surface` when need_rest turned it on and no hair moves with it now: attached
+    hair, the eyelashes, or hair with Blender's own surface deform, set up by hand."""
     if surface is not None and surface.get(PROP_REST_BY) and not any(
-            o.type == "CURVES" and o.data.surface == surface and (is_attached(o) or LASHES in o)
+            o.type == "CURVES" and o.data.surface == surface and any(map(_moves_with_surface, o.modifiers))
             for o in bpy.data.objects):
         surface.add_rest_position_attribute = False
         del surface[PROP_REST_BY]
@@ -437,7 +446,7 @@ def attach(context, arm, hairs: list, skin: str = "AUTO") -> tuple[dict, list[st
         state.update({"rig": arm.name, "skin": key, "surface": mesh_obj.name, "uv_map": surf_uv})
         hair[PROP_ATTACH] = state
         if before != mesh_obj:
-            _release_rest(before)
+            release_rest(before)
         hair.update_tag()
         done[hair.name] = key
     return done, notes
@@ -455,7 +464,7 @@ def moved(hair, src_mesh, dst_mesh, rig_name: str) -> None:
                 state[key] = dst_mesh.name
         state["rig"] = rig_name
         hair[PROP_ATTACH] = state
-    _release_rest(src_mesh)
+    release_rest(src_mesh)
 
 
 def detach(hairs: list, notes: list | None = None) -> int:
@@ -491,7 +500,7 @@ def detach(hairs: list, notes: list | None = None) -> int:
             notes.append(f"{hair.name}'s {' and '.join(gone)} from before Attach Hair "
                          f"{'is' if len(gone) == 1 else 'are'} gone, so it has none now")
         del hair[PROP_ATTACH]
-        _release_rest(surface)
+        release_rest(surface)
         hair.update_tag()
         count += 1
     return count

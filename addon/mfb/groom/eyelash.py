@@ -22,9 +22,11 @@ from ..blender import rig
 from ..core import eyelash as E
 from ..core import wrap as W
 from . import ui as gui
-from .attach import PROP_REST_BY, _release_rest
+from .attach import PROP_REST_BY, need_rest, release_rest
 
-PROP = "mfb_eyelashes"  # on the lashes object: {"rig", "head", "hidden": [{"name", "hidden", "render"}], "rest"}
+# On the lashes object: {"rig", "head", "hidden": [{"name", "hidden", "render"}]}, and "rest" (it turned the head's
+# Rest Position on) in files from before the head remembered that itself.
+PROP = "mfb_eyelashes"
 GROUP_NAME = "Eyelashes"
 NODE_GROUP = MOD_NAME = "MfB Eyelashes Follow"
 PROP_GROUP = "mfb_eyelashes_follow"     # on the node group: its version
@@ -319,7 +321,7 @@ def make(context, arm, s: E.Settings, hide_mesh: bool = True):
         obj = bpy.data.objects.new(name, cd)
         for coll in head.users_collection or (context.scene.collection,):
             coll.objects.link(obj)
-        obj[PROP] = {"rig": arm.name, "head": head.name, "hidden": [], "rest": 0}
+        obj[PROP] = {"rig": arm.name, "head": head.name, "hidden": []}
     else:
         obj, was = old, old.data
         obj.data = cd
@@ -340,11 +342,7 @@ def make(context, arm, s: E.Settings, hide_mesh: bool = True):
     obj.parent_type = "OBJECT"
     obj.matrix_parent_inverse = Matrix()
     obj.matrix_basis = Matrix()
-    if not head.add_rest_position_attribute:
-        head.add_rest_position_attribute = True
-        state = obj[PROP].to_dict()
-        state["rest"] = 1
-        obj[PROP] = state
+    need_rest(head)
     mod = next((m for m in obj.modifiers if m.type == "NODES" and m.node_group is not None
                 and PROP_GROUP in m.node_group), None) or obj.modifiers.new(MOD_NAME, "NODES")
     mod.node_group = node_group()
@@ -372,7 +370,7 @@ def _add_to_exporter(context, obj) -> None:
 
 def remove(context, arm) -> bool:
     """Remove the rig's lashes, show its lash mesh again and give back the head's Rest Position if Make Eyelashes
-    turned it on (and no other hair grows from the head). Returns whether there were lashes."""
+    or Attach Hair turned it on (and no other hair moves with the head). Returns whether there were lashes."""
     obj = lashes_of(arm)
     if obj is None:
         return False
@@ -383,13 +381,10 @@ def remove(context, arm) -> bool:
     bpy.data.objects.remove(obj)
     if data.users == 0:
         bpy.data.hair_curves.remove(data)
-    if head is not None and state.get("rest"):
-        if any(o.type == "CURVES" and o.data.surface == head for o in bpy.data.objects):
-            head[PROP_REST_BY] = True                       # Detach gives it back with the last hair that uses it
-        else:
-            head.add_rest_position_attribute = False
-    elif head is not None:
-        _release_rest(head)                                 # Attach turned it on, and its hair was detached before
+    if head is not None:
+        if state.get("rest"):
+            head[PROP_REST_BY] = True
+        release_rest(head)
     gui.refresh(context)
     return True
 
