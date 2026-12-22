@@ -50,10 +50,10 @@ class MFB_HandState(bpy.types.PropertyGroup):
     fit_location: BoolProperty(name="Location", default=True, description="Fit where the helper joints move")
     fit_rotation: BoolProperty(name="Rotation", default=True, description="Fit how the helper joints turn")
     fit_scale: BoolProperty(name="Scale", default=True, description="Fit how the helper joints scale")
-    max_move: FloatProperty(name="Most a Joint Moves", default=3.0, min=0.01, max=20.0, subtype="DISTANCE",
+    max_move: FloatProperty(name="Most a Joint Moves (cm)", default=3.0, min=0.01, max=20.0,
                             description="In centimetres, from its rest place: a joint never goes further to fix a "
                                         "few vertices")
-    max_turn: FloatProperty(name="Most a Joint Turns", default=45.0, min=1.0, max=120.0,
+    max_turn: FloatProperty(name="Most a Joint Turns (°)", default=45.0, min=1.0, max=120.0,
                             description="In degrees, from its rest rotation")
     max_scale: FloatProperty(name="Most a Joint Scales", default=0.5, min=0.01, max=0.9,
                              description="How far its scale may go from 1, either way")
