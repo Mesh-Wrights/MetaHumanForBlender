@@ -451,8 +451,8 @@ Body**: the body DNA gets the shape.
   don't need a pose. **Spread**, **Fist**, **Thumb Across** and the wrist toward the thumb and the
   little finger come from the hand's rest frames. The character's own action is set aside (kept by the
   add-on) while it plays; **Remove** deletes the animation and gives back that action, the hand
-  joints' rotations and the end frame. Run the Penetration Report over its frames to check gloves and
-  rings.
+  joints' rotations and the end frame (an animation you edited is kept in the file). Run the Penetration
+  Report over its frames to check gloves and rings.
 - Each apply writes a working copy of its own, so undo gives back the DNA too.
 
 **Finger Controls** (under Body Shape): **Add Finger Controls** puts sliders on each hand, custom
