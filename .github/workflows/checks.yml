@@ -110,6 +110,9 @@ jobs:
       - name: Garment Refit maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/refit_core_test.py
+      - name: Ring Fit maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/ring_core_test.py
       - name: Groom Refit maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/groom_refit_core_test.py

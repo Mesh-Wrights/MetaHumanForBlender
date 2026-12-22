@@ -29,6 +29,9 @@ _MODULES += (layers,)
 from .blender import eye_mouth_fit  # noqa: E402
 _MODULES += (eye_mouth_fit,)
 
+from .blender import rings  # noqa: E402  (Ring Fit, under the Character Assembler)
+_MODULES += (rings,)
+
 
 def register():
     for mod in _MODULES:

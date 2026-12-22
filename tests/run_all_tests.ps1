@@ -142,6 +142,8 @@ Run-Suite "Nails and Palms maths" { & $py tests\nails_core_test.py "$arch\SKM_Bo
 Run-Suite "Nails and Palms (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_nails_test.py -- $arch "$out\nails" }
 Run-Suite "Garment Refit maths" { & $py tests\refit_core_test.py }
 Run-Suite "Refit to Character (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_refit_test.py -- $arch }
+Run-Suite "Ring Fit maths" { & $py tests\ring_core_test.py "$arch\SKM_Body.dna" }
+Run-Suite "Ring Fit (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_rings_test.py -- $arch "$out\rings" }
 Run-Suite "Groom Refit maths" { & $py tests\groom_refit_core_test.py }
 Run-Suite "Refit Groom (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_groom_refit_test.py -- $arch }
 Run-Suite "Unreal export (Blender)" { & $blender -b --factory-startup --python tests\blender_export_test.py -- $arch "$out\ue_export" $tmpl }
