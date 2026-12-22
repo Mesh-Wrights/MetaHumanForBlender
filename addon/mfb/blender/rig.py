@@ -10,9 +10,10 @@ from contextlib import contextmanager
 
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 from . import meshio as MIO
+from ..core import eye_life as EL
 from ..core.riglogic import RigLogic
 from ..core.skeleton import euler_to_matrix
 from ..core.space import Space
@@ -23,7 +24,7 @@ PROP_RIG = "mfb_rig"                # armature: True when RigLogic drives it
 PROP_BOARD_NAME = "mfb_board"       # armature -> face board object name
 PROP_AIM_NAME = "mfb_eye_aim"       # armature -> eye aim control (empty) name
 PROP_LOD = "mfb_rig_lod"
-PROP_LOD_PREVIEW = "mfb_game_lod_preview"   # armature, while the game LOD preview is on: {"lod", ...}
+PROP_LOD_PREVIEW = "mfb_game_lod_preview"   # armature, while the game LOD preview is on: {"lod", "kind", ...}
 PROP_PREVIEW_OWNER = "mfb_game_lod_owner"   # the preview's collection and meshes: the armature whose preview it is
 PROP_PREVIEWS = "mfb_game_lod_previews"     # scene: {preview id: armature} of the previews started in it
 PROP_PREVIEW_HIDDEN = "mfb_game_lod_hidden"  # object the preview hid: {"owner", "scene", "layer_ids", "selected"}
@@ -36,6 +37,7 @@ PROP_BODY_RIG = "mfb_body_rig"      # armature: True to run the body RigLogic
 PROP_MUTED = "mfb_muted_solvers"    # armature: list of muted RBF solver names
 PROP_METRES = "mfb_metres"          # armature: True if assembled at 1 unit = 1 m, False at 1 unit = 1 cm
 PROP_BOUND = "mfb_bound"            # mesh object bound to the rig by Bind to Body: not a face mesh
+PROP_CORRECTIVES = "mfb_correctives"  # bound mesh: the shape keys (named after body poses) the body pose plays
 PROP_ARKIT = "mfb_arkit_for"        # mesh object: an ARKit copy of this armature's head (arkit.py), not a face mesh
 PROP_BAKE = "mfb_bake"              # armature: its bake (bake.py); its rigs don't run while it plays the bake
 PROP_UNITS = "mfb_units_version"    # armature: 2 once a metre DNA in centimetres is built at 100 units per metre
@@ -44,10 +46,21 @@ PROP_SEEDS_DONE = "mfb_seed_keys_done"  # armature: True once drop_seed_keys has
                                         # 1.1.1, or it ran): keys on its face root are the user's
 PROP_AIM_SWITCH = "look_at"         # aim control: 0 = board drives eyes, 1 = aim target drives eyes
 PROP_FOLLOW = "follow_head"         # board / aim control: 0 = stay in world, 1 = follow head
+PROP_EXTRA = "mfb_extra"            # bone: the chain of extra bones (extra_bones.py) it belongs to; never in the DNA
 FACE_ROOT = "FACIAL_C_FacialRoot"
 EYE_BONES = ("FACIAL_L_Eye", "FACIAL_R_Eye")
 EYE_GUI = (("CTRL_L_eye.tx", "CTRL_L_eye.ty"), ("CTRL_R_eye.tx", "CTRL_R_eye.ty"))
 EYE_YAW, EYE_PITCH = 40.0, 30.0     # degrees for a full (1.0) eye control
+BLINK_GUI = ("CTRL_L_eye_blink.ty", "CTRL_R_eye_blink.ty")      # + shuts the eye, - widens it
+# Blink and Eye Life (eye_life.py): an NLA track of the face rig's armature animates these properties of the armature
+# object, and the rig puts them on top of what drives the face (the board, the eye aim or the raw attributes)
+LIFE_TRACK = "MFB Blink and Eye Life"
+LIFE_PROPS = ("mfb_life_blink", "mfb_life_look_x", "mfb_life_look_y")   # 0-1 shut; degrees left; degrees up
+
+
+def extra_bones(arm) -> list[str]:
+    """The bones added with Extra Bones (not the DNA's), in the rig's order."""
+    return [b.name for b in arm.data.bones if b.get(PROP_EXTRA)]
 
 
 def head_dna_path(arm) -> str:
@@ -140,10 +153,16 @@ def preview_state(arm):
     return state if owner is False or owner == arm else None
 
 
+def preview_kind(state) -> str:
+    """Which rig a game LOD preview state shows at its LOD: "head" (the Expression Editor's) or "body" (Body Game
+    LOD). A state saved before the body had one is the face's."""
+    return str(state.get("kind", "head"))
+
+
 def rig_lod(arm, kind: str) -> int:
-    """The LOD RigLogic evaluates: the rig's LOD, or for the face the game LOD while that is previewed."""
+    """The LOD RigLogic evaluates: the rig's LOD, or the game LOD while the game LOD preview shows that rig."""
     preview = preview_state(arm)
-    if kind == "head" and preview:
+    if preview and preview_kind(preview) == kind:
         return int(preview["lod"])
     return int(arm.get(PROP_LOD, 0))
 
@@ -173,7 +192,8 @@ class _Runtime:
             dna = read_dna(self.path, geometry=False)
         self.dna = dna
         self.lod = rig_lod(arm, kind)
-        self.previewed = kind == "head" and preview_state(arm) is not None     # built for a game LOD preview
+        preview = preview_state(arm)
+        self.previewed = preview is not None and preview_kind(preview) == kind     # built for a game LOD preview
         self.written = None                 # (bone indices, location/rotation/scale rows) the rig last wrote
         self.rig = RigLogic(dna, self.lod)
         self.owner = _identity(arm)
@@ -200,6 +220,8 @@ class _Runtime:
         self.map_short = [n.split(".")[-1] for n in d.animated_map_names]
         gui = {n: i for i, n in enumerate(d.gui_control_names)}
         self.eye_gui = [(gui.get(x, -1), gui.get(y, -1)) for x, y in EYE_GUI]
+        self.blink_gui = [gui.get(n, -1) for n in BLINK_GUI]
+        self._life_raw = None               # see life_controls()
         self.last_key: bytes | None = None
         self.mesh_keys: dict[str, np.ndarray] = {}
         self.named = None                   # the game LOD preview this runtime has named its written bones for
@@ -215,6 +237,127 @@ class _Runtime:
             cached = np.array([recorded.get(k.name, lookup.get(k.name, -1)) for k in kb], np.intp)
             self.mesh_keys[mesh_obj.name] = cached
         return cached
+
+
+def life_controls(rt: _Runtime) -> list:
+    """The face's controls Blink and Eye Life moves, for Raw Attributes mode: per GUI control (a blink knob, an eye
+    knob's x or y), (kind, gui index, the raw control its + side drives and that one's value at the knob's end, the
+    same for its - side). Kind: "blink", "x" or "y". Read from the DNA's GUI to raw mapping once per runtime."""
+    if rt._life_raw is None:
+        rl = rt.rig
+        base = rl.raw_from_gui(np.zeros(rl.gui_count, np.float32))
+        out = []
+        pairs = [("blink", i) for i in rt.blink_gui]
+        pairs += [(k, i) for gx, gy in rt.eye_gui for k, i in (("x", gx), ("y", gy))]
+        for kind, i in pairs:
+            if i < 0:
+                continue
+            ends = []
+            for end in (rl.gui_max[i], rl.gui_min[i]):
+                g = np.zeros(rl.gui_count, np.float32)
+                g[i] = end
+                moved = np.nonzero(np.abs(rl.raw_from_gui(g) - base) > 1e-6)[0]
+                ends.append((int(moved[0]), float(rl.raw_from_gui(g)[moved[0]])) if len(moved) == 1 else None)
+            if ends[0] is not None:
+                out.append((kind, i, ends[0], ends[1]))
+        rt._life_raw = out
+    return rt._life_raw
+
+
+def life(arm) -> tuple[float, float, float] | None:
+    """What Blink and Eye Life adds now (blink 0-1, look left and up in degrees), or None while its NLA track doesn't
+    play (muted, its strip muted, removed, another track soloed, the armature's NLA off or in tweak mode) or adds
+    nothing on this frame. A track that doesn't play leaves its properties at their last values: they don't count."""
+    ad = arm.animation_data
+    if ad is None or not ad.use_nla or ad.use_tweak_mode:
+        return None
+    track = ad.nla_tracks.get(LIFE_TRACK)
+    if track is None or track.mute or (not track.is_solo and any(t.is_solo for t in ad.nla_tracks)):
+        return None
+    if not any(not st.mute for st in track.strips):
+        return None
+    values = tuple(float(arm.get(p, 0.0)) for p in LIFE_PROPS)
+    return values if any(values) else None
+
+
+def _life_gui(arm, rt: _Runtime, gui: np.ndarray) -> np.ndarray:
+    """The GUI controls with Blink and Eye Life on top: the blink knobs pulled toward shut, the eye knobs turned."""
+    now = life(arm)
+    if now is None:
+        return gui
+    blink, x, y = now
+    rl = rt.rig
+    out = gui.copy()
+    for i in rt.blink_gui:
+        if i >= 0:
+            out[i] = EL.with_blink(float(out[i]), blink, float(rl.gui_min[i]), float(rl.gui_max[i]))
+    for gx, gy in rt.eye_gui:
+        for i, offset in ((gx, x / EYE_YAW), (gy, y / EYE_PITCH)):
+            if i >= 0:
+                out[i] = EL.with_look(float(out[i]), offset, float(rl.gui_min[i]), float(rl.gui_max[i]))
+    return out
+
+
+_life_held: dict = {}       # armature (owner_key) -> the raw controls the Expression Editor posed its face in
+
+
+def hold_life(arm) -> None:
+    """Keep Blink and Eye Life off the face while its raw attributes stay as they are now: the Expression Editor
+    poses the face in exact raw values, to show and measure an expression. Anything that changes them (a key on a
+    new frame, an edit) lets it back."""
+    _life_held[owner_key(arm)] = read_raw(arm, runtime(arm, "head")).tobytes()
+
+
+def _life_raw(arm, rt: _Runtime, raw: np.ndarray) -> np.ndarray:
+    """The raw controls with Blink and Eye Life on top (Raw Attributes mode). Each control pair a knob drives (blink
+    and widen, look left and right, up and down) is read back as the knob's value, given the blink or the turn as on
+    the board, and split into the pair again."""
+    held = _life_held.get(owner_key(arm))
+    if held is not None:
+        if held == raw.tobytes():
+            return raw
+        del _life_held[owner_key(arm)]
+    now = life(arm)
+    if now is None:
+        return raw
+    blink, x, y = now
+    rl = rt.rig
+    out = raw.copy()
+    for kind, i, (pi, pv), neg in life_controls(rt):
+        lo, hi = float(rl.gui_min[i]), float(rl.gui_max[i])
+        value = float(raw[pi]) / pv * hi if pv else 0.0
+        if neg is not None and neg[1]:
+            value -= float(raw[neg[0]]) / neg[1] * -lo
+        if kind == "blink":
+            value = EL.with_blink(value, blink, lo, hi)
+        else:
+            value = EL.with_look(value, x / EYE_YAW if kind == "x" else y / EYE_PITCH, lo, hi)
+        out[pi] = max(value, 0.0) / hi * pv if hi else 0.0
+        if neg is not None:
+            out[neg[0]] = max(-value, 0.0) / -lo * neg[1] if lo else 0.0
+    return out
+
+
+def drop_life_from_root(arm) -> None:
+    """Before the face goes from Face Board to Raw Attributes mode: the blink and look attributes of the face root
+    as the board alone gives them. In Face Board mode the rig writes them with Blink and Eye Life on top (what Unreal
+    reads); Raw Attributes mode starts from them, and would keep a blink or an eye jump of that frame for good."""
+    board = bpy.data.objects.get(arm.get(PROP_BOARD_NAME, ""))
+    root = _face_root(arm)
+    if board is None or root is None or arm.get(PROP_DRIVE, "BOARD") == "RAW" or not arm.get("mfb_head_dna"):
+        return
+    rt = runtime(arm, "head")
+    raw = rt.rig.raw_from_gui(_eye_aim_gui(arm, rt, faceboard.read_gui(board)))
+    for _, _, (pi, _), neg in life_controls(rt):
+        for j in (pi, neg[0] if neg is not None else -1):
+            if j >= 0:
+                root[rt.raw_attrs[j]] = float(raw[j])
+
+
+def raw_inputs(arm, rt: _Runtime) -> np.ndarray:
+    """The raw controls the face rig reads in Raw Attributes mode: the face root's attributes, Blink and Eye Life on
+    top."""
+    return _life_raw(arm, rt, read_raw(arm, rt))
 
 
 def _driven(rl: RigLogic, names: list[str]) -> np.ndarray:
@@ -370,13 +513,60 @@ def _release_bones(arm, old: _Runtime, new: _Runtime) -> None:
         pbs[i].scale = (1.0, 1.0, 1.0)
 
 
+CONTROLLED = "MFB Controls"    # the Copy Transforms constraint a joint follows Body Animation Controls by
+TURN_PREFIX = "MFB Finger "        # name of the Transformation constraints Finger Controls (fingers.py) turn joints with
+
+
+def local_matrix(arm, pb) -> Matrix:
+    """A bone's pose in its rest frame, as the rigs read it: its channels, or, for a joint that follows the Body
+    Animation Controls (body_controls.py), the pose its constraint gives it, as the depsgraph last evaluated it."""
+    if not controlled(pb):
+        return pb.matrix_basis
+    return arm.convert_space(pose_bone=pb, matrix=pb.matrix, from_space="POSE", to_space="LOCAL")
+
+
+def controlled(pb) -> bool:
+    """Whether a joint follows the Body Animation Controls now: its CONTROLLED constraint is on, with a target."""
+    con = pb.constraints.get(CONTROLLED)
+    return not (con is None or con.mute or con.influence <= 0.0 or con.target is None)
+
+
+def added_turn(pb):
+    """The rotation (a 3x3 Matrix) that the add-on's turn constraints (Finger Controls: Transformation constraints
+    named TURN_PREFIX..., in local space, after the joint's own rotation) add to a joint, or None without one. Their
+    angle is the driven value Blender left on the constraint at its last evaluation."""
+    out = None
+    for con in pb.constraints:
+        if (con.type != "TRANSFORM" or not con.name.startswith(TURN_PREFIX) or con.mute or con.influence <= 0.0
+                or con.map_to != "ROTATION" or con.mix_mode_rot != "AFTER" or con.owner_space != "LOCAL"):
+            continue
+        order = con.to_euler_order if con.to_euler_order != "AUTO" else "XYZ"
+        r = Euler((con.to_min_x_rot, con.to_min_y_rot, con.to_min_z_rot), order).to_matrix()
+        if con.influence < 1.0:
+            r = Quaternion().slerp(r.to_quaternion(), con.influence).to_matrix()
+        out = r if out is None else out @ r
+    return out
+
+
+def joint_rotation(arm, pb) -> Quaternion:
+    """A joint's rotation relative to its rest frame, as RigLogic reads it. For a joint that follows the Body
+    Animation Controls, the pose its constraints give it (local_matrix, which holds every constraint's effect, so
+    nothing is added twice); else the pose bone's own, and the turns of its Finger Controls after it (added_turn), so
+    the hand's helper joints follow the sliders too."""
+    if controlled(pb):
+        return local_matrix(arm, pb).to_quaternion()
+    q = pb.matrix_basis.to_quaternion()
+    turn = added_turn(pb)
+    return q if turn is None else (q.to_matrix() @ turn).to_quaternion()
+
+
 def read_quats(arm, rt: _Runtime) -> np.ndarray:
-    """Driver joint rotations relative to their neutral (rest) frame, as (x, y, z, w)."""
+    """Driver joint rotations relative to their neutral (rest) frame, as (x, y, z, w) (joint_rotation)."""
     out = np.tile(np.float32([0, 0, 0, 1]), (len(rt.quat_bones), 1))
     pbs = arm.pose.bones
     for i, b in enumerate(rt.quat_bones):
         if b >= 0:
-            q = pbs[b].matrix_basis.to_quaternion()
+            q = joint_rotation(arm, pbs[b])
             out[i] = (q.x, q.y, q.z, q.w)
     return out
 
@@ -395,6 +585,7 @@ def forget(arm, kind: str) -> None:
 
 def clear_cache() -> None:
     _runtimes.clear()
+    _life_held.clear()
 
 
 # --------------------------------------------------------------------------- inputs
@@ -463,10 +654,12 @@ def aim_points(arm) -> dict | None:
 
 def _write_outputs(arm, rt: _Runtime, res, write_raw: bool) -> None:
     pbs = arm.pose.bones
-    preview = preview_state(arm) if rt.kind == "head" else None
+    preview = preview_state(arm)
+    if preview is not None and preview_kind(preview) != rt.kind:
+        preview = None
     if preview is not None and not preview.get("wrote") and rt.lod == int(preview["lod"]):
         # the game LOD preview's first write. Bones RigLogic drives at LOD 0 (which has every LOD's joints) or at
-        # the character's own LOD, and not at the game LOD, go to rest as in the game, but bones the body rig
+        # the character's own LOD, and not at the game LOD, go to rest as in the game, but bones the other rig
         # drives; what it changes is kept for game_lod.stop to give back (for meshes, see _record_meshes).
         before = set()
         for lod in {0, int(arm.get(PROP_LOD, 0))} - {rt.lod}:
@@ -475,7 +668,8 @@ def _write_outputs(arm, rt: _Runtime, res, write_raw: bool) -> None:
         released = sorted(before - driven_bones(rt) - _other_bones(arm, rt.kind))
         preview["pose"] = {pbs[i].name: pose_transforms(pbs[i]) for i in sorted(driven_bones(rt) | set(released))}
         preview["released"] = [pbs[i].name for i in released]
-        preview["face_maps"] = face_maps(arm, rt)
+        if rt.kind == "head":
+            preview["face_maps"] = face_maps(arm, rt)
         preview["wrote"] = True
         for i in released:
             pbs[i].location = (0.0, 0.0, 0.0)
@@ -554,7 +748,43 @@ def update_body(arm: bpy.types.Object, force: bool = False) -> bool:
         return False
     rt.last_key = key
     _write_outputs(arm, rt, rt.rig.evaluate_raw(np.zeros(rt.rig.raw_count, np.float32), quats), write_raw=False)
+    drive_correctives(arm, rt)
     return True
+
+
+def pose_weights(rt) -> dict[str, float]:
+    """{pose name: weight} of the body's RBF poses as its rig last ran (muted solvers' at 0). A pose in several
+    solvers counts its highest weight."""
+    rbf, poses = rt.rig.rbf, rt.dna.rbf.poses if rt.dna.rbf is not None else []
+    out: dict[str, float] = {}
+    for si in rbf.active:
+        s = rbf.solvers[si]
+        w = rbf.last_weights.get(si) if si not in rt.rig.muted_solvers else None
+        for i, p in enumerate(s.poses):
+            name = poses[p].name
+            out[name] = max(out.get(name, 0.0), float(w[i]) if w is not None and i < len(w) else 0.0)
+    return out
+
+
+def corrected_meshes(arm) -> list:
+    """Meshes with clothing correctives (clothing_correctives.py) an Armature modifier on `arm` deforms."""
+    return [o for o in bpy.data.objects if o.type == "MESH" and o.get(PROP_CORRECTIVES) and o.data.shape_keys
+            and any(m.type == "ARMATURE" and m.object == arm and m.show_viewport for m in o.modifiers)]
+
+
+def drive_correctives(arm, rt) -> None:
+    """Give each clothing corrective of the meshes `arm` deforms its pose's weight: the fix plays as the body bends."""
+    meshes = corrected_meshes(arm)
+    if not meshes:
+        return
+    weights = pose_weights(rt)
+    for o in meshes:
+        blocks = o.data.shape_keys.key_blocks
+        for name in o[PROP_CORRECTIVES]:
+            kb = blocks.get(name)
+            w = weights.get(name, 0.0)
+            if kb is not None and abs(kb.value - w) > 1e-7:
+                kb.value = w
 
 
 def update_face(arm: bpy.types.Object, force: bool = False) -> bool:
@@ -564,7 +794,7 @@ def update_face(arm: bpy.types.Object, force: bool = False) -> bool:
     quats = read_quats(arm, rt)
     mode = arm.get(PROP_DRIVE, "BOARD")
     if mode == "RAW":
-        raw = read_raw(arm, rt)
+        raw = raw_inputs(arm, rt)
         key = b"R" + raw.tobytes() + quats.tobytes() + _mute_key(rt)
         if not force and key == rt.last_key:
             return False
@@ -574,7 +804,7 @@ def update_face(arm: bpy.types.Object, force: bool = False) -> bool:
     board = bpy.data.objects.get(arm.get(PROP_BOARD_NAME, ""))
     if board is None:
         return False
-    gui = _eye_aim_gui(arm, rt, faceboard.read_gui(board))
+    gui = _life_gui(arm, rt, _eye_aim_gui(arm, rt, faceboard.read_gui(board)))
     key = b"G" + gui.tobytes() + quats.tobytes() + _mute_key(rt)
     if not force and key == rt.last_key:
         return False
@@ -600,11 +830,11 @@ def face_result(arm):
     rt = runtime(arm, "head")
     quats = read_quats(arm, rt)
     if arm.get(PROP_DRIVE, "BOARD") == "RAW":
-        return rt, rt.rig.evaluate_raw(read_raw(arm, rt), quats)
+        return rt, rt.rig.evaluate_raw(raw_inputs(arm, rt), quats)
     board = bpy.data.objects.get(arm.get(PROP_BOARD_NAME, ""))
     if board is None:
         return None
-    return rt, rt.rig.evaluate_gui(_eye_aim_gui(arm, rt, faceboard.read_gui(board)), quats)
+    return rt, rt.rig.evaluate_gui(_life_gui(arm, rt, _eye_aim_gui(arm, rt, faceboard.read_gui(board))), quats)
 
 
 def baked(arm) -> bool:

@@ -1,4 +1,4 @@
-"""Game LOD preview: the face at the level of detail the game shows, run by RigLogic at that level.
+"""Game LOD preview: the face, or the body, at the level of detail the game shows, run by RigLogic at that level.
 
 The Expression Editor sculpts on LOD 0, where the corrective shapes are. A game can show the face at a
 lower level of detail, where RigLogic evaluates fewer rows: such a LOD can have no blend shapes at all,
@@ -11,6 +11,11 @@ A mesh of that LOD the character was assembled with is linked into that collecti
 there from the head's working DNA, marked with PROP_BUILT, left out of Export to Unreal and of DNA writes, and
 removed when the preview stops. The meshes the preview brings in can't be selected and don't render. The
 character's sculpt meshes are hidden too.
+
+Body Game LOD (body_lod_ui) previews the body the same way: the body DNA's meshes of that LOD, its RigLogic at that LOD
+(fewer helper joints and RBF solvers; core.body_lod counts what is left), the bones it no longer drives at rest. Both
+share one preview state per character (its "kind" says which rig it shows), so starting one ends the other, on the
+character's other armature too when its head and body have a skeleton each.
 
 The armature's preview state (rig.PROP_LOD_PREVIEW) and the marks on the objects the preview hides or brings in
 hold pointers, not names: to the objects, the armature, the scene and the collection. The scene the preview
@@ -41,9 +46,10 @@ import numpy as np
 from . import meshio as MIO
 from ..core.space import Space
 from . import rig
-from .build import PROP_MESH_INDEX, PROP_ROLE, BuildOptions, build_mesh
+from .build import FOLLOW, PROP_MESH_INDEX, PROP_ROLE, BuildOptions, build_mesh
 
 PROP_GAME_LOD = "mfb_game_lod"          # armature: the LOD the game shows the face at
+PROP_BODY_LOD = "mfb_body_game_lod"     # armature: the LOD the game shows the body at (Body Game LOD)
 PROP_BUILT = rig.PROP_PREVIEW_MESH      # mesh object (and its mesh) built for the preview only: the preview's id
 PROP_HIDDEN = rig.PROP_PREVIEW_HIDDEN    # object the preview hid: {"owner", "scene", "layer_ids", "selected"}
 PROP_SHOWN = "mfb_game_lod_shown"       # assembled mesh the preview brought in: {"owner", "hide_render", ...}
@@ -56,8 +62,21 @@ def game_lod(arm) -> int:
     return int(arm.get(PROP_GAME_LOD, 0))
 
 
-def previewing(arm) -> bool:
-    return rig.preview_state(arm) is not None
+def previewing(arm, kind: str | None = None) -> bool:
+    """Whether the armature runs a game LOD preview: of either rig, or of the given one ("head" or "body")."""
+    state = rig.preview_state(arm)
+    return state is not None and (kind is None or rig.preview_kind(state) == kind)
+
+
+def preview_kind(arm) -> str | None:
+    """Which rig the armature's game LOD preview shows ("head" or "body"), or None without one."""
+    state = rig.preview_state(arm)
+    return rig.preview_kind(state) if state is not None else None
+
+
+def panel(arm) -> str:
+    """Where the armature's game LOD preview is switched off: the Expression Editor, or Body Game LOD."""
+    return "Body Game LOD, under Body Shape" if preview_kind(arm) == "body" else "Expression Editor"
 
 
 def preview_lod(arm) -> int | None:
@@ -75,13 +94,41 @@ def set_game_lod(arm, dna, lod: int) -> tuple[int, tuple[int, bool] | None]:
     start()'s result when the preview moved."""
     lod = max(0, min(int(lod), dna.descriptor.lod_count - 1))
     arm[PROP_GAME_LOD] = lod
-    if previewing(arm) and preview_lod(arm) != lod and not rig.baked(arm):    # a baked character's rigs don't run
+    if previewing(arm, "head") and preview_lod(arm) != lod and not rig.baked(arm):  # a baked character's rigs don't run
         return lod, start(arm, dna, lod)
     return lod, None
 
 
+def body_lod(arm) -> int:
+    return int(arm.get(PROP_BODY_LOD, 0))
+
+
+def set_body_lod(arm, dna, lod: int) -> tuple[int, tuple[int, bool] | None]:
+    """Set the body's game LOD (clamped to the body DNA's LODs); a running body preview moves to it. Returns the LOD,
+    and start()'s result when the preview moved."""
+    lod = max(0, min(int(lod), dna.descriptor.lod_count - 1))
+    arm[PROP_BODY_LOD] = lod
+    if previewing(arm, "body") and preview_lod(arm) != lod and not rig.baked(arm):
+        return lod, start(arm, dna, lod, "body")
+    return lod, None
+
+
+def _meshes(arm, kind: str) -> list[bpy.types.Object]:
+    """The assembled meshes of the head's DNA, or of the body's."""
+    return [o for o in arm.children if o.type == "MESH" and PROP_MESH_INDEX in o
+            and (o.get(PROP_ROLE) == "body") == (kind == "body")]
+
+
 def _head_meshes(arm) -> list[bpy.types.Object]:
-    return [o for o in arm.children if o.type == "MESH" and PROP_MESH_INDEX in o and o.get(PROP_ROLE) != "body"]
+    return _meshes(arm, "head")
+
+
+def partners(arm) -> list[bpy.types.Object]:
+    """The character's other armature when its head and body have a skeleton each: the head's bones follow the
+    body's (build.follow_bones)."""
+    def follows(a, b) -> bool:
+        return any((c := pb.constraints.get(FOLLOW)) is not None and c.target == b for pb in a.pose.bones)
+    return [o for o in bpy.data.objects if o != arm and o.type == "ARMATURE" and (follows(o, arm) or follows(arm, o))]
 
 
 def _space(dna, meshes) -> Space:
@@ -220,21 +267,24 @@ def _as_released(pb) -> bool:
             and max(abs(v - 1.0) for v in pb.scale) < 1e-6)
 
 
-def start(arm, dna, lod: int) -> tuple[int, bool]:
-    """Show the face at `lod`. Returns how many meshes were built for the preview, and whether the face rig ran
-    (it doesn't without a face board in Face Board mode, or while the Pose Editor holds the head)."""
+def start(arm, dna, lod: int, kind: str = "head") -> tuple[int, bool]:
+    """Show the face (`kind` "head", `dna` the head's) or the body ("body", the body's DNA) at `lod`, ending any game
+    LOD preview of the character first. Returns how many meshes were built for the preview, and whether that rig ran
+    (the face's doesn't without a face board in Face Board mode; neither does while the Pose Editor holds it)."""
     stop(arm)
+    for other in partners(arm):                     # one preview per character
+        stop(other)
     scene, layer = bpy.context.scene, bpy.context.view_layer
     d = dna.definition
     wanted = {int(m) for m in d.lod_meshes.for_lod(lod)}
-    meshes = _head_meshes(arm)
+    meshes = _meshes(arm, kind)
     visible = [o for o in meshes if o.visible_get()]
     have = {int(o[PROP_MESH_INDEX]) for o in visible}
     by_part: dict[str, bpy.types.Object] = {}       # an assembled mesh per part, for materials and wrinkles
     for o in sorted(meshes, key=lambda o: int(o[PROP_MESH_INDEX])):
         by_part.setdefault(d.mesh_names[int(o[PROP_MESH_INDEX])].split("_lod")[0], o)
     sid = uuid.uuid4().hex                          # copies of the armature or of its meshes carry it
-    coll = bpy.data.collections.new(f"{arm.name} game LOD {lod}")
+    coll = bpy.data.collections.new(f"{arm.name} {'body ' if kind == 'body' else ''}game LOD {lod}")
     coll[rig.PROP_PREVIEW_OWNER] = arm
     scene.collection.children.link(coll)
     for vl in scene.view_layers:                    # the original meshes are hidden in this view layer only
@@ -253,7 +303,7 @@ def start(arm, dna, lod: int) -> tuple[int, bool]:
             continue
         src = by_part.get(d.mesh_names[mi].split("_lod")[0])
         obj = build_mesh(dna, space, mi, coll, arm, BuildOptions())
-        obj[PROP_ROLE] = "head"
+        obj[PROP_ROLE] = kind
         obj[PROP_BUILT] = obj.data[PROP_BUILT] = sid
         obj[rig.PROP_PREVIEW_OWNER] = arm           # copies made with the armature name the copy
         obj.hide_render = obj.hide_select = True    # viewport only, and no edit on a mesh that goes away
@@ -269,17 +319,17 @@ def start(arm, dna, lod: int) -> tuple[int, bool]:
         if int(o[PROP_MESH_INDEX]) not in wanted:
             _hide(o, arm, scene, layer, layer_id)
             hidden.append(o)
-    for o in sculpts(arm, scene.objects):          # a sculpt in progress sits where the face is
+    for o in sculpts(arm, scene.objects) if kind == "head" else ():     # a sculpt in progress sits where the face is
         if o.visible_get():
             _hide(o, arm, scene, layer, layer_id)
             hidden.append(o)
     if rig.PROP_PREVIEWS not in scene:
         scene[rig.PROP_PREVIEWS] = {}
     scene[rig.PROP_PREVIEWS][sid] = arm
-    arm[rig.PROP_LOD_PREVIEW] = {"lod": int(lod), "collection": coll, "id": sid, "scene": scene,
+    arm[rig.PROP_LOD_PREVIEW] = {"lod": int(lod), "kind": kind, "collection": coll, "id": sid, "scene": scene,
                                  **{k: {str(i): o for i, o in enumerate(objs)} for k, objs in
                                     (("built", built), ("shown", shown), ("hidden", hidden))}}
-    return len(built), _run(arm)["head"]
+    return len(built), _run(arm)[kind]
 
 
 def _origin_layers(mark) -> list:

@@ -6,7 +6,7 @@ from pathlib import Path
 
 PRESET_VERSION = 1
 OPTION_KEYS = ("filepath", "up_axis", "unit_scale", "export_root_uv", "export_color", "export_ids",
-               "default_radius_mm")
+               "default_radius_mm", "export_roughness", "export_clumps")
 
 
 def settings_to_dict(settings) -> dict:
