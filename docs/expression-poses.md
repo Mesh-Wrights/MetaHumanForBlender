@@ -269,6 +269,46 @@ shapes at all: a sculpt then doesn't show in the game, while the joints still mo
 The LOD setting of the [Face Rig](face-rig.md) panel stays as it was. While the preview is on, that
 panel says which level of detail the face shows.
 
+## Find the poses where the skin breaks
+
+An edit can look right in the pose you made it in and break in another one: a sculpted smile that
+tears once the jaw opens too, or a reshaped elbow that folds when the arm bends. The **Pose Stress
+Test**, a sub-panel under the Expression Editor, goes through the rig's poses for you and lists the
+ones where the skin is stretched, crushed or turned inside out.
+
+1. Pick the character at the top of the Expression Editor.
+2. Open **Pose Stress Test** and choose **Face**, **Body** or **Both**.
+3. Choose the poses to test:
+   - **Expressions**: each expression of the face at full strength, alone.
+   - **Combinations**: each group of expressions the face has a combination shape for, together.
+   - **Joint Poses**: each pose of the [Pose Editor](pose-editor.md): the neck for the face; the
+     arms, legs, spine and fingers for the body. The body has these only.
+4. Click **Run Test**. A face takes about half a minute for all its poses, a body a few seconds.
+5. The list shows the poses that break, the worst first, with what goes wrong and how badly:
+   *stretched 2.3x* (an edge that long against the reference), *crushed to 7%* (a triangle that
+   small), *inside out*, each with the number of vertices it touches.
+6. Click a line to see that pose on the character. With **Colour Problems** on, the head or body
+   is coloured where it breaks: orange stretched, blue crushed, magenta inside out. To see the
+   colours, set the viewport to Solid shading with **Color > Attribute**.
+7. Click **Rest Pose** to put the face and the posed joints back at rest and remove the colours.
+
+Some stretching is normal: the lips stretch in a smile, and a MetaHuman's inner lips fold in on
+purpose. So the test compares each pose with the same pose of a **reference**, the DNA the
+character had before your first edit. A pose counts as broken where your character does it at
+least **Limit** times worse than the reference, and also that far beyond its own neutral. Raise
+**Limit** to see only the worst problems.
+
+- **Compare With:** leave it empty to compare with the DNA from before your edits. To compare with
+  another, pick a DNA file of the same MetaHuman topology (with **Both**, one for the face and one
+  for the body).
+- The test reads the DNA, not the scene: your edits once applied, without the shape keys or
+  modifiers you add yourself. After another edit, the panel asks you to run the test again.
+- Showing a pose puts the face's controls in Raw mode, like **Preview Selected**, and turns the
+  joints the poses drive (the neck, and the body's arms and legs) to that pose, after putting
+  every one of them back at rest. Key or note a pose you want to keep before you test.
+- The colours are in a colour attribute of their own, `MFB Stress`, which
+  [Export to Unreal](export-to-unreal.md) leaves out.
+
 ## Working with the expression graph
 
 Expressions build on each other: a combination shape such as a smile with the jaw open depends on
@@ -363,6 +403,17 @@ To use the new DNA in Unreal, see [Export to Unreal](export-to-unreal.md).
   message says which of these is wrong; with *in* and an expression's name, a driver turns the
   modifier off in that expression's pose. Shapes are measured on the face its joints move, so put
   the modifier right (Modifier Properties) or remove the extra one, then try again.
+- **"… has no edits yet, so there is nothing to compare it with"** (Pose Stress Test). The test
+  compares your character with the DNA from before your first edit, and there is none yet. Pick a
+  DNA under **Compare With** to compare with that one.
+- **"Can't find …, the DNA to compare … with"** (Pose Stress Test). The DNA the character was
+  assembled from, or the one picked under **Compare With**, isn't at its path any more. Put it
+  back, or pick another.
+- **"… can't be compared with the face: its head mesh has another topology"** (Pose Stress Test).
+  The reference isn't a MetaHuman of the same topology. Pick another.
+- **"The face changed since the test: run it again"** (Pose Stress Test). You edited the
+  character after the test. Click **Run Test** again: the list and its colours would show the old
+  DNA otherwise.
 - **"… can't be posed from raw controls".** A pose of the neck joints drives this combination
   shape, and the Expression Editor can't set it.
 - **"The face of … isn't at rest with every expression at 0"** (Mirror). The head or neck bones

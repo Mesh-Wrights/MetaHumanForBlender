@@ -66,6 +66,7 @@ SUITES = [
     ("Left-handed DNA (Blender)", "blender_handedness_test.py", ["--", ARCH, str(OUT / "handedness")] + LEFT + DEFAULT),
     ("Export to Unreal", "blender_export_test.py", ["--", ARCH, str(OUT / "ue_export")]),
     ("Ready for Unreal Check", "blender_unreal_check_test.py", ["--", ARCH, str(OUT / "unreal_check"), TMPL]),
+    ("Pose Stress Test maths", "stress_core_test.py", [TMPL, f"{ARCH}\\SKM_Body.dna"]),
 ]
 LOG = VIS / "results.txt"
 LOG.write_text("", encoding="utf-8")
