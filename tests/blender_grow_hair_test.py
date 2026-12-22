@@ -224,6 +224,23 @@ try:
         check(f"{stl.label}: grows", r == {"FINISHED"} and o is not None and len(o.data.curves) > 100,
               len(o.data.curves) if o else 0)
 
+    # group IDs: the eyelashes have a region's own
+    for taken, other in ((0, {1: "Brows", 2: "Beard"}), (1, {0: "Scalp", 2: "Beard"})):
+        for o in [o for o in sc.objects if o.type == "CURVES"]:
+            bpy.data.objects.remove(o)
+        lashes = bpy.data.objects.new("Lashes", bpy.data.hair_curves.new("Lashes"))
+        sc.collection.objects.link(lashes)
+        gui.refresh(bpy.context)
+        sc.mfb_groom.items[0].group_id, sc.mfb_groom.items[0].group_name = taken, "Eyelashes"
+        for name in ("SCALP_SHORT", "HAIRLINE", "BROWS_SHORT", "BEARD_SHORT", "MOUSTACHE"):
+            grow(name, density=5.0)
+        groups = {}
+        for it in sc.mfb_groom.items:
+            groups.setdefault(it.group_id, set()).add(it.group_name)
+        check(f"eyelashes on group {taken}: no other group gets it, and each group keeps to one ID",
+              len(groups) == 4 and all(len(v) == 1 for v in groups.values()) and groups[taken] == {"Eyelashes"}
+              and all(groups.get(k) == {v} for k, v in other.items()), groups)
+
     # the same head in centimetres: the same strands, in mm
     metre_n, metre_len = n, lengths.mean() * 1000
     arm_cm, head_cm = build(metres=False)

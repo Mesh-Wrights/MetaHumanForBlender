@@ -328,10 +328,11 @@ def grow(context, style_name: str, *, density=None, length_mm=None, width_mm=Non
 def _list(context, obj, region: H.Region, new: bool) -> None:
     """Put the hair in the Groom Exporter's list; a new one gets the region's group ID and name."""
     gui.refresh(context)
-    for it in context.scene.mfb_groom.items:
+    items = context.scene.mfb_groom.items
+    for it in items:
         if it.obj == obj:
             if new:
-                it.group_id, it.group_name, it.guides = region.group_id, region.group_name, False
+                it.group_id, it.group_name, it.guides = _group_id(items, obj, region), region.group_name, False
             break
 
 
@@ -343,6 +344,20 @@ def _style_changed(self, _context):
     if s is not None:
         self.density, self.length_mm, self.width_mm, self.viewport_share = (s.density, s.length_mm, s.width_mm,
                                                                             s.viewport_share)
+
+
+def _group_id(items, obj, region: H.Region) -> int:
+    """The region's group ID for new hair: the one its group has in the list, else the region's own, or if another
+    group has that, the first free one past the regions' own."""
+    others = [it for it in items if it.obj != obj]
+    same = next((it.group_id for it in others if it.group_name == region.group_name), None)
+    if same is not None:
+        return same
+    taken = {it.group_id for it in others}
+    if region.group_id not in taken:
+        return region.group_id
+    taken |= {r.group_id for r in data().regions.values()}
+    return next(i for i in range(len(taken) + 1) if i not in taken)
 
 
 class MFB_GrowSettings(bpy.types.PropertyGroup):

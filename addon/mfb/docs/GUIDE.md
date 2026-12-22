@@ -627,7 +627,7 @@ hairline, sideburns, brows, beard, moustache, stubble or peach fuzz. The regions
 every MetaHuman head shares, so they fit every character. Pick a **Style**, change **Density** (strands per cm²),
 **Length** and **Width** (mm), then click **Grow Hair**: a hair Curves object on the head's LOD 0, set up for
 Blender's hair tools (the head as surface, with its UV map), listed in the Groom Exporter with the region's group ID
-and name. The region goes into a vertex group on the head (`MFB Hair <Region>`): **Paint Region** paints it, Grow
+(a free one when another group has it) and name. The region goes into a vertex group on the head (`MFB Hair <Region>`): **Paint Region** paints it, Grow
 Hair grows from it, **Reset Region** draws it again. Growing the same style again replaces that hair. Dense hair
 shows a **Viewport Share** of its strands; Export Groom writes them all.
 
