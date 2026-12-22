@@ -258,6 +258,13 @@ Unreal's groom attributes (cm, Y-up by default). Every strand carries its group'
 Guides must share a group ID with the hair they guide: Unreal does not import a group of guides
 on their own, so the exporter refuses that.
 
+**Groom Check** (Check, above Export Groom) lists one line per check for the ticked hair: groups
+(guides alone, names), strand and point counts (Unreal keeps 255 points of a strand), strand
+shape, roots farther from the skin than 4 mm (Epic's MetaHuman verification), strands under the
+skin, width, root UVs and size. Short hair such as peach fuzz gets tighter limits; every limit can
+be changed. Select selects a line's hair, and its strands in Curves Sculpt Mode. Export Groom runs
+the check too and reports what it found, but never stops for it.
+
 ## Export to Unreal
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and
 `mfb_import_face_curves.py`. In Unreal, select the Animation Sequence (only that one: the script changes and
