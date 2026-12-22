@@ -82,6 +82,8 @@ after a joint are replaced; other vertex groups (such as `hair`) stay. The face 
 keys of bound meshes alone.
 The character's own meshes are never changed, and a hidden body stays in the rig:
 **Export to Unreal** still writes it. Run Bind to Body again after you move or reshape a mesh.
+It leaves rings fitted with [Ring Fit](ring-fit.md) and nails made with [Nail Maker](nail-maker.md) as they
+are: use **Refit** and **Make Nails** for those.
 
 ### Buttons, pockets and belts: Bind to Garment
 
