@@ -182,7 +182,10 @@ def face_keys(arm, raw_names=None) -> tuple[int, int] | None:
     """The first and last frame the face is keyed at, in what drives it, and only there: the face board's knobs on
     the axes they move (the GUI controls and the switches), the eye aim (its bones on the board, or the eye aim
     objects of older rigs) while the eyes may look at it, or the raw attributes on the face root (Raw Attributes;
-    raw_names: their names, None for every custom property of the face root). None without keys."""
+    raw_names: their names, None for every custom property of the face root), and Blink and Eye Life's track (in
+    either mode). None without keys."""
+    life = {f'["{p}"]' for p in rig.LIFE_PROPS}
+    life_spans = _spans(arm, lambda p, i: p in life)
     if arm.get(rig.PROP_DRIVE, "BOARD") == "RAW":
         names = None if raw_names is None else {rig.raw_attr_name(n) for n in raw_names}
 
@@ -219,6 +222,7 @@ def face_keys(arm, raw_names=None) -> tuple[int, int] | None:
         if aim is not None and looks:            # rigs made before the eye aim was on the board
             for o in (aim, *aim.children):
                 spans += _spans(o, lambda p, i: p in _TRANSFORMS or p == f'["{rig.PROP_AIM_SWITCH}"]')
+    spans += life_spans
     if not spans:
         return None
     return math.floor(min(a for a, _ in spans)), math.ceil(max(b for _, b in spans))

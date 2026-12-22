@@ -105,6 +105,8 @@ Run-Suite "Grow Hair (Blender)" { & $blender -b --factory-startup --python-exit-
 Run-Suite "Preferences (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_prefs_test.py }
 Run-Suite "Bake keys (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_bake_keys_test.py -- "$out\bake_keys" }
 Run-Suite "Bake Rig Animation (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_bake_test.py -- $arch "$out\bake" }
+Run-Suite "Blink and Eye Life maths" { & $py tests\eye_life_core_test.py }
+Run-Suite "Blink and Eye Life (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_eye_life_test.py -- $arch "$out\eye_life" }
 Run-Suite "Live Link Face maths" { & $py tests\livelink_core_test.py }
 Run-Suite "Live Link Face (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_livelink_test.py -- $arch "$out\livelink" }
 Run-Suite "Updates (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_updates_test.py }

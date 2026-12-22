@@ -465,9 +465,11 @@ FACE_CURVES_VERSION = 1
 
 
 def bake_face_curves(arm, frame_start: int, frame_end: int) -> dict:
-    """Raw face control values on every frame, with Unreal curve names."""
+    """Raw face control values on every frame, with Unreal curve names. In Raw Attributes mode they are what the rig
+    reads (the face root's attributes, with Blink and Eye Life on top), else what it wrote on the face root."""
     rt = rig.runtime(arm, "head")
     names = [n for n in rt.dna.definition.raw_control_names if n.startswith("CTRL_expressions.")]
+    index = {n: i for i, n in enumerate(rt.dna.definition.raw_control_names)}
     root = arm.pose.bones.get(rig.FACE_ROOT)
     scene = bpy.context.scene
     keep = scene.frame_current
@@ -475,8 +477,12 @@ def bake_face_curves(arm, frame_start: int, frame_end: int) -> dict:
     for f in range(frame_start, frame_end + 1):
         scene.frame_set(f)
         rig.update_rig(arm, force=True)
+        live = None
+        if root is not None and arm.get(rig.PROP_DRIVE, "BOARD") == "RAW" and rig.life(arm) is not None:
+            live = rig.raw_inputs(arm, rig.runtime(arm, "head"))
         for n in names:
-            curves[ue_curve_name(n)].append(round(float(root.get(rig.raw_attr_name(n), 0.0)) if root else 0.0, 6))
+            v = live[index[n]] if live is not None else (root.get(rig.raw_attr_name(n), 0.0) if root else 0.0)
+            curves[ue_curve_name(n)].append(round(float(v), 6))
     scene.frame_set(keep)
     fps = scene.render.fps / scene.render.fps_base
     return {"format": FACE_CURVES_FORMAT, "version": FACE_CURVES_VERSION,
