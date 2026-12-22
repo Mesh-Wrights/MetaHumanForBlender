@@ -281,7 +281,7 @@ def _run(context, entries, opts, limits: G.Limits, moving=frozenset()) -> list[G
               ("SHAPE", lambda: G.strand_shape(shapes, empty)),
               ("ROOTS", lambda: G.roots(measured, limits)),
               ("UNDER", lambda: G.under_skin(measured, limits)),
-              ("WIDTH", lambda: G.width(no_radius, zero, opts.default_radius * 1000.0)),
+              ("WIDTH", lambda: G.width(no_radius, zero, opts.default_radius * 2000.0)),
               ("ROOT_UV", lambda: G.root_uvs(uv, opts.root_uv)),
               ("SIZE", lambda: G.size(extent, opts.scale, mm / 10.0, limits)))
     lines = []

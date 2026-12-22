@@ -162,7 +162,7 @@ def options_from_settings(s: MFB_GroomSettings) -> gexport.ExportOptions:
     return gexport.ExportOptions(up_axis=s.up_axis, scale=s.unit_scale, root_uv=s.export_root_uv,
                                  color=s.export_color, strand_ids=s.export_ids, roughness=s.export_roughness,
                                  clump_ids=s.export_clumps,
-                                 default_radius=s.default_radius_mm / 1000.0)
+                                 default_radius=s.default_radius_mm / 2000.0)
 
 
 class MFB_OT_groom_export(bpy.types.Operator, ExportHelper):

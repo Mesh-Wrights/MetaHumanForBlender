@@ -135,7 +135,7 @@ def _store_guides(context, hair, sizes: np.ndarray, world: np.ndarray, radius: f
     cd.set_types(type="POLY")
     cd.position_data.foreach_set("vector", local.astype(np.float32).ravel())
     ra = cd.attributes.get("radius") or cd.attributes.new("radius", "FLOAT", "POINT")
-    ra.data.foreach_set("value", np.full(len(local), radius or 0.0001, np.float32))
+    ra.data.foreach_set("value", np.full(len(local), radius or 0.0001 / gexport.metres_per_unit(), np.float32))
     if hair.data.surface is not None:
         cd.surface = hair.data.surface
         cd.surface_uv_map = hair.data.surface_uv_map

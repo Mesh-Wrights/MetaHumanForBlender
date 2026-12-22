@@ -164,7 +164,7 @@ def read_hair(obj: bpy.types.Object, depsgraph, opts: ExportOptions, report: Exp
         radius = _read(ra, 1) * obj_scale
     else:
         radius = np.full(n_points, opts.default_radius / metres_per_unit(), np.float32)
-        report.warnings.append(f"{obj.name}: no radius attribute, using {opts.default_radius * 1000:.2f} mm")
+        report.warnings.append(f"{obj.name}: no radius attribute, using {opts.default_radius * 2000:.2f} mm")
 
     root_uv = None
     if opts.root_uv and n_curves:
