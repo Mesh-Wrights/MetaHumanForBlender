@@ -680,7 +680,7 @@ hat can be removed. The original is hidden and the copy listed unticked: export 
 Inside the Groom Exporter. **Save Style** keeps the selected hair (one or more Curves objects) as a `.mfbhair`
 file in the styles folder (Preferences, or the add-on's user folder), with a rendered thumbnail: each strand by its
 root's UV on the MetaHuman head, which every MetaHuman head shares, its points in the skin's frame there, in metres,
-and its attributes and material names. **Add** puts the chosen style on the selected character's head (or the
+and its attributes (but not guide weights) and material names. **Add** puts the chosen style on the selected character's head (or the
 scene's only one), in its units: the strands grow from the same places, turned with the skin, and hair within
 **Fit Within** of the skin keeps its height above it. The new hair is a child of the head, with the head as its
 surface.
