@@ -26,4 +26,3 @@ _MODULES += (hand_rom,)
 def unregister():
     for mod in reversed(_MODULES):
         mod.unregister()
-
