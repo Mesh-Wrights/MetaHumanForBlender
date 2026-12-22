@@ -659,11 +659,11 @@ def region_weights(head, mesh) -> tuple[np.ndarray, str]:
     return w, f"vertex group {REGION_GROUP}"
 
 
-def _save(img, blend=None) -> str:
+def _save(img, blend=None, file_format="PNG") -> str:
     """Save the new image next to the .blend (textures/, a file name not taken yet), or pack it into an unsaved
     .blend (`blend`: the .blend's path, bpy.data.filepath by default). Where it went. A packed image gets a fake
     user: its pixels exist nowhere else, and Restore or a later transfer would leave it without one, so saving the
-    .blend would drop it."""
+    .blend would drop it. `file_format`: PNG, or OPEN_EXR (for a float image)."""
     if not (bpy.data.filepath if blend is None else blend):
         img.pack()
         img.use_fake_user = True
@@ -671,11 +671,12 @@ def _save(img, blend=None) -> str:
     folder = bpy.path.abspath("//textures")
     os.makedirs(folder, exist_ok=True)
     stem = bpy.path.clean_name(img.name)
-    path, n = os.path.join(folder, f"{stem}.png"), 2
+    ext = ".exr" if file_format == "OPEN_EXR" else ".png"
+    path, n = os.path.join(folder, f"{stem}{ext}"), 2
     while os.path.exists(path):
-        path, n = os.path.join(folder, f"{stem}_{n}.png"), n + 1
+        path, n = os.path.join(folder, f"{stem}_{n}{ext}"), n + 1
     img.filepath_raw = path
-    img.file_format = "PNG"
+    img.file_format = file_format
     img.save()
     img.filepath = bpy.path.relpath(path)
     return bpy.path.relpath(path)

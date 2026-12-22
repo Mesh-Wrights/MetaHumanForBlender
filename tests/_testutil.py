@@ -20,7 +20,8 @@ def reset_scene() -> None:
             bpy.data.texts.remove(t)
     scene = bpy.context.scene
     scene.frame_start, scene.frame_end, scene.frame_current = 1, 250, 1
-    for prop in ("mfb_assembler", "mfb_pose", "mfb_expr", "mfb_body", "mfb_groom", "mfb_unreal_check"):
+    for prop in ("mfb_assembler", "mfb_pose", "mfb_expr", "mfb_body", "mfb_groom", "mfb_hair_cards",
+                 "mfb_unreal_check"):
         if hasattr(scene, prop):
             try:
                 scene.property_unset(prop)

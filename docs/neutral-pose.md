@@ -291,6 +291,46 @@ measures its vertices with a weight of 0.5 or more. Delete the group to go back 
 region. The colours and the group stay out of [Export to Unreal](export-to-unreal.md) and the DNA.
 A colour attribute of your own keeps its name and goes to Unreal as before.
 
+## Check the eyes and the mouth
+
+After a neutral edit, a wrap or Neutral From Mesh, the lids can lift off the eyeballs and show a
+dark line, or cut into them, and the teeth can show through closed lips. **Eyes and Mouth Fit**,
+a sub-panel of the Expression Editor on the Neutral Pose tab, finds these and can put the lids
+back.
+
+1. **Click Check Eyes and Mouth.** It takes a few seconds. For each lid and each lip it measures
+   how far the skin behind its edge stands off the eyeball, or the teeth and gums, at rest and in
+   eight poses: blink, look up, down, left and right, lips closed (pressed together while the jaw
+   opens) and lips pressed.
+2. **Read the list.** It has a line for the gap and one for the overlap of each lid and lip, the
+   worst first, in mm, with the pose where it is worst:
+   - a **gap**: the lid or lip stands off further than in the reference, so a dark line shows
+     between lid and eyeball;
+   - an **overlap**: it goes in deeper than in the reference: the lid cuts into the eyeball, the
+     teeth show through the lip.
+   The **reference** is the DNA the character was assembled from, before your edits, unless you
+   pick another in **Reference**. A MetaHuman's lids sit a little into the eyeballs and stand off
+   at the corners by design, so only what is worse than the reference counts. Lines up to
+   **Tolerance** (0.2 mm) have a check mark; those beyond it a warning sign.
+3. **Click a line** to see it: the face takes that pose, and with **Colour the Head** on the head
+   is coloured, blue where the lids or lips stand off further than the reference's, red where they
+   go in deeper, white where they sit as in the reference. Set the viewport's **Solid** shading to
+   **Color > Attribute** to see the colours.
+4. **Click Fit Lids** to put the lids back on the eyeballs. Each part of a lid's edge gets the
+   distance to the eyeball the reference has at rest, moved straight towards or away from the
+   eyeball's centre, and the skin around it follows over a few rows of vertices. It is applied as
+   a neutral edit, with the options of [step 4](#reshape-the-face-step-by-step): the joints and
+   the lower LODs follow, the eyelashes, the eye edge and the eye shell follow the skin. The
+   eyeballs stay where they are, even with **Eyes and Teeth Follow** on. The list is filled again.
+5. **Click Clear** to take the colours off and put the face back to rest.
+
+The check reads the DNA, which has your last **Apply Neutral**. Fit Lids changes the neutral only:
+the blink and the other expressions keep their own shapes on top of it, so a blink that gapes
+because the neutral does is fixed too, but one whose own shape gapes needs a
+[sculpt](expression-poses.md) of the blink. The lips are checked, not fitted: move them in Edit
+Mode, or sculpt the lip pose the list names. The colours stay out of
+[Export to Unreal](export-to-unreal.md) and the DNA. **Ctrl+Z** takes Fit Lids back, like any edit.
+
 ## Transfer a painted texture to the head
 
 **Transfer Texture**, under Fit Report, bakes the base colour of other meshes onto the head's
@@ -331,6 +371,39 @@ transferred paint as they did on the original, and where the transfer kept the b
 head looks as before. A later transfer only changes the new texture; **Restore Base Colour**
 removes the added nodes.
 
+## Match the head and body textures at the neck
+
+The head and the body have textures of their own, which meet at the neck. After Transfer Texture,
+or any repaint of the head, their colours no longer match and a line shows there, in Blender and
+in Unreal. **Neck Seam Match**, under Transfer Texture, takes the line away. The character needs
+its body, assembled with its textures.
+
+1. **Click Check.** The status line gives how far the head and the body differ along the seam,
+   in levels of 255 (the largest and the average). Both meshes show it around the neck in an
+   `MFB Neck Seam Difference` colour attribute: blue where they match, red at 16 levels or more
+   (Solid shading, **Color > Attribute**).
+2. **Choose what changes:** **Body** (the default: a painted head stays as it is), **Head**, or
+   **Both**, which meet halfway.
+3. **Set the Band**: how far from the seam the change fades out, measured across the mesh (3 cm by
+   default).
+4. **Click Match.** At the seam, the side that changes takes the other's colour; further away it
+   takes less and less of the change, and from the band on, none. The texture's own detail (pores,
+   paint) stays: each colour channel is made lighter or darker, not painted over. The colours are
+   averaged over about 2 cm along the seam, so a detail right at the seam doesn't count.
+5. **Restore** shows the original textures again.
+
+Match makes a copy of each texture that changes, `<texture>_neck_matched`, saved in a `textures`
+folder next to the .blend (packed into the .blend if it isn't saved yet), and the material shows
+it on every LOD. The original files are never changed. On the head, Match changes the texture its
+Base Color shows: the one Transfer Texture made, if any, else the base colour texture and the
+wrinkle colour maps blended over it, so an expression's wrinkles keep the new tone. Match always
+starts from the original textures: click it again with another band or side to replace the last
+match. Check's colours stay out of [Export to Unreal](export-to-unreal.md).
+
+Only the base colour changes. The normal map stays as it is: its colours are directions in each
+mesh's own UV layout, so the same colour on both sides of the seam isn't the same direction, and
+changing its brightness would bend the normals. Roughness and specular maps stay too.
+
 ## Things to keep in mind
 
 - Move vertices, but don't add or delete them: the DNA keeps a fixed vertex count for every mesh.
@@ -343,6 +416,16 @@ removes the added nodes.
 
 ## If something doesn't work
 
+- **"… has an edit not applied yet"** (Eyes and Mouth Fit). The head's Basis differs from its DNA:
+  click **Apply Neutral** first. Check Eyes and Mouth still runs, on the DNA, and warns; Fit Lids
+  doesn't run.
+- **"Can't find …, the DNA to compare with"** (Eyes and Mouth Fit). The DNA file the character was
+  assembled from was moved or deleted. Put it back, or pick another head DNA in **Reference**.
+- **"… can't be compared with …: it has another head mesh"** (Eyes and Mouth Fit). The reference
+  isn't a MetaHuman head with the same topology. Pick the head DNA the character came from.
+- **Every lid shows a small gap or overlap**, though you didn't touch the lids. The distances are
+  compared in mm: another head picked in **Reference**, or eyes made larger or smaller by a wrap,
+  stand the lids off by other amounts. Look at the face in that pose before you click Fit Lids.
 - **The buttons are greyed out** and the panel says *Load or pick an assembled head*. Pick the
   rig in the field at the top (step 1). Only a rig with a head works: the combined rig or the
   `_head_rig`.
@@ -459,6 +542,19 @@ removes the added nodes.
   `MFB Texture Region` group.
 - **The transferred texture is gone after moving the .blend.** It is saved in `textures/` next to
   the .blend, with a relative path: move that folder with it.
+- **"… has no body"** (Neck Seam Match). The character was assembled without a body: there is no
+  seam to match.
+- **"… has no base colour texture"** (Neck Seam Match). Assemble the character with its textures
+  folder: Match changes textures, not a flat colour.
+- **"Can't find the neck seam: …"** (Neck Seam Match). The DNA files the character was assembled
+  from are needed to find the seam, at the same place; or the head or body mesh no longer has the
+  vertex count of its file.
+- **"… is a UDIM tile set"** (Neck Seam Match). Match reads one image per material.
+- **"… the image it showed before Neck Seam Match … is gone"**. The original image was deleted from
+  the file. Pick the original in the image node by hand.
+- **A faint line is left after Match.** The tone matches at the seam, but the detail can still
+  differ (pores, a painted pattern). Try a wider Band, or **Both**. A line in the shading, not the
+  colour, comes from the normal maps, which Match doesn't change.
 - **The face board stopped moving the face.** Click **Face Board** in the Face Rig panel.
 - **The neck changed back near the body.** That is **Neck** on **Keep Seam**: the seam stays on the body.
   To move the neckline itself, see [Reshape the neckline](#reshape-the-neckline).
