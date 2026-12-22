@@ -15,6 +15,7 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 4. [**Body Shape**](body-shape.md): reshape the body, or take it from another mesh; the limbs' joints and the lower LODs follow.
 5. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
 6. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
+   - [**Hat Hair**](hat-hair.md): make a copy of a groom that fits under a hat, hood or helmet.
 7. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
    animation back to Unreal.
 

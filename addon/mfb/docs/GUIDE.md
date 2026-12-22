@@ -258,6 +258,13 @@ Unreal's groom attributes (cm, Y-up by default). Every strand carries its group'
 Guides must share a group ID with the hair they guide: Unreal does not import a group of guides
 on their own, so the exporter refuses that.
 
+**Hat Hair** (under the Groom Exporter): select the hair and a hat, hood or helmet and click it to
+make `<hair>_hat`, a copy that fits under it. Strands under the hat (where a ray out from the skin
+meets it) are pressed under its inner side less the **Gap**, keeping their layers; the rest of each
+strand bends in under the brim and then falls as before. The length the hat takes comes back below
+the brim, unless **Shorten Up To** lets strands keep it off. Roots stay; strands wholly under the
+hat can be removed. The original is hidden and the copy listed unticked: export it on its own.
+
 ## Export to Unreal
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and
 `mfb_import_face_curves.py`. In Unreal, select the Animation Sequence (only that one: the script changes and
