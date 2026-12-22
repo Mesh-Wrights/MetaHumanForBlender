@@ -250,6 +250,7 @@ def _set_raw(arm, values: dict[str, float]) -> None:
     for attr in rt.raw_attrs:
         if "_q" not in attr:
             root[attr] = float(values.get(attr, 0.0))
+    rig.hold_life(arm)                  # the face as posed, with no Blink and Eye Life on top
     rig.update_rig(arm, force=True)
     bpy.context.view_layer.update()
     st = getattr(bpy.context.scene, "mfb_expr", None)

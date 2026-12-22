@@ -312,6 +312,8 @@ class MFB_OT_set_drive(bpy.types.Operator):
         if rig.baked(arm):
             self.report({"ERROR"}, rig.baked_message(arm))
             return {"CANCELLED"}
+        if self.mode == "RAW":
+            rig.drop_life_from_root(arm)        # Raw Attributes starts from the board's values, without the life
         arm[rig.PROP_DRIVE] = self.mode
         if self.mode == "RAW":
             rig.drop_seed_keys(arm)

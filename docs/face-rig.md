@@ -98,6 +98,49 @@ preview, the face rig's **LOD** and **Face Board** / **Raw Attributes** buttons 
 **Export to Unreal** with **Face Animation Curves** on. **Reset Face** and **Key Face** leave a baked
 character as it is.
 
+## Add blinks and eye life
+
+**Blink and Eye Life** keys natural blinks and small eye movements over a frame range, so a still
+or talking face looks alive. The keys go on a track of their own, on top of your animation: your
+own keys stay as they are, and you can mute or remove the blinks in one click.
+
+1. **Open Blink and Eye Life** at the bottom of the Face Rig panel.
+2. **Set the frame range.** With **Scene Range** on it uses the scene's Start and End. Turn it off
+   to type a **Start** and **End** of your own.
+3. **Set how the face moves:**
+   - **Blinks per Minute:** how often it blinks on average (15 to start; people blink some 10 to 20
+     times a minute). 0 gives no blinks.
+   - **Eye Movement:** **None**, **Subtle** (small jumps every second or so) or **Lively** (bigger,
+     more frequent jumps, as a face looking around).
+   - **Seed:** another number gives another take, with other blink times and eye jumps. The same
+     number always gives the same take.
+   - **Double Blinks:** now and then a second blink straight after the first.
+   - **Blink on Head Turns:** a blink as the head starts a fast turn, the way people do. It reads
+     the keys of the `neck_01`, `neck_02` and `head` bones.
+4. **Click Add** on the character's row. Scrub the timeline: the eyes blink and move.
+
+Each blink closes fast, can stay shut for a frame, then opens more slowly. The gaps between blinks
+vary, and now and then a blink only closes part way. Between blinks the eyes hold a point,
+drift a little, then jump to the next one, close to where you have them looking.
+
+What it changes, and what it leaves:
+
+- The keys go in an action named `MFB_life_<rig>`, played by an NLA track named **MFB Blink and
+  Eye Life** on the rig. Your face board keys, raw attribute keys and eye aim stay as they are.
+- The blinks and eye jumps go **on top** of your animation: a blink closes the eyes wherever you
+  have the lids, and an eye jump turns the eyes from wherever they look, the eye aim included. The
+  knobs themselves don't move.
+- In **Raw Attributes** mode they go on the raw blink, widen and look controls in the same way. The
+  attributes on `FACIAL_C_FacialRoot` keep your values.
+- Where you already keyed a blink yourself, it leaves a gap around it.
+- **Add** again replaces the blinks inside the frame range and keeps the ones outside it. So you
+  can try another **Seed** on one shot, or add range after range.
+- **Export to Unreal** carries them in the face curves, with no extra step. **Bake Rig Animation**
+  bakes them with the rest.
+
+To switch them off, click the eye icon on the character's row (it mutes the track). To take them
+away, click the **X**. **Ctrl+Z** undoes **Add** and the **X**.
+
 ## The board's layout
 
 ![The head smiling, posed from the face board: the main board laid out like a face, with panels for lips, tongue and cheeks, and the TWEAKERS head](images/face_board.jpg)
@@ -200,6 +243,17 @@ character as it is.
 - **"Finish editing the pose in the Pose Editor first"** or **"End the Game LOD preview first".**
   The bake keys the rig as it runs for your character: click **Finish Editing** in the Pose Editor,
   or **Preview** again in the Expression Editor to end the game LOD preview.
+- **Blink and Eye Life: the eyes don't blink.** Check that the track isn't muted (the eye icon on
+  the character's row), and that no other NLA track of the rig is soloed. A baked character plays
+  its bake: Un-bake, Add, then bake again. The Expression Editor holds the blinks off while it shows
+  an expression, until you change the face.
+- **"… has its NLA turned off"** or **"… plays only its soloed NLA track"** when you click **Add**.
+  The blinks play from an NLA track of the rig. In the NLA editor, turn its NLA back on, or un-solo
+  the track, then click **Add** again.
+- **"… is in NLA tweak mode"** when you click **Add**. Leave tweak mode (<kbd>Tab</kbd> in the NLA
+  editor), then click **Add** again.
+- **Fewer blinks than you asked for.** Blinks near the ones you keyed yourself are left out, and
+  a short range has room for few. The report after **Add** says how many it made and left out.
 - **Dark marks along the eyelid crease when the eyes close, or in the corners of the mouth.** The
   character was assembled with version 1.0.7 or earlier, which kept every normal of the DNA, some of
   which point into the skin when the face folds. Assemble the character again: the head now keeps

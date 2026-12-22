@@ -87,6 +87,15 @@ you reshape a garment: the earlier mark's group stays beside the new one (`MFB H
   thickness, roll, corner sharpness, push/pull, teeth, lip shift, lips towards teeth and the mouth
   corners. Each frame shows how far its knob can move.
 - **Eyes Look at Aim**, **Board/Aim Follows Head**, **Key Face**, **Reset Face**.
+- **Blink and Eye Life**: keys natural blinks (fast close, slower open, random intervals around
+  **Blinks per Minute**, some half blinks, optional **Double Blinks**) and small eye jumps with slow
+  drift (**Eye Movement**: None, Subtle, Lively) over a frame range, from a **Seed** (the same seed
+  gives the same take). The keys animate three properties of the rig (`mfb_life_blink`,
+  `mfb_life_look_x`, `mfb_life_look_y`) in an `MFB_life_<rig>` action on the **MFB Blink and Eye
+  Life** NLA track, and the rig adds them on top of the board, the eye aim or the raw attributes: your
+  keys stay, and the track mutes or is removed in one click. Blinks you keyed yourself are kept clear;
+  **Blink on Head Turns** adds one as the head starts a fast turn. Add again replaces the keys inside
+  the range only. Export to Unreal's face curves and Bake Rig Animation carry them.
 - **Bake Rig Animation**: keys what the face and body rigs give on every frame of the scene's range
   (driven bones, head shape keys, wrinkle values) in `MFB_bake_*` actions played by **MFB Bake** NLA
   tracks, so playback and rendering need no rig running. Your own keys stay. A baked character

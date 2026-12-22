@@ -80,6 +80,8 @@ Run-Suite "Groom Exporter (Blender)" { & $blender -b --factory-startup --python 
 Run-Suite "Preferences (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_prefs_test.py }
 Run-Suite "Bake keys (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_bake_keys_test.py -- "$out\bake_keys" }
 Run-Suite "Bake Rig Animation (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_bake_test.py -- $arch "$out\bake" }
+Run-Suite "Blink and Eye Life maths" { & $py tests\eye_life_core_test.py }
+Run-Suite "Blink and Eye Life (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_eye_life_test.py -- $arch "$out\eye_life" }
 Run-Suite "Updates (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_updates_test.py }
 Run-Suite "Bind maths" { & $py tests\bind_core_test.py }
 Run-Suite "Bind to Body (Blender)" { & $blender -b --factory-startup --python tests\blender_bind_test.py -- $arch "$out\bind" }
