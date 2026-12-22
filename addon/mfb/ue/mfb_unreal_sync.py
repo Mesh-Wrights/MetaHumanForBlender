@@ -134,11 +134,17 @@ def _skeletal_mesh(folder: str, name: str, imported: list):
     return found if isinstance(found, unreal.SkeletalMesh) else None
 
 
+DNA_CLASSES = ("DNAAsset", "DNAAssetUserData")      # how a mesh holds its DNA: the second in newer versions of Unreal
+
+
 def _has_dna(skm) -> bool:
-    try:
-        return skm.get_asset_user_data_of_class(unreal.DNAAsset) is not None
-    except Exception:
-        return False
+    for name in DNA_CLASSES:
+        try:
+            if skm.get_asset_user_data_of_class(getattr(unreal, name)) is not None:
+                return True
+        except Exception:                               # this version of Unreal hasn't that class
+            pass
+    return False
 
 
 def _frames_for(seq, seconds: float) -> int:
