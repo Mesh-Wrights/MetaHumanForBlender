@@ -119,6 +119,9 @@ jobs:
       - name: Unreal Check rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/unreal_check_core_test.py
+      - name: Hand Pose maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hand_pose_core_test.py
       - name: Clean Up DNA Copies rules
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/dna_cleanup_core_test.py

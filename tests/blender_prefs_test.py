@@ -3,9 +3,9 @@
     blender -b --factory-startup --python-exit-code 1 --python tests/blender_prefs_test.py
 
 Registers and unregisters the add-on twice and checks, each time: the top-bar MetaHuman menu and what it offers
-(the tools as floating panels, DNA History and Clean Up DNA Copies included, Documentation, the licence, Check for
-Updates, About and the version; #43 brought them back after #23 removed them for the extensions platform), the tool
-panels in the sidebar tab, the
+(the tools as floating panels, Hand Poses, DNA History and Clean Up DNA Copies included, Documentation, the
+licence, Check for Updates, About and the version; #43 brought them back after #23 removed them for the extensions
+platform), the tool panels in the sidebar tab, the
 four environment checks (no conflicting add-ons check), what Copy Details copies, what the preferences draw (the
 daily update check on by default), and that unregistering leaves nothing behind. Then the manifest's permissions.
 """
@@ -20,8 +20,8 @@ sys.path.insert(0, str(ROOT / "addon"))
 import mfb  # noqa: E402
 from mfb.blender import menu  # noqa: E402
 
-PANELS = ("MFB_PT_assembler", "MFB_PT_face", "MFB_PT_expression", "MFB_PT_body", "MFB_PT_pose", "MFB_PT_history",
-          "MFB_PT_groom", "MFB_PT_export", "MFB_PT_dna_cleanup")
+PANELS = ("MFB_PT_assembler", "MFB_PT_face", "MFB_PT_expression", "MFB_PT_body", "MFB_PT_hand_pose", "MFB_PT_pose",
+          "MFB_PT_history", "MFB_PT_groom", "MFB_PT_export", "MFB_PT_dna_cleanup")
 ROWS = ["Blender version", "numpy", "Add-on data files", "Platform"]
 results = []
 

@@ -284,6 +284,17 @@ Body**: the body DNA gets the shape.
   world space.
 - Each apply writes a working copy of its own, so undo gives back the DNA too.
 
+## Hand Poses
+Pick a pose (Rest, Relaxed, Fist, Point, Open, Pinch, Thumbs Up, Cylinder, Ball or Flat Grip, then
+your own), the hand (**Left**, **Right**, **Both**: the other hand gets it mirrored) and a
+**Strength** (from the hand's current pose: 1 gives the pose), then **Apply**, or **Apply and Key**
+to key the finger joints' rotations at the current frame. Only the 15 finger joints of a hand turn,
+from their rest pose in their own frames, so a pose works on any MetaHuman body; the live body rig
+moves the hand's helper joints. **Save Pose** stores a hand's pose in your pose file
+(`hand_poses.json` in Blender's config folder, or the file picked in the panel); **Remove**,
+**Export Poses** and **Import Poses** (JSON, to share) change that file at once, without undo. For
+animation in Blender: body animation doesn't go to Unreal yet.
+
 ## Pose Editor
 - **Unpack RigLogic** for the body (or the neck correctives of the head).
 - Pick a solver and a pose; **Edit Selected** poses the drivers and holds the rig still; move the
