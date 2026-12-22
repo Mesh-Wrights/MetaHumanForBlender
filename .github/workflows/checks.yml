@@ -101,6 +101,9 @@ jobs:
       - name: Body Shape maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/body_core_test.py
+      - name: Hand Detail maths
+        if: ${{ !cancelled() }}
+        run: python tests/ci_run_suite.py -- python tests/hand_detail_core_test.py
       - name: Finger Controls maths
         if: ${{ !cancelled() }}
         run: python tests/ci_run_suite.py -- python tests/fingers_core_test.py

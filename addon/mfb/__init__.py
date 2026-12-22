@@ -34,6 +34,9 @@ _MODULES += (eye_mouth_fit,)
 from .blender import rings  # noqa: E402  (Ring Fit, under the Character Assembler)
 _MODULES += (rings,)
 
+from .blender import hand_detail  # noqa: E402  (Hand Detail, under Body Shape)
+_MODULES += (hand_detail,)
+
 
 def register():
     for mod in _MODULES:
