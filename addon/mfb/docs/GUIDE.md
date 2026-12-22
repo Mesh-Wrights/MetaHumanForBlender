@@ -83,6 +83,17 @@ Weight Paint, and check cuffs, neckline, waist and see-through parts in other po
 you reshape a garment: the earlier mark's group stays beside the new one (`MFB Hidden Skin.001`) unless
 **Replace** is ticked.
 
+**Extra Bones** (under Character Assembler): bones of your own on the character (ears, horns, a tail, a
+ponytail), out of the DNA files. **Add Bones** with a preset (Ears, Horns, Tail, Ponytail, Custom): name
+(`<name>_01`..., `_l`/`_r` for a pair), the joint it hangs from, bones, length, start (from the joint, or
+the 3D cursor), direction, curl, pair. **Bind Selected** skins the selected meshes to a chain by how far
+along it each vertex is (the part before its start on its joint; **Blend** 0 for rigid pieces); for a pair
+by the side of the character. **Drive** turns a bone with a face expression's raw attribute (degrees at
+1). **Remove Bones**: the bound meshes follow its joint. The bones go with their joint when Body Shape
+moves it. Export to Unreal keeps them with Body Only too and, with **Extra Bones Part**, writes their
+meshes to `<name>_extra_part.fbx` (the skeleton plus the extra bones) for a component of its own in
+Unreal (Copy Pose From Mesh from the body).
+
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on
   `FACIAL_C_FacialRoot` (the curves Unreal reads).

@@ -105,6 +105,8 @@ Run-Suite "Hidden Skin (Blender)" { & $blender -b --factory-startup --python-exi
 Run-Suite "Garment Refit maths" { & $py tests\refit_core_test.py }
 Run-Suite "Refit to Character (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_refit_test.py -- $arch }
 Run-Suite "Unreal export (Blender)" { & $blender -b --factory-startup --python tests\blender_export_test.py -- $arch "$out\ue_export" $tmpl }
+Run-Suite "Extra Bones maths" { & $py tests\extra_bones_core_test.py }
+Run-Suite "Extra Bones (Blender)" { & $blender -b --factory-startup --python tests\blender_extra_bones_test.py -- $arch "$out\extra_bones" }
 Run-Suite "Send to Unreal (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_sync_test.py -- $arch "$out\unreal_sync" }
 Run-Suite "Animation Round Trip maths" { & $py tests\anim_import_core_test.py "$out\anim_import" }
 Run-Suite "Unreal face curves export script" { & $py tests\ue_export_face_curves_test.py "$out\ue_export_face_curves" }

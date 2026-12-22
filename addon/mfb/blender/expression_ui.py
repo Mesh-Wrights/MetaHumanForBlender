@@ -2437,6 +2437,22 @@ def _move_bones(arm, dna, space, moves_dna, journal: list | None = None) -> None
                     journal.append((name, m.copy()))
                 m.translation = m.translation + type(m.translation)(moves_b[j])
                 eb.matrix = m
+        # bones added with Extra Bones go with the nearest joint above them that moved
+        index = {n: j for j, n in enumerate(names)}
+        for eb in arm.data.edit_bones:
+            if not eb.get(rig.PROP_EXTRA):
+                continue
+            up = eb.parent
+            while up is not None and up.get(rig.PROP_EXTRA):
+                up = up.parent
+            j = index.get(up.name) if up is not None else None
+            if j is None or np.abs(moves_b[j]).max() < 1e-9:
+                continue
+            m = eb.matrix.copy()
+            if journal is not None:
+                journal.append((eb.name, m.copy()))
+            m.translation = m.translation + type(m.translation)(moves_b[j])
+            eb.matrix = m
     finally:
         set_mode(arm, "OBJECT")
         vl.objects.active = prev

@@ -45,6 +45,11 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
      - **Skeleton:** **Full** writes every bone of the rig. **Body Only** writes the joints of the
        body DNA, with its hierarchy, and leaves out the face joints (`FACIAL_*`). Weights on face
        joints are dropped: the status bar names each mesh with vertices left without any weight.
+       Bones added with [Extra Bones](character-assembler.md#add-ears-horns-or-a-tail-extra-bones)
+       are kept in both.
+     - **Extra Bones Part** (on by default): the meshes bound to extra bones go in
+       `<name>_extra_part.fbx`, with the same skeleton plus the extra bones, and `<name>.fbx` leaves
+       them and the extra bones out. Off, `<name>.fbx` holds them all.
    - **Face Animation Curves:** `<name>_face_curves.json`, plus the Unreal script
      `mfb_import_face_curves.py`. **Start** and **End** set the frames; -1 uses the scene's range.
      The curves come from the face rig run on each frame: a baked character must be un-baked first
@@ -342,6 +347,23 @@ What it refuses, with nothing changed:
 
 The face is keyed in Raw Attributes, not on the Face Board: not every combination of curves matches
 a position of the board's knobs.
+
+## Extra bones in Unreal
+
+A MetaHuman's body in Unreal uses its own skeleton, without the bones you added. The meshes bound to
+them come in as an extra part that follows the body:
+
+1. **Import** `<name>_extra_part.fbx` as a Skeletal Mesh, with **Skeleton** empty: Unreal makes a new
+   skeleton for it, with the extra bones.
+2. **Make an Animation Blueprint** for that skeleton. In its Anim Graph:
+   - **Copy Pose From Mesh**, with **Use Attached Parent** on: the part takes the body's pose.
+   - For bones that swing (a tail, a ponytail), an **AnimDynamics** or **Spring Controller** node
+     on the chain.
+   - For a bone an expression drives in Blender: read the curve (`CTRL_expressions_browDownL`)
+     from the Face component's Anim Instance with **Get Curve Value**, and turn the bone with
+     **Transform (Modify) Bone** (Rotation, **Add to Existing**) by the same angle.
+3. **In the MetaHuman's Blueprint**, add a **Skeletal Mesh** component as a child of **Body**, set its
+   mesh to the part and its **Anim Class** to that Animation Blueprint.
 
 ## Level of detail
 
