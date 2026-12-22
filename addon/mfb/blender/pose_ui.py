@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import math
 import os
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -31,6 +33,9 @@ from . import game_lod, rig
 
 KIND_PROP = {"body": rig.PROP_BODY_DNA, "head": "mfb_head_dna"}
 ORIGINAL_PROP = "mfb_{kind}_dna_original"
+# what the DNA it started from held when it was recorded (fingerprint()), so Keep My Edits can tell when that file
+# was written over since, by a new export into the same folder say
+ORIGINAL_PRINT_PROP = "mfb_{kind}_dna_original_print"
 # what an object names a DNA file with: the one in use, the one it was assembled from (_original, mfb_dna_path)
 DNA_PROPS = (*KIND_PROP.values(), *(ORIGINAL_PROP.format(kind=k) for k in KIND_PROP), "mfb_dna_path")
 # (armature, kind) -> (path read, working DNA). Keyed by rig.owner_key, never by name.
@@ -131,8 +136,31 @@ def _named_dna() -> set[str]:
     return {_key(v) for o in bpy.data.objects for k in DNA_PROPS if isinstance(v := o.get(k), str) and v}
 
 
+def fingerprint(path) -> str:
+    """The size and SHA-1 of a file, "" if it can't be read."""
+    try:
+        h = hashlib.sha1()
+        with open(bpy.path.abspath(str(path)), "rb") as f:
+            for block in iter(lambda: f.read(1 << 22), b""):
+                h.update(block)
+        return f"{os.path.getsize(bpy.path.abspath(str(path)))}:{h.hexdigest()}"
+    except OSError:
+        return ""
+
+
+def record_original(arm, kind, path, stamp: str | None = None) -> None:
+    """Record `path` as the DNA the `kind` of `arm` started from, with its fingerprint: `stamp`, else the file's
+    now ("" if it can't be read)."""
+    arm[ORIGINAL_PROP.format(kind=kind)] = str(path)
+    arm[ORIGINAL_PRINT_PROP.format(kind=kind)] = fingerprint(path) if stamp is None else stamp
+
+
 def _new_working_copy(arm, kind) -> Path:
-    """A path next to the .blend file that no file had: <original>_edit.dna, else <original>_edit_2.dna, ...
+    return new_dna_path(Path(arm[ORIGINAL_PROP.format(kind=kind)]).stem, "edit")
+
+
+def new_dna_path(stem: str, tag: str) -> Path:
+    """A path next to the .blend file that no file had: <stem>_<tag>.dna, else <stem>_<tag>_2.dna, ...
     Every edit takes a new one, and every MetaHuman head from MetaHuman Creator is head.dna, so the first name is
     often taken by an earlier edit, another character or another .blend file. Nor is it a name this session has
     seen an object give a DNA file, or given a working copy, even once the file is gone (deleted while its DNA is in
@@ -140,9 +168,8 @@ def _new_working_copy(arm, kind) -> Path:
     The name is taken by creating the file (empty), so another Blender committing at the same moment takes the next
     one."""
     folder = Path(bpy.path.abspath("//")) if bpy.data.filepath else Path(bpy.app.tempdir)
-    stem = Path(arm[ORIGINAL_PROP.format(kind=kind)]).stem
     _seen.update(_named_dna())
-    path, n = folder / f"{stem}_edit.dna", 1
+    path, n = folder / f"{stem}_{tag}.dna", 1
     while True:
         if _key(path) not in _seen:
             try:
@@ -152,7 +179,7 @@ def _new_working_copy(arm, kind) -> Path:
             except FileExistsError:
                 pass
         n += 1
-        path = folder / f"{stem}_edit_{n}.dna"
+        path = folder / f"{stem}_{tag}_{n}.dna"
 
 
 def commit(context, message: str, also=()) -> None:
@@ -196,7 +223,7 @@ def _write_working_copies(items) -> None:
         for arm, kind in items:
             original_key = ORIGINAL_PROP.format(kind=kind)
             if original_key not in arm:
-                arm[original_key] = arm[KIND_PROP[kind]]
+                record_original(arm, kind, arm[KIND_PROP[kind]])
             paths.append(_new_working_copy(arm, kind))
             parts.append(_temporary(paths[-1], ".part"))
             write_dna(working_dna(arm, kind), parts[-1])
@@ -211,6 +238,43 @@ def _write_working_copies(items) -> None:
         arm[KIND_PROP[kind]] = str(path)
         _dna_cache[(rig.owner_key(arm), kind)] = (str(path), dna)   # what is in memory is what was just written
         rig.forget(arm, kind)
+
+
+def copy_working_copies(items) -> list[Path]:
+    """New working copies holding the bytes of other DNA files (a DNA History version): for each (armature, kind,
+    file), a copy of the file under the name _new_working_copy gives. All or none, as _write_working_copies. The
+    armatures don't point at them yet: use_working_copies does once the rest of the change has gone through, and
+    discard removes them if it didn't."""
+    paths, parts = [], []
+    try:
+        for arm, kind, src in items:
+            original_key = ORIGINAL_PROP.format(kind=kind)
+            if original_key not in arm:
+                arm[original_key] = arm[KIND_PROP[kind]]
+            paths.append(_new_working_copy(arm, kind))
+            parts.append(_temporary(paths[-1], ".part"))
+            shutil.copyfile(src, parts[-1])
+        for path, part in zip(paths, parts):
+            os.replace(part, path)
+    except BaseException:
+        _discard([*paths, *parts])
+        raise
+    return paths
+
+
+def use_working_copies(items, paths) -> None:
+    """Point each armature of copy_working_copies' `items` at its new working copy: the DNA is read from it again."""
+    global commits
+    commits += 1
+    for (arm, kind, _), path in zip(items, paths):
+        arm[KIND_PROP[kind]] = str(path)
+        forget_dna(arm, kind)
+        rig.forget(arm, kind)
+
+
+def discard(paths) -> None:
+    """Delete working copies nothing points at (copy_working_copies' after a change that failed)."""
+    _discard(paths)
 
 
 _refreshing = False
@@ -310,7 +374,7 @@ def driver_target_now(arm, dna, si) -> np.ndarray:
     out = []
     for joint in E.solver_drivers(dna, si):
         pb = arm.pose.bones.get(joint)
-        q = pb.matrix_basis.to_quaternion() if pb else Quaternion()
+        q = rig.joint_rotation(arm, pb) if pb else Quaternion()      # as the controls and Finger Controls pose it
         out += [q.x, q.y, q.z, q.w]
     return np.array(out, np.float32)
 
@@ -458,10 +522,16 @@ class MFB_OT_pose_edit(_PoseOp):
         st, arm, dna = self.ctx(context)
         if not st.poses:
             return {"CANCELLED"}
+        si, pose = st.solver_index, st.poses[st.pose_index]
+        held = [j for j in E.solver_drivers(dna, si)
+                if j in arm.pose.bones and arm.pose.bones[j].constraints.get(rig.CONTROLLED) is not None]
+        if held:
+            self.report({"ERROR"}, f"{held[0]} follows the Body Animation Controls, so it can't be put at the pose: "
+                                   f"pose it with the controls and use Create Pose, or remove the controls first")
+            return {"CANCELLED"}
         if _ends_preview(arm, st.kind):             # poses are stored as the full rig (LOD 0) makes them
             _end_game_preview(context, arm, f"{st.kind} poses are edited at full detail")
         rig.update_rig(arm, force=True)
-        si, pose = st.solver_index, st.poses[st.pose_index]
         k = list(dna.rbf.solvers[si].pose_indices).index(pose.index)
         set_drivers_to_target(arm, dna, si, E.solver_targets(dna, si)[k])
         bpy.context.view_layer.update()

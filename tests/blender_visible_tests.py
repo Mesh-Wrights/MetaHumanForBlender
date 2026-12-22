@@ -38,12 +38,14 @@ SUITES = [
     ("DNA editing", "dna_edit_test.py", [f"{ARCH}\\SKM_Body.dna"]),
     ("Expression maths", "expression_core_test.py", [TMPL]),
     ("Keep Combinations", "keep_combinations_test.py", [TMPL]),
+    ("Transfer maths", "transfer_core_test.py", [TMPL]),
     ("Face rig features", "blender_face_features_test.py", ["--", TMPL]),
     ("Body rig (RBF, twist)", "blender_body_rig_test.py", ["--", ARCH, str(OUT / "body_rig")]),
     ("Face Rig LOD", "blender_rig_lod_test.py", ["--", ARCH]),
     ("Pose Editor", "blender_pose_test.py", ["--", ARCH, str(OUT / "pose")]),
     ("Expression Editor", "blender_expression_test.py", ["--", TMPL, str(OUT / "expr")]),
     ("Sculpt owner", "blender_sculpt_owner_test.py", ["--", TMPL, str(OUT / "sculpt_owner")]),
+    ("Keep My Edits maths", "keep_edits_core_test.py", [TMPL, str(OUT / "keep_edits_core"), f"{ARCH}\\SKM_Body.dna"]),
     ("Apply from mesh", "blender_apply_mesh_test.py", ["--", TMPL, str(OUT / "apply_mesh"),
                                                           f"{ARCH}\\SKM_Body.dna"]),
     ("Neck seam", "blender_neck_seam_test.py", ["--", f"{ARCH}\\SKM_Face.dna", f"{ARCH}\\SKM_Body.dna",
@@ -65,6 +67,7 @@ SUITES = [
     ("Left-handed DNA (Blender)", "blender_handedness_test.py", ["--", ARCH, str(OUT / "handedness")] + LEFT + DEFAULT),
     ("Export to Unreal", "blender_export_test.py", ["--", ARCH, str(OUT / "ue_export")]),
     ("Ready for Unreal Check", "blender_unreal_check_test.py", ["--", ARCH, str(OUT / "unreal_check"), TMPL]),
+    ("Pose Stress Test maths", "stress_core_test.py", [TMPL, f"{ARCH}\\SKM_Body.dna"]),
 ]
 LOG = VIS / "results.txt"
 LOG.write_text("", encoding="utf-8")

@@ -511,18 +511,25 @@ class MFB_PT_bind(bpy.types.Panel):
         row = layout.row()
         row.enabled = bool(rigs and n)
         row.operator(MFB_OT_bind_to_body.bl_idname, icon="MOD_ARMATURE")
-        from . import garment, refit                     # they import this module
+        from . import garment, garment_atlas, refit      # they import this module
         garment.draw_panel(layout, context)
         refit.draw_panel(layout, context, rigs, n)
+        garment_atlas.draw_panel(layout, context)
         row = layout.row()
         row.enabled = bool(rigs) and any(o.type == "MESH" for o in context.selected_objects)
         row.operator("mfb.penetration_report", icon="MOD_PHYSICS")
         row = layout.row()
         row.enabled = bool(rigs) and any(o.type == "MESH" for o in context.selected_objects)
         row.operator("mfb.push_out", icon="MOD_DISPLACE")
+        row = layout.row(align=True)                     # Layer Check: inner garments, then the outer one
+        row.enabled = sum(1 for o in context.selected_objects if o.type == "MESH") >= 2
+        row.operator("mfb.layer_check", icon="MOD_CLOTH")
+        row.operator("mfb.layer_push_in", icon="MOD_SHRINKWRAP")
         row = layout.row()
         row.enabled = bool(rigs and n)
         row.operator("mfb.find_covered_skin", icon="MOD_MASK")
+        from . import garment_lod                        # it imports this module
+        garment_lod.draw_panel(layout, context)
 
 
 CLASSES = (MFB_OT_bind_to_body, MFB_PT_bind)

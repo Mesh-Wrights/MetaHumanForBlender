@@ -1,0 +1,216 @@
+{
+ "format": "mfb_lip_sync_shapes",
+ "version": 1,
+ "about": "Mouth shapes for Lip Sync Import: each a face board pose (GUI control: value), and for each lip sync tool's set of names, the shape each name gets",
+ "shapes": {
+  "rest": {
+   "label": "Rest: the mouth at rest, for pauses (Rhubarb X)",
+   "controls": {}
+  },
+  "MBP": {
+   "label": "Closed, lips pressed: M, B, P (Rhubarb A)",
+   "controls": {
+    "CTRL_L_mouth_pressD.ty": 0.4,
+    "CTRL_L_mouth_pressU.ty": 0.4,
+    "CTRL_R_mouth_pressD.ty": 0.4,
+    "CTRL_R_mouth_pressU.ty": 0.4
+   }
+  },
+  "etc": {
+   "label": "Slightly open, teeth together: most consonants, EE (Rhubarb B)",
+   "controls": {
+    "CTRL_C_jaw.ty": 0.1,
+    "CTRL_L_mouth_cornerPull.ty": 0.1,
+    "CTRL_L_mouth_lowerLipDepress.ty": 0.35,
+    "CTRL_L_mouth_stretch.ty": 0.25,
+    "CTRL_L_mouth_upperLipRaise.ty": 0.3,
+    "CTRL_R_mouth_cornerPull.ty": 0.1,
+    "CTRL_R_mouth_lowerLipDepress.ty": 0.35,
+    "CTRL_R_mouth_stretch.ty": 0.25,
+    "CTRL_R_mouth_upperLipRaise.ty": 0.3
+   }
+  },
+  "E": {
+   "label": "Open: EH, AE (Rhubarb C)",
+   "controls": {
+    "CTRL_C_jaw.ty": 0.3,
+    "CTRL_L_mouth_lowerLipDepress.ty": 0.35,
+    "CTRL_L_mouth_stretch.ty": 0.2,
+    "CTRL_L_mouth_upperLipRaise.ty": 0.25,
+    "CTRL_R_mouth_lowerLipDepress.ty": 0.35,
+    "CTRL_R_mouth_stretch.ty": 0.2,
+    "CTRL_R_mouth_upperLipRaise.ty": 0.25
+   }
+  },
+  "AI": {
+   "label": "Wide open: AA (Rhubarb D)",
+   "controls": {
+    "CTRL_C_jaw.ty": 0.55,
+    "CTRL_L_mouth_cornerPull.ty": 0.1,
+    "CTRL_L_mouth_lowerLipDepress.ty": 0.35,
+    "CTRL_L_mouth_stretch.ty": 0.2,
+    "CTRL_L_mouth_upperLipRaise.ty": 0.3,
+    "CTRL_R_mouth_cornerPull.ty": 0.1,
+    "CTRL_R_mouth_lowerLipDepress.ty": 0.35,
+    "CTRL_R_mouth_stretch.ty": 0.2,
+    "CTRL_R_mouth_upperLipRaise.ty": 0.3
+   }
+  },
+  "O": {
+   "label": "Rounded: AO, ER (Rhubarb E)",
+   "controls": {
+    "CTRL_C_jaw.ty": 0.25,
+    "CTRL_L_mouth_funnelD.ty": 0.55,
+    "CTRL_L_mouth_funnelU.ty": 0.55,
+    "CTRL_L_mouth_towardsD.ty": 0.2,
+    "CTRL_L_mouth_towardsU.ty": 0.2,
+    "CTRL_R_mouth_funnelD.ty": 0.55,
+    "CTRL_R_mouth_funnelU.ty": 0.55,
+    "CTRL_R_mouth_towardsD.ty": 0.2,
+    "CTRL_R_mouth_towardsU.ty": 0.2
+   }
+  },
+  "U": {
+   "label": "Puckered: OO, OW (Rhubarb F)",
+   "controls": {
+    "CTRL_C_jaw.ty": 0.15,
+    "CTRL_L_mouth_funnelD.ty": 0.4,
+    "CTRL_L_mouth_funnelU.ty": 0.4,
+    "CTRL_L_mouth_purseD.ty": 0.5,
+    "CTRL_L_mouth_purseU.ty": 0.5,
+    "CTRL_L_mouth_towardsD.ty": 0.45,
+    "CTRL_L_mouth_towardsU.ty": 0.45,
+    "CTRL_R_mouth_funnelD.ty": 0.4,
+    "CTRL_R_mouth_funnelU.ty": 0.4,
+    "CTRL_R_mouth_purseD.ty": 0.5,
+    "CTRL_R_mouth_purseU.ty": 0.5,
+    "CTRL_R_mouth_towardsD.ty": 0.45,
+    "CTRL_R_mouth_towardsU.ty": 0.45
+   }
+  },
+  "WQ": {
+   "label": "Tightly puckered: W, Q",
+   "controls": {
+    "CTRL_C_jaw.ty": 0.08,
+    "CTRL_L_mouth_funnelD.ty": 0.2,
+    "CTRL_L_mouth_funnelU.ty": 0.2,
+    "CTRL_L_mouth_purseD.ty": 0.75,
+    "CTRL_L_mouth_purseU.ty": 0.75,
+    "CTRL_L_mouth_towardsD.ty": 0.55,
+    "CTRL_L_mouth_towardsU.ty": 0.55,
+    "CTRL_R_mouth_funnelD.ty": 0.2,
+    "CTRL_R_mouth_funnelU.ty": 0.2,
+    "CTRL_R_mouth_purseD.ty": 0.75,
+    "CTRL_R_mouth_purseU.ty": 0.75,
+    "CTRL_R_mouth_towardsD.ty": 0.55,
+    "CTRL_R_mouth_towardsU.ty": 0.55
+   }
+  },
+  "FV": {
+   "label": "Upper teeth on the lower lip: F, V (Rhubarb G)",
+   "controls": {
+    "CTRL_C_jaw.ty": 0.08,
+    "CTRL_L_mouth_lipBiteD.ty": 0.6,
+    "CTRL_L_mouth_upperLipRaise.ty": 0.3,
+    "CTRL_R_mouth_lipBiteD.ty": 0.6,
+    "CTRL_R_mouth_upperLipRaise.ty": 0.3
+   }
+  },
+  "L": {
+   "label": "Open, tongue up behind the teeth: L (Rhubarb H)",
+   "controls": {
+    "CTRL_C_jaw.ty": 0.3,
+    "CTRL_C_tongue_move.ty": 0.3,
+    "CTRL_C_tongue_tipMove.ty": 0.8,
+    "CTRL_L_mouth_lowerLipDepress.ty": 0.3,
+    "CTRL_L_mouth_stretch.ty": 0.1,
+    "CTRL_L_mouth_upperLipRaise.ty": 0.2,
+    "CTRL_R_mouth_lowerLipDepress.ty": 0.3,
+    "CTRL_R_mouth_stretch.ty": 0.1,
+    "CTRL_R_mouth_upperLipRaise.ty": 0.2
+   }
+  }
+ },
+ "sets": {
+  "Rhubarb": {
+   "A": "MBP",
+   "B": "etc",
+   "C": "E",
+   "D": "AI",
+   "E": "O",
+   "F": "U",
+   "G": "FV",
+   "H": "L",
+   "X": "rest",
+   "rest": "rest"
+  },
+  "Preston Blair": {
+   "AI": "AI",
+   "O": "O",
+   "E": "E",
+   "U": "U",
+   "etc": "etc",
+   "L": "L",
+   "WQ": "WQ",
+   "MBP": "MBP",
+   "FV": "FV",
+   "rest": "rest"
+  },
+  "Fleming-Dobbs": {
+   "MBP": "MBP",
+   "NLTDR": "L",
+   "FV": "FV",
+   "TH": "L",
+   "GK": "etc",
+   "SH": "U",
+   "O": "O",
+   "EHSZ": "E",
+   "AA": "AI",
+   "IY": "etc",
+   "rest": "rest"
+  },
+  "CMU 39": {
+   "AA": "AI",
+   "AE": "AI",
+   "AH": "E",
+   "AO": "O",
+   "AW": "U",
+   "AY": "AI",
+   "B": "MBP",
+   "CH": "WQ",
+   "D": "E",
+   "DH": "L",
+   "EH": "E",
+   "ER": "WQ",
+   "EY": "E",
+   "F": "FV",
+   "G": "E",
+   "H": "E",
+   "HH": "E",
+   "IH": "AI",
+   "IY": "E",
+   "JH": "WQ",
+   "K": "E",
+   "L": "L",
+   "M": "MBP",
+   "N": "etc",
+   "NG": "E",
+   "OW": "WQ",
+   "OY": "WQ",
+   "P": "MBP",
+   "R": "L",
+   "rest": "rest",
+   "S": "etc",
+   "SH": "WQ",
+   "T": "E",
+   "TH": "E",
+   "UH": "U",
+   "UW": "U",
+   "V": "FV",
+   "W": "WQ",
+   "Y": "E",
+   "Z": "etc",
+   "ZH": "WQ"
+  }
+ }
+}
