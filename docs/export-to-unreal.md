@@ -45,10 +45,19 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
      - **Skeleton:** **Full** writes every bone of the rig. **Body Only** writes the joints of the
        body DNA, with its hierarchy, and leaves out the face joints (`FACIAL_*`). Weights on face
        joints are dropped: the status bar names each mesh with vertices left without any weight.
+       Bones added with [Extra Bones](character-assembler.md#add-ears-horns-or-a-tail-extra-bones)
+       are kept in both.
+     - **Extra Bones Part** (on by default): the meshes bound to extra bones go in
+       `<name>_extra_part.fbx`, with the same skeleton plus the extra bones, and `<name>.fbx` leaves
+       them and the extra bones out. Off, `<name>.fbx` holds them all.
    - **Face Animation Curves:** `<name>_face_curves.json`, plus the Unreal script
      `mfb_import_face_curves.py`. **Start** and **End** set the frames; -1 uses the scene's range.
      The curves come from the face rig run on each frame: a baked character must be un-baked first
      ([Bake](face-rig.md#bake-the-animation-for-playback-and-rendering)).
+   - **Body Animation** (off by default): `<name>_body_anim.fbx`, the rig's own bone animation from
+     **Start** to **End**, the skeleton only, in centimetres. Import it in Unreal as an Animation
+     Sequence of the character's skeleton. Joints the rigs drive (twist and corrective joints, the
+     face's joints) are written at rest: Unreal's RigLogic works them out from the others.
 3. **Pick the output folder and click Export to Unreal** at the bottom right. The status bar says
    *Wrote … to …*. The export runs the [Ready for Unreal Check](#ready-for-unreal-check) too, with the
    settings you chose: if it finds a problem, it says so, and writes the files all the same.
@@ -192,6 +201,51 @@ the edge of the clothes. It is 0 by default, which leaves that skin where it is.
 - It is written only when every garment it was made with is in the FBX, with all its vertices
   skinned. Otherwise the status bar says why.
 
+## Send to Unreal: straight into your open project
+
+**Send to Unreal** puts the character into the Unreal project you have open: it exports as Export to
+Unreal does, then Unreal imports the files. Sending again updates the same assets instead of adding copies.
+
+**Turn it on once:**
+
+1. In Blender, open **Edit → Preferences → Add-ons → MetaHuman for Blender** and turn on **Allow Send to
+   Unreal**. Until then the add-on never talks to Unreal.
+2. In Unreal, open **Edit → Project Settings → Plugins → Python** and turn on **Enable Remote Execution**.
+   The project also needs the **RigLogic** plugin, for the DNA (a MetaHuman project has it).
+
+Send to Unreal only talks to an Unreal Editor on this computer, through Unreal's own Python remote execution.
+It sends nothing over the network to other computers.
+
+**Send:**
+
+1. Open **Export to Unreal → Send to Unreal** in the sidebar.
+2. Click the search button beside **Unreal Project**. It lists the Unreal Editors that are open and fills in
+   the project when only one is. Left empty, Send to Unreal uses the only editor that is open.
+3. Set **Folder**, the content folder in Unreal (`/Game/MetaHumanForBlender` at first). Each character goes into
+   a folder of its own in it, named after the character.
+4. Choose what to send: **Character FBX**, **DNA** and **Face Animation** (the scene's frame range, as the face
+   curves of Export to Unreal).
+5. Click **Send to Unreal**. Blender stays usable while Unreal imports, and the panel shows how long it has
+   taken so far. A whole character can take several minutes the first time. Press <kbd>Esc</kbd> to stop
+   waiting; Unreal still finishes the import.
+
+For a character named `Ada`, in the folder `/Game/MetaHumanForBlender`, Unreal ends up with:
+
+| Asset | What it is |
+|---|---|
+| `/Game/MetaHumanForBlender/Ada/Ada` | The skeletal mesh, from the character FBX, with its skeleton and physics asset. The head DNA is on it, for RigLogic (the body DNA, for a character without a head). |
+| `/Game/MetaHumanForBlender/Ada/Ada_FaceAnim` | An Animation Sequence on that skeleton, with the `CTRL_expressions_*` face curves. Sending again sets its length to the new curves and removes face curves the new send doesn't have. Curves you added yourself are kept. |
+
+The files themselves are written to the Unreal project's `Saved/MetaHumanForBlender/<name>/` folder. The panel
+lists what was sent and any warning or error, and Unreal's **Output Log** shows the same.
+
+Unreal saves the assets it changed. Before it changes anything, it checks that no asset in the character's
+folder has unsaved changes: those would be lost, so the send stops with nothing changed. An asset editor open
+on the skeletal mesh or the animation is closed first, so it shows the new version when you open it again.
+
+A skeletal mesh holds one DNA. With a head, it gets the head DNA, which drives the face. The body DNA is in
+the `Saved` folder if you need it.
+
 ## Export from a script
 
 The operator takes the same settings as the side panel:
@@ -246,6 +300,71 @@ raises `ValueError` when the rig has no body DNA, or when its bones don't match 
 With the head's DNA on the skeletal mesh and the MetaHuman face post-process anim blueprint on it,
 Unreal's RigLogic turns those curves into the same face as in Blender.
 
+## Bring animation back from Unreal (Import Animation)
+
+Performance capture and most animation work happen in Unreal. To fix a blink, a lip or an elbow in
+Blender, bring the animation onto the character, fix it, and export it back.
+
+1. **In Unreal, export the animation:**
+   - **Face:** click the script button next to **Import Animation** in the panel (**Save Unreal
+     Scripts**) and choose a folder: it saves `mfb_export_face_curves.py` (and
+     `mfb_import_face_curves.py`). In Unreal, select the Animation Sequence in the Content Browser
+     and, in the Output Log set to **Cmd**, run:
+
+     ```
+     py "<folder>/mfb_export_face_curves.py" "<folder to write to>"
+     ```
+
+     It writes `<sequence>_face_curves.json` with the sequence's `CTRL_expressions_*` curves, one value
+     per frame.
+   - **Body:** right-click the Animation Sequence → **Asset Actions** → **Export**, as FBX, with
+     **Export Preview Mesh** on, so the file holds the skeleton's rest pose.
+2. **In Blender, click Import Animation** (in the Export to Unreal panel) and choose:
+   - **Rig:** the character's armature.
+   - **Face Curves** and **Body FBX:** either or both.
+   - **Start Frame**, and **Set Frame Range** to set the scene's frames to the animation.
+3. **Click OK.** The status bar says how many bones and face curves were keyed.
+   - **Face:** each curve becomes keys on the face's raw attribute of that control, one per frame,
+     and the face rig switches to **Raw Attributes**, as Unreal's RigLogic reads them. A file at another
+     frame rate is resampled to the scene's frames.
+   - **Body:** each bone with a bone of the same name in the file gets location and rotation keys on
+     every frame. The file can be in other units and axes: it is fitted onto the rig by the joints'
+     rest positions. Joints the rigs drive (twist and corrective joints, the face's joints) aren't
+     keyed: the rigs work them out from the others.
+   - The keys of the channels it keys are replaced; other keys stay.
+4. **Fix the animation:** change the keys in the Graph Editor or the Dope Sheet. For the face, the
+   raw attributes are on the `FACIAL_C_FacialRoot` bone.
+5. **Send it back** with Export to Unreal: **Face Animation Curves** for the face (added to the
+   sequence with `mfb_import_face_curves.py`, as in [In Unreal](#in-unreal)), **Body Animation** for
+   the body.
+
+What it refuses, with nothing changed:
+
+- a file that isn't a face curves file, or holds no curve of this character's face;
+- an FBX with no animation, or whose skeleton shares few joint names with the rig;
+- an FBX whose skeleton isn't the character's at rest: another character's skeleton, or a file
+  exported without the rest pose (turn **Export Preview Mesh** on).
+
+The face is keyed in Raw Attributes, not on the Face Board: not every combination of curves matches
+a position of the board's knobs.
+
+## Extra bones in Unreal
+
+A MetaHuman's body in Unreal uses its own skeleton, without the bones you added. The meshes bound to
+them come in as an extra part that follows the body:
+
+1. **Import** `<name>_extra_part.fbx` as a Skeletal Mesh, with **Skeleton** empty: Unreal makes a new
+   skeleton for it, with the extra bones.
+2. **Make an Animation Blueprint** for that skeleton. In its Anim Graph:
+   - **Copy Pose From Mesh**, with **Use Attached Parent** on: the part takes the body's pose.
+   - For bones that swing (a tail, a ponytail), an **AnimDynamics** or **Spring Controller** node
+     on the chain.
+   - For a bone an expression drives in Blender: read the curve (`CTRL_expressions_browDownL`)
+     from the Face component's Anim Instance with **Get Curve Value**, and turn the bone with
+     **Transform (Modify) Bone** (Rotation, **Add to Existing**) by the same angle.
+3. **In the MetaHuman's Blueprint**, add a **Skeletal Mesh** component as a child of **Body**, set its
+   mesh to the part and its **Anim Class** to that Animation Blueprint.
+
 ## Level of detail
 
 Unreal runs RigLogic at the mesh's display LOD. The template head has blend shapes only at LOD 0
@@ -255,6 +374,18 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
 
 ## If something doesn't work
 
+- **"Send to Unreal is off".** Turn on **Allow Send to Unreal** in the add-on's preferences (see
+  [Send to Unreal](#send-to-unreal-straight-into-your-open-project)).
+- **"No Unreal Editor answered".** Open the project in Unreal and turn on **Enable Remote Execution** in
+  **Project Settings → Plugins → Python**.
+- **"No Unreal Editor has … open" or "Several Unreal Editors are open".** Type the project's name in
+  **Unreal Project**, as it appears in Unreal's title bar, or click the search button to fill it in.
+- **"… has unsaved changes in Unreal".** Save or revert that asset in Unreal, then send again. Nothing was
+  changed.
+- **"Unreal … didn't connect back".** Unreal answered but didn't open the connection: it may be busy (a long
+  import, a dialog open) or have closed. Try again when it is idle.
+- **"There is no … yet to put the DNA and face curves on".** The first send needs **Character FBX** on, to make
+  the skeletal mesh.
 - **"No assembled character found".** Assemble the character with the
   [Character Assembler](character-assembler.md) first.
 - **No head DNA, no `_face_curves.json`, or only body meshes.** The character has two armatures:

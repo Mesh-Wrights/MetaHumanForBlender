@@ -4,8 +4,10 @@ This guide walks through the tools in the order you would normally use them: bri
 Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool has its own page:
 
 1. [**Character Assembler**](character-assembler.md): bring a MetaHuman into Blender, with a live
-   face and body rig.
-2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves.
+   face and body rig; dress it, and add bones of your own (ears, horns, a tail) with
+   [**Extra Bones**](character-assembler.md#add-ears-horns-or-a-tail-extra-bones).
+2. [**Face Rig**](face-rig.md): animate the face with the face board or the raw control curves, or
+   [import an iPhone Live Link Face recording](face-rig.md#import-a-live-link-face-recording).
 3. **Expression Editor**, one page per tab:
    - [**Neutral Pose**](neutral-pose.md): reshape the face at rest; joints and lower LODs follow.
    - [**Expression Poses**](expression-poses.md): change how each expression moves the face.
@@ -14,10 +16,11 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
      between expressions.
 4. [**Body Shape**](body-shape.md): reshape the body, or take it from another mesh; the limbs' joints and the lower LODs follow.
 5. [**Pose Editor**](pose-editor.md): fix body and neck deformation with RBF corrective poses.
-6. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
-7. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
-   animation back to Unreal.
-8. [**Clean Up DNA Copies**](clean-up-dna-copies.md): find the DNA working copies no .blend file
+6. [**DNA History**](dna-history.md): save versions of a character's DNA and put one back in the scene.
+7. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
+8. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
+   animation back to Unreal, or [straight into the project you have open](export-to-unreal.md#send-to-unreal-straight-into-your-open-project).
+9. [**Clean Up DNA Copies**](clean-up-dna-copies.md): find the DNA working copies no .blend file
    uses any more, and move them out of the way.
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
@@ -90,10 +93,10 @@ and it tells you about the ones after it.
 ## Where the tools are
 
 - **Sidebar:** in the 3D Viewport press <kbd>N</kbd> and open the **MetaHuman** tab. It has a
-  panel for each tool: Character Assembler, Face Rig, Pose Editor, Expression Editor, Export to
-  Unreal, Groom Exporter and Clean Up DNA Copies. Click a panel's title to expand it.
+  panel for each tool: Character Assembler, Face Rig, Pose Editor, Expression Editor, DNA History,
+  Export to Unreal, Groom Exporter and Clean Up DNA Copies. Click a panel's title to expand it.
 - **Top-bar menu:** the **MetaHuman** menu opens the Character Assembler, Expression Editor, Body
-  Shape, Pose Editor, Groom Exporter and Clean Up DNA Copies as floating panels. **Face Rig** and **Export to Unreal** are in the
+  Shape, Pose Editor, DNA History, Groom Exporter and Clean Up DNA Copies as floating panels. **Face Rig** and **Export to Unreal** are in the
   sidebar only. The menu also has the built-in guide (**Documentation**), the add-on's licence,
   **Check for Updates** and **About**.
 - **Preferences:** **Edit → Preferences → Add-ons → MetaHuman for Blender** holds the
