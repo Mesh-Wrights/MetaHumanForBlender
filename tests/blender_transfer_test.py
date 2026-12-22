@@ -3,7 +3,8 @@
 blender -b --factory-startup --python tests/blender_transfer_test.py -- <template.dna> <out_dir>
 
 Two characters: A from the template, B from a copy of it whose face is wider. Expressions sculpted on A are carried
-onto B.
+onto B. Keep Combinations keeps B's combined poses, with the joints copied or not, and the edit layer of a transfer
+takes out all of it.
 """
 import sys
 import tempfile
@@ -19,9 +20,10 @@ sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import expression_transfer as ET, expression_ui as XU, pose_ui, rig  # noqa: E402
+from mfb.blender import edit_layers as L, expression_transfer as ET, expression_ui as XU, pose_ui, rig  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble  # noqa: E402
 from mfb.core import dna_edit as E, expression as X, transfer as TR  # noqa: E402
+from mfb.core.riglogic import RigLogic  # noqa: E402
 from mfb.core.wrap import posed  # noqa: E402
 from mfb.dna.reader import read_dna  # noqa: E402
 from mfb.dna.writer import write_dna  # noqa: E402
@@ -172,7 +174,104 @@ try:
     gap = np.abs(movement(b, "jawOpen") - movement(a, "jawOpen")).max()
     check("As Is: B moves in jawOpen exactly as A does (within 0.01 mm)", gap < 1e-3, f"{gap:.2e} cm")
 
+    # --- the combinations: kept as they were, the copied joints' part too
+    d = dna(a)
+    for n, by in (("jawOpen", 1.3), ("mouthCornerPullL", 0.7)):
+        c = control(a, n)
+        E.set_joint_column(d, c, {j: v * by for j, v in E.joint_column(d, c).items()})
+    pose_ui._write_working_copies([(a, "head")])
+    ts.adapt = TR.TURN_SCALE
+
+    def combined(name):
+        """The points of B in every pose of `name` with one or two others that has a corrective raw controls pose."""
+        d, graph = dna(b), X.expression_graph(dna(b))
+        c, raw, logic = control(b, name), d.definition.raw_control_names, RigLogic(d)
+        out = {}
+        for e in graph.values():
+            ins = X.raw_inputs(graph, e.control, len(raw)) if e.is_psd else None
+            if ins and c in ins:
+                out[e.name] = posed(d, 0, {raw[i]: 1.0 for i in ins}, logic).astype(np.float32)
+        return out
+
+    def apart(x, y):
+        """(the furthest a pose moved, in mm, its name)."""
+        return max((float(np.linalg.norm(x[n] - y[n], axis=1).max()) * 10, n) for n in x)
+    for name in ("jawOpen", "mouthCornerPullL"):
+        for ts.joints in (True, False):
+            pick(name)
+            ts.strength = 1.0 if ts.joints else 0.8
+            was, alone = combined(name), movement(b, name)
+            cols = {k: v.copy() for k, v in E.joint_column(dna(b), control(b, name)).items()}
+            err = run()
+            mm, where = apart(was, combined(name))
+            new = E.joint_column(dna(b), control(b, name))
+            check(f"Keep Combinations with Copy Joints {'on' if ts.joints else 'off'}: {len(was)} combined poses of "
+                  f"{name} stay as they were", err is None and len(was) > 5 and mm < 0.01
+                  and np.abs(movement(b, name) - alone).max() > 0.01
+                  and bool(X.joint_change(cols, new)) == ts.joints, err or f"{mm:.4f} mm in {where}")
+    ts.strength, ts.joints, st.strength = 1.0, True, 0.5
+    was, alone = combined("jawOpen"), posed(dna(b), 0, {})
+    pick("jawOpen")
+    err = run()
+    st.strength = 1.0
+    check("Propagation Strength 0.5 lets some of it through", err is None and apart(was, combined("jawOpen"))[0] > 0.05,
+          err)
+
+    # --- its edit layer: the shape and the joints, faded, merged and removed
+    def held(name):
+        d, c = dna(b), control(b, name)
+        chs = X.channels_for(d, c)
+        col = np.zeros((len(d.definition.joint_names), 9))
+        for j, v in E.joint_column(d, c).items():
+            col[j] = v
+        return X.target_delta(d, mi, chs[0]).astype(float), col, posed(d, 0, {f"CTRL_expressions.{name}": 1.0})
+
+    def off(x, y):
+        return [float(np.abs(p - q).max()) for p, q in zip(x, y)]
+    ts.strength = 0.8                               # B's own joints first, not the source's: a transfer changes them
+    d, c = dna(b), control(b, "jawOpen")
+    E.set_joint_column(d, c, {j: v * 0.6 for j, v in E.joint_column(d, c).items()})
+    pose_ui._write_working_copies([(b, "head")])
+    while len(b.mfb_layers):
+        L._remove(b, 0)
+    ts.joints = True
+    old, was = held("jawOpen"), combined("jawOpen")
+    pick("jawOpen")
+    err = run()
+    new = held("jawOpen")
+    b.mfb_layer_index = 0
+    b.mfb_layers[0].strength = 0.5
+    bpy.ops.mfb.layers_apply()
+    half = held("jawOpen")
+    check("the layer of a transfer at Strength 0.5: half of the shape and of the joint movement", err is None
+          and min(off(old, new)) > 0.01 and max(off(half[:2], [(p + q) / 2 for p, q in zip(old[:2], new[:2])])) < 1e-4,
+          err or f"{off(old, new)} {off(half, old)}")
+    pick("mouthCornerPullL")
+    ts.strength = 0.6
+    err = run()
+    smile_now = held("mouthCornerPullL")
+    b.mfb_layer_index = 0
+    r = bpy.ops.mfb.layers_merge()
+    check("Merge Down keeps both", err is None and r == {"FINISHED"} and len(b.mfb_layers) == 1
+          and max(off(held("jawOpen"), half) + off(held("mouthCornerPullL"), smile_now)) == 0)
+    b.mfb_layers[0].use = False
+    bpy.ops.mfb.layers_apply()
+    b.mfb_layers[0].use = True
+    bpy.ops.mfb.layers_apply()
+    check("... off and on again too", max(off(held("jawOpen"), half) + off(held("mouthCornerPullL"), smile_now)) < 1e-3,
+          str(off(held("jawOpen"), half)))
+    r = bpy.ops.mfb.layers_delete()
+    check("the layer removed: the joints, the shape and the posed face from before the transfer", r == {"FINISHED"}
+          and max(off(held("jawOpen"), old)) < 1e-3 and apart(was, combined("jawOpen"))[0] < 0.01,
+          str(off(held("jawOpen"), old)))
+    d = dna(a)                                      # A as it was, for the checks below
+    for n, by in (("jawOpen", 1.3), ("mouthCornerPullL", 0.7)):
+        c = control(a, n)
+        E.set_joint_column(d, c, {j: v / by for j, v in E.joint_column(d, c).items()})
+    pose_ui._write_working_copies([(a, "head")])
+
     # --- a locked expression, Transfer All Changed, Strength
+    pick("jawOpen")
     lock = st.expressions[[e.name for e in st.expressions].index("jawOpen")]
     lock.locked = True
     err = run()

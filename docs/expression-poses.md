@@ -167,8 +167,10 @@ same place on every face. Assemble both in the scene.
    - **As Is** copies the movement as it is, millimetre for millimetre.
 4. Set a **Strength**: 1 copies the whole fitted movement, 0.5 half of it, up to 2.
 5. Leave **Copy Joints** on to give this face the source's joint movement for each expression,
-   its translations scaled to this face's size, with the shape making up the rest. Off, this face's
-   joints stay as they are and the shape makes up the whole difference.
+   its translations scaled to this face's size, with the shape making up the rest. **Keep
+   Combinations** then takes the change in the joints out of the combinations too, so combined
+   poses look the same as before. Off, this face's joints stay as they are and the shape makes up
+   the whole difference.
 6. Select an expression and click **Transfer**, or click **Transfer All Changed** to copy every
    expression and combination shape of the source whose shape differs from the DNA it was
    assembled from.

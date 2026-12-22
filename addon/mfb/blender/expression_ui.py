@@ -896,7 +896,8 @@ def _poseable(arm, graph, control: int) -> bool:
 
 
 def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozenset(),
-                 journal: _KeyJournal | None = None, bare: set | None = None, as_dna: bool = False) -> list[int]:
+                 journal: _KeyJournal | None = None, bare: set | None = None, as_dna: bool = False,
+                 joint_delta: dict | None = None) -> list[int]:
     """Make `target` (world-space points of the head's LOD 0 mesh, in its vertex order) the shape of expression
     `control`: the corrective delta against the head posed in it goes into its channel, propagation (the editor's
     mode, strength and locks, plus `locked`) into the correctives downstream, and both into the head's shape keys
@@ -904,7 +905,8 @@ def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozense
     _Refused, before changing anything, when raw attributes can't pose the expression, its joints don't skin the head
     in that pose (_unskinned: a driver can turn the Armature modifier off there) or the head posed in it doesn't have
     the target's vertex count, or its order. With `as_dna` (Mirror, whose target is a measured movement), also when
-    the head posed in it doesn't move as its DNA does (_not_as_dna)."""
+    the head posed in it doesn't move as its DNA does (_not_as_dna). `joint_delta`: what was just changed in the joints
+    the expression moves; propagation takes it out of the correctives with the shape."""
     st = _st(context)
     dna = _dna(arm)
     graph = X.expression_graph(dna)
@@ -933,7 +935,7 @@ def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozense
     X.set_target_delta(dna, mi, ch, X.target_delta(dna, mi, ch) + rest_dna)
     locked = {e.control for e in st.expressions if e.locked} | set(locked)
     changed = X.propagate(dna, graph, control, mi, rest_dna, mode=st.propagation, strength=st.strength,
-                          locked=locked)
+                          locked=locked, joint_delta=joint_delta)
     basis = _basis_coords(head)
     names = dna.definition.blend_shape_channel_names
     for c in [control, *changed]:
@@ -1123,14 +1125,17 @@ def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarr
         backup, journal = copy.deepcopy(dna), _KeyJournal(head)
         graph = X.expression_graph(dna)
         for c in todo:
+            joints = None
             if before is not None:
+                joints = E.joint_column(dna, c)
                 before(dna, c)
+                joints = X.joint_change(joints, E.joint_column(dna, c))
                 rig.run_from(arm, "head", dna)      # its shape is taken against the head this change poses
             n = len(_keep_overlaps(arm, c, _st(context), locked=set(done)))
             if n:
                 missed[graph[c].name] = n
             changed.update(_apply_shape(context, arm, c, targets[c], locked=set(done), journal=journal, bare=bare,
-                                        as_dna=as_dna))
+                                        as_dna=as_dna, joint_delta=joints))
             done.append(c)
             rig.run_from(arm, "head", dna)          # the next shape is taken against this one's head
         rig.forget(arm, "head")

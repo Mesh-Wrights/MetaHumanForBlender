@@ -18,7 +18,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _plainpath  # noqa: E402,F401  (mfb.dna / mfb.core without Blender)
-from mfb.core import expression as X  # noqa: E402
+from mfb.core import dna_edit as E, expression as X  # noqa: E402
 from mfb.core.riglogic import RigLogic  # noqa: E402
 from mfb.dna.reader import read_dna  # noqa: E402
 
@@ -151,5 +151,43 @@ check("with mouthCornerPullL+jawOpen locked: RigLogic agrees with every pose lis
 check("propagate changes the correctives keep_shares gives, by their share",
       set(X.propagate(copy.deepcopy(source), graph, L, 0, np.ones((len(source.meshes[0].positions), 3), np.float32)))
       == {c for c, v in shares.items() if abs(v) >= 1e-9})
+
+# an edit that changes the joints too (Expression Transfer with Copy Joints): the correctives take that back as well
+dna_j = copy.deepcopy(source)
+old = E.joint_column(dna_j, L)
+E.set_joint_column(dna_j, L, {j: v * 1.5 for j, v in old.items()})
+delta = X.joint_change(old, E.joint_column(dna_j, L))
+none = np.zeros((len(source.meshes[0].positions), 3), np.float32)
+one = copy.deepcopy(dna_j)
+t = time.perf_counter()
+X.propagate(dna_j, graph, L, 0, none, joint_delta=delta)
+took = time.perf_counter() - t
+
+
+def joints(rl, pose):
+    raw = np.zeros(raw_count, np.float32)
+    raw[list(pose)] = 1.0
+    return rl.evaluate_raw(raw).joint_deltas
+
+
+rl_0, rl_j = RigLogic(source), RigLogic(dna_j)
+worst = max(float(np.abs(joints(rl_0, X.pose_set(graph, k)) - joints(rl_j, X.pose_set(graph, k))).max()) for k in own)
+check("a change of the joints: in every corrective's own pose they move as before", worst < 1e-3
+      and np.abs(joints(rl_0, {L}) - joints(rl_j, {L})).max() > 0.1,
+      f"{len(delta)} joints, worst {worst:.1e}, {took:.1f} s")
+k = own[0]
+column = E.joint_column(one, k)
+for j, v in delta.items():
+    column[j] = column.get(j, np.zeros(9, np.float32)) + np.float32(shares[k]) * v
+E.set_joint_column(one, k, column)
+both = E.joint_column(one, k), E.joint_column(dna_j, k)
+check("... the same as setting each corrective's joints one by one", all(np.allclose(
+    both[0].get(j, 0), both[1].get(j, 0), atol=2e-6) for j in set(both[0]) | set(both[1])))
+rows = {int(a) for g in dna_j.behavior.joint_groups for a in g.output_indices}
+still = next(a for a in range(len(source.definition.joint_names) * 9) if a not in rows)
+v = np.zeros(9, np.float32)
+v[still % 9] = 2.0
+X.add_joint_columns(dna_j, {still // 9: v}, {k: 0.5})
+check("... and a joint attribute nothing moved yet gets a row", E.joint_column(dna_j, k)[still // 9][still % 9] == 1.0)
 
 print(f"\n{sum(results)}/{len(results)} checks passed")
