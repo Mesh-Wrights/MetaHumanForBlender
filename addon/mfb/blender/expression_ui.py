@@ -431,6 +431,14 @@ class MFB_ExprState(bpy.types.PropertyGroup):
     transfer_feather: IntProperty(name="Feather", default=4, min=0, soft_max=20,
                                   description="Transfer Texture: how many rings of vertices the border of the "
                                               "region fades over")
+    seam_match_side: EnumProperty(name="Changes", default="BODY", items=(
+        ("BODY", "Body", "The body's texture changes to meet the head's at the neck: a painted head stays as it is"),
+        ("HEAD", "Head", "The head's texture, and its wrinkle colour maps, change to meet the body's"),
+        ("BOTH", "Both", "Both change, meeting halfway")),
+        description="Neck Seam Match: which texture changes")
+    seam_match_band_cm: FloatProperty(name="Band (cm)", default=3.0, min=0.2, soft_max=10.0,
+                                      description="Neck Seam Match: how far from the neck seam, across the mesh, the "
+                                                  "change fades out")
     source_collection: PointerProperty(type=bpy.types.Collection, name="Collection",
                                        description="Meshes named <expression> or SCULPT_<expression>, for "
                                                    "Apply Collection")
@@ -2827,6 +2835,15 @@ class MFB_PT_expression(bpy.types.Panel):
             row = box.row(align=True)
             row.operator("mfb.expr_texture_region", icon="GROUP_VERTEX")
             row.operator("mfb.expr_texture_restore", icon="LOOP_BACK")
+            box = layout.box()
+            box.label(text="Neck Seam Match:")
+            box.operator("mfb.expr_neck_check", icon="VIEWZOOM")
+            row = box.row(align=True)
+            row.prop(st, "seam_match_side", expand=True)
+            box.prop(st, "seam_match_band_cm")
+            row = box.row(align=True)
+            row.operator("mfb.expr_neck_match", icon="BRUSH_DATA")
+            row.operator("mfb.expr_neck_restore", icon="LOOP_BACK")
         elif st.mode == "SKIN":
             layout.label(text="Weight-paint the head (and selected meshes), then:")
             layout.operator("mfb.expr_apply_skin", icon="MOD_VERTEX_WEIGHT")
