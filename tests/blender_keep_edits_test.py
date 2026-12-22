@@ -27,6 +27,9 @@ import mfb  # noqa: E402
 from mfb.blender import keep_edits_ui, pose_ui  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble  # noqa: E402
 from mfb.core import expression as X  # noqa: E402
+from mfb.core import keep_edits as K  # noqa: E402
+from mfb.core import normals as Nrm  # noqa: E402
+from mfb.core.space import Space  # noqa: E402
 from mfb.dna.reader import read_dna  # noqa: E402
 from mfb.dna.writer import write_dna  # noqa: E402
 
@@ -65,6 +68,15 @@ class Layout:
         return Layout(self.calls)
 
     row = column = lambda self, align=False: Layout(self.calls)
+
+
+def refused(op):
+    """What an operator said when it was refused, "" when it ran."""
+    try:
+        op()
+        return ""
+    except RuntimeError as exc:
+        return str(exc)
 
 
 def draw():
@@ -143,11 +155,18 @@ try:
     s = sc.mfb_assembler
     s.use_body = True
     s.textures = str(out)                   # another character's textures, from before
+    why = refused(bpy.ops.mfb.keep_edits_reapply)
+    check("the .blend file isn't saved: Reapply asks to save it first, and the panel says so",
+          "Save the .blend file first" in why and not list(Path(bpy.app.tempdir).glob("*_kept*"))
+          and any("Save the .blend file first" in c[1] for c in draw() if c[0] == "label"), why)
+    (out / "work").mkdir()
+    bpy.ops.wm.save_as_mainfile(filepath=str(out / "work" / "k.blend"))
+    st, s = bpy.context.scene.mfb_keep, bpy.context.scene.mfb_assembler
     r = bpy.ops.mfb.keep_edits_reapply()
     kept_path = Path(bpy.path.abspath(s.head_dna))
     check("Reapply: the kept file is written apart from the export folder, and the assembler has it",
           r == {"FINISHED"} and kept_path.name == "head_kept.dna" and kept_path.is_file()
-          and kept_path.parent != v2 and s.use_head and not s.use_body and not s.body_dna, str(kept_path))
+          and kept_path.parent == out / "work" and s.use_head and not s.use_body and not s.body_dna, str(kept_path))
     check("... the export folder is left as it was", sorted(p.name for p in v2.iterdir()) == ["head.dna"])
     check("... and the Character Assembler has no textures folder: the new export has none", s.textures == "",
           s.textures)
@@ -195,13 +214,6 @@ try:
     check("another character's export: refused, saying why, nothing listed",
           "can't take the edits" in why and "not_a_joint" in why and not st.items, why)
 
-    def refused(op):
-        try:
-            op()
-            return ""
-        except RuntimeError as exc:
-            return str(exc)
-
     st.armature, st.folder = arm, str(v1)
     why = refused(bpy.ops.mfb.keep_edits_find)
     check("the folder it was assembled from, picked as the new export: refused, saying why",
@@ -228,7 +240,7 @@ try:
               r == {"FINISHED"} and {i.kind for i in st.items} == {"head", "body"}, str([i.label for i in st.items]))
         s.head_dna = s.body_dna = ""
         kept_before = dict(keep_edits_ui._kept(sc))
-        folder = Path(bpy.app.tempdir)
+        folder = out / "work"
         before = set(folder.glob("*_kept*"))
         real, calls = keep_edits_ui.write_dna, []
 
@@ -338,4 +350,154 @@ except Exception:
     traceback.print_exc()
     check("no exception", False)
 
+
+
+# ---- cases of their own, each on a character just assembled
+
+
+def assembled(name, body=False, head=None):
+    """(an armature with a head, or a head and a body, its export's folder, a newer export of it)."""
+    was, now = out / f"{name}_v1", out / f"{name}_v2"
+    for folder in (was, now):
+        folder.mkdir()
+        for kind, src in (("head", head or arch / "SKM_Face.dna"), ("body", arch / "SKM_Body.dna")) if body \
+                else (("head", template),):
+            shutil.copy(src, folder / f"{kind}.dna")
+    options = dict(body_dna=str(was / "body.dna")) if body else {}
+    res = assemble(AssembleOptions(head_dna=str(was / "head.dna"), name=name, materials=False, blend_shapes=False,
+                                   face_board=False, lods={0}, **options))
+    keep = bpy.context.scene.mfb_keep
+    keep.armature, keep.folder = res["armatures"]["head"], str(now)
+    return res["armatures"]["head"], was, now
+
+
+def move(dna, count=50):
+    """A neutral edit."""
+    k = dna.definition.mesh_names.index("head_lod0_mesh")
+    dna.meshes[k].positions = dna.meshes[k].positions.copy()
+    dna.meshes[k].positions[:count, 1] += 0.3
+    return dna
+
+
+def edit(arm):
+    move(pose_ui.working_dna(arm, "head"))
+    pose_ui._write_working_copies([(arm, "head")])
+
+
+def export_over(path, src=None):
+    """MetaHuman Creator exports a changed character to a file that is there."""
+    dna = read_dna(src or path)
+    k = max((i for i, m in enumerate(dna.meshes) if m is not None), key=lambda i: len(dna.meshes[i].positions))
+    dna.meshes[k].positions = dna.meshes[k].positions.copy()
+    dna.meshes[k].positions[100:150, 2] += 0.4
+    write_dna(dna, path)
+
+
+def original_replaced_before_the_first_edit():
+    arm, was, _ = assembled("early")
+    export_over(was / "head.dna")
+    edit(arm)
+    why = refused(bpy.ops.mfb.keep_edits_find)
+    check("exported over the original before the first edit: Find Edits says it changed", "changed since" in why, why)
+
+
+def restore_as_the_first_change():
+    arm, was, now = assembled("restore")
+    version = write_dna(move(read_dna(was / "head.dna")), out / "version.dna")
+    items = [(arm, "head", version)]                        # as DNA History puts a version back
+    stamp = pose_ui.fingerprint(was / "head.dna")
+    pose_ui.use_working_copies(items, pose_ui.copy_working_copies(items))
+    r = bpy.ops.mfb.keep_edits_find()
+    check("a version restored as the first change: Find Edits needs no confirmation", r == {"FINISHED"}
+          and not keep_edits_ui.unverified(arm) and len(bpy.context.scene.mfb_keep.items) == 1
+          and arm[pose_ui.ORIGINAL_PRINT_PROP.format(kind="head")] == stamp)
+
+
+def confirmed_original_replaced():
+    arm, was, _ = assembled("vouched")
+    del arm[pose_ui.ASSEMBLED_PROP.format(kind="head")]     # assembled and edited by an earlier version
+    edit(arm)
+    del arm[pose_ui.ORIGINAL_PRINT_PROP.format(kind="head")]
+    keep = bpy.context.scene.mfb_keep
+    keep.trusted = True
+    r = bpy.ops.mfb.keep_edits_find()
+    export_over(was / "head.dna")
+    why = refused(bpy.ops.mfb.keep_edits_reapply)
+    check("the original you vouched for replaced after Find Edits: Reapply refused, to vouch for again",
+          r == {"FINISHED"} and "head.dna changed since Find Edits" in why and not keep.trusted and not keep.found, why)
+
+
+def edit_layers():
+    arm, *_ = assembled("layers")
+    edit(arm)
+    for name, on in (("Smile", True), ("Frown", False)):
+        la = arm.mfb_layers.add()
+        la.name, la.use, la.applied_use = name, on, on
+    bpy.ops.mfb.keep_edits_find()
+    notes = [n.text for n in bpy.context.scene.mfb_keep.notes]
+    check("Edit Layers: the notes say the list isn't carried, and which layers are off",
+          any("Edit Layers (2)" in n and "Frown" in n and "Smile" not in n for n in notes), str(notes))
+
+
+def unedited_body():
+    _, _, now = assembled("body", body=True)
+    edit(bpy.context.scene.mfb_keep.armature)
+    r = bpy.ops.mfb.keep_edits_find()
+    export_over(now / "body.dna")
+    why = refused(bpy.ops.mfb.keep_edits_reapply)
+    check("head edits only, the new export's body replaced after Find Edits: Reapply refused",
+          r == {"FINISHED"} and "changed since Find Edits" in why, why)
+    bpy.ops.mfb.keep_edits_find()
+    (now / "body.dna").unlink()
+    why = refused(bpy.ops.mfb.keep_edits_reapply)
+    check("... and removed: refused too", "changed since Find Edits" in why, why)
+    bpy.ops.mfb.keep_edits_find()
+    notes = [n.text for n in bpy.context.scene.mfb_keep.notes]
+    check("a new export without a body: said in the notes", any("no body DNA" in n for n in notes), str(notes))
+
+
+def neck_seam_normals():
+    was = {"head": read_dna(arch / "SKM_Face.dna"), "body": read_dna(arch / "SKM_Body.dna")}
+    space = {k: Space.for_dna(d) for k, d in was.items()}
+    mesh = {k: was[k].definition.mesh_names.index(f"{k}_lod0_mesh") for k in was}
+    m = {k: was[k].meshes[mesh[k]] for k in was}
+    at = {k: space[k].points(m[k].positions) for k in was}
+    seam, _, partners = X.neck_seam(at["head"], X.boundary_loops(m["head"].faces, m["head"].layout_positions),
+                                    [(at["body"], X.boundary_loops(m["body"].faces, m["body"].layout_positions))],
+                                    K.SEAM_PAIR_M)
+    # MetaHuman Creator's exports give both one normal along the seam, the archetype doesn't: 7 degrees apart
+    m["head"].normals[Nrm.one_normal(m["head"], seam)] = \
+        m["body"].normals[Nrm.one_normal(m["body"], partners)] @ space["body"].C.T @ space["head"].C
+    write_dna(was["head"], out / "joined.dna")
+    arm, *_ = assembled("neck", body=True, head=out / "joined.dna")
+    centre = at["head"][seam[0]]
+    way = centre - at["head"][seam].mean(axis=0)
+    way /= np.linalg.norm(way)
+    for k in m:                                     # a lump of 1 cm on the seam, on both sides of it
+        dna = pose_ui.working_dna(arm, k)
+        lift = 0.01 * np.exp(-((at[k] - centre) ** 2).sum(axis=1) / (2 * 0.012 ** 2))[:, None]
+        Nrm.follow_mesh(dna.meshes[mesh[k]], m[k].positions + np.where(lift > 1e-6, lift * way / space[k].s
+                                                                       @ space[k].C, 0.0), skin=k == "head")
+    pose_ui._write_working_copies([(arm, "head"), (arm, "body")])
+    sc.mfb_assembler.head_dna = sc.mfb_assembler.body_dna = ""
+    r = bpy.ops.mfb.keep_edits_find(), bpy.ops.mfb.keep_edits_reapply()
+    kept = {k: read_dna(getattr(sc.mfb_assembler, f"{k}_dna"), blend_shapes=False).meshes[mesh[k]] for k in m}
+    normal = {k: kept[k].normals[Nrm.one_normal(kept[k], v)] @ space[k].C.T
+              for k, v in (("head", seam), ("body", partners))}
+    apart = float(Nrm.angles(normal["head"], normal["body"]).max())
+    check("a neutral edit across the neck: the kept head and body have one normal along the seam",
+          r == ({"FINISHED"}, {"FINISHED"}) and apart <= Nrm.SPLIT_DEGREES, f"{apart:.2f} degrees apart")
+
+
+sc = bpy.context.scene
+for case in (original_replaced_before_the_first_edit, restore_as_the_first_change, confirmed_original_replaced,
+             edit_layers, *((unedited_body, neck_seam_normals) if arch is not None else ())):
+    try:
+        case()
+    except Exception:
+        traceback.print_exc()
+        check(f"{case.__name__} runs", False)
+
 print(f"{sum(results)} passed, {len(results) - sum(results)} failed")
+sys.stdout.flush()
+sys.exit(0 if all(results) else 1)

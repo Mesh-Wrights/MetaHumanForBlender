@@ -106,7 +106,8 @@ def remap_controls(dna: DNA, mapping) -> None:
 
 def control_total(dna: DNA) -> int:
     """Size of the control vector: raw + PSD + ML + RBF pose controls."""
-    poses = len(dna.rbf_ext.poses) if dna.rbf_ext and dna.rbf_ext.poses else (len(dna.rbf.poses) if dna.rbf else 0)
+    poses = max(len(dna.rbf_ext.poses), len(dna.rbf_ext.pose_control_names)) if dna.rbf_ext and dna.rbf_ext.poses \
+        else (len(dna.rbf.poses) if dna.rbf else 0)
     return rbf_base(dna) + poses
 
 
@@ -231,6 +232,16 @@ def _drop_empty_columns(dna: DNA, control: int) -> None:
 # --------------------------------------------------------------------------- RBF poses and solvers
 
 
+def _new_pose_control(dna: DNA, name: str) -> int:
+    """A control for a pose, after the other RBF controls. The extension names the controls, in their order: one per
+    pose in a MetaHuman body, but 18 for the 38 poses of a head, which share them."""
+    names, base = dna.rbf_ext.pose_control_names, rbf_base(dna)
+    at = max([len(names), *(int(o) - base + 1 for p in dna.rbf_ext.poses for o in p.output_control_indices)])
+    if at == len(names):                # else the names stop short of the controls: one more would name another
+        names.append(name)
+    return base + at
+
+
 def pose_control(dna: DNA, pose: int, create: bool = True) -> int:
     """The control a pose drives. Some files have poses with no output; one is made when `create`."""
     ensure_rbf_layers(dna)
@@ -239,8 +250,7 @@ def pose_control(dna: DNA, pose: int, create: bool = True) -> int:
         return int(ext.output_control_indices[0])
     if not create:
         return -1
-    used = [int(o) for p in dna.rbf_ext.poses for o in p.output_control_indices]
-    control = max(used + [control_total(dna) - 1, rbf_base(dna) - 1]) + 1
+    control = _new_pose_control(dna, dna.rbf.poses[pose].name)
     ext.output_control_indices = np.array([control], np.uint16)
     ext.output_control_weights = np.ones(1, np.float32)
     return control
@@ -261,10 +271,9 @@ def add_pose(dna: DNA, si: int, name: str, target: np.ndarray, deltas: dict[int,
     """New RBF pose on solver si with a driver target and driven joint deltas. Returns pose index."""
     ensure_rbf_layers(dna)
     r, ext = dna.rbf, dna.rbf_ext
-    control = rbf_base(dna) + len(ext.poses)
+    control = _new_pose_control(dna, name)
     r.poses.append(RBFPose(name, float(scale)))
     ext.poses.append(RBFPoseExt(np.zeros(0, np.uint16), np.array([control], np.uint16), np.ones(1, np.float32)))
-    ext.pose_control_names.append(name)
     pi = len(r.poses) - 1
     s = r.solvers[si]
     s.pose_indices = np.append(s.pose_indices, pi).astype(np.uint16)
@@ -290,15 +299,18 @@ def remove_pose(dna: DNA, pi: int) -> None:
         s.pose_indices = np.array([p - 1 if p > pi else p for p in s.pose_indices], np.uint16)
     del dna.rbf.poses[pi]
     del dna.rbf_ext.poses[pi]
-    del dna.rbf_ext.pose_control_names[pi]
     if control >= 0 and not any(control in p.output_control_indices for p in dna.rbf_ext.poses):
+        k = control - rbf_base(dna)
+        del dna.rbf_ext.pose_control_names[k:k + 1]
         remove_control(dna, control)
 
 
 def rename_pose(dna: DNA, pi: int, name: str) -> None:
     ensure_rbf_layers(dna)
+    names, k = dna.rbf_ext.pose_control_names, pose_control(dna, pi, create=False) - rbf_base(dna)
+    if 0 <= k < len(names) and names[k] == dna.rbf.poses[pi].name:      # a control poses share keeps its own name
+        names[k] = name
     dna.rbf.poses[pi].name = name
-    dna.rbf_ext.pose_control_names[pi] = name
 
 
 def add_solver(dna: DNA, name: str, driver_joints: list[str], *, solver_type=1, distance_method=1, function_type=0,

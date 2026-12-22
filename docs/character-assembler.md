@@ -612,7 +612,8 @@ sculpted expressions, neutral changes, joints, skin weights and the Pose Editor'
    - **Neutral shape and joints**: the vertices and joints you moved at rest (Apply Neutral,
      Update Lower LODs, the neck seam);
    - **one line per expression** you sculpted or whose joints you changed, a corrective or a body pose
-     included;
+     included. The neck poses of a head share their joint movements, so those are listed as
+     **Pose control**, by the name the DNA gives them;
    - **Skin weights**: the vertices you weighted again.
 
    Where the new export changed the same vertices or joints, the line says how many: both changes are
@@ -620,8 +621,8 @@ sculpted expressions, neutral changes, joints, skin weights and the Pose Editor'
    export's.
 4. **Untick** what you don't want, and **click Reapply.** Each edit goes on the new export as a
    difference, so what MetaHuman Creator changed stays. The result is written next to your .blend file
-   as `<name>_kept.dna` (the export folder is left as it was), and the Character Assembler is filled with
-   it, the new export's other DNA and its textures.
+   as `<name>_kept.dna` (the export folder is left as it was), so save the .blend file first. The
+   Character Assembler is filled with it, the new export's other DNA and its textures.
 5. **Click Assemble** to build the new version.
 
 The new character remembers the new export as the DNA it started from. Run Keep My Edits on it after the
@@ -632,21 +633,29 @@ file must still be there, as it was. **Export the new version to another folder*
 assembled from: a new export written over it can't be told apart from your edits, and is refused. Save
 the .blend file outside the export folder too.
 
-Keep My Edits knows the file was written over by a fingerprint it records with the character's first
-edit, and when Reapply reads the new export. **A character first edited with an earlier version of the
-add-on has no fingerprint**, so Keep My Edits can't check its original: it asks you to tick **Original
+Keep My Edits knows the file was written over by a fingerprint, recorded when the character is
+assembled. A character assembled with an earlier version of the add-on gets it with its first edit: an
+export written over the file between the two isn't noticed. **One first edited with a version from
+before fingerprints has none**, so Keep My Edits can't check its original: it asks you to tick **Original
 Unchanged** first. Tick it only if no export was written over that file. If one was, put the earlier
 export back first (from a backup, or export it again from MetaHuman Creator's history). Otherwise the
 changes made in MetaHuman Creator since are taken for edits of yours, and undone.
 
-If the new export changes after **Find Edits**, Reapply asks for Find Edits again. If it changes between
+If the new export (the body of a character whose head you edited included) or an original you vouched for
+changes after **Find Edits**, Reapply asks for Find Edits again. If it changes between
 Reapply and Assemble, Assemble warns that the next Keep My Edits of that character will refuse it.
 
 Keep My Edits checks that the new export has the same joints, meshes, levels of detail, vertex counts,
 axes and units. Another character with the same rig passes that check: make sure the new export is the
-same character. **Not carried**, and listed under the edits: shapes, joints, controls or poses
-you added or removed, twist/swing setups you added, removed or changed, and the Pose Editor's solver and
-pose settings (set them again on the new character).
+same character. **Not carried**, and listed under the edits:
+
+- joints, controls, solvers or poses you added or removed, and the names you gave solvers and poses (the
+  edits of a renamed pose are carried, under its old name);
+- twist/swing setups you added, removed or changed, and the Pose Editor's solver and pose settings: set
+  them again on the new character;
+- the list of **Edit Layers**. What the layers put on the face comes along with your edits, but the new
+  character starts with an empty list, and what a layer that is off holds is lost. Turn on the ones you
+  want to keep and click **Apply Layers** before Find Edits.
 
 ## If something doesn't work
 
@@ -687,6 +696,8 @@ pose settings (set them again on the new character).
 - **"… in the new export is the head DNA … was assembled from"** or **"… changed since … was assembled
   from it".** The new export is the file the character started from, or was written over it. Put the
   earlier export back where it was, export the new one to another folder, and pick that one.
+- **"Save the .blend file first: the kept DNA is written next to it".** Without a saved file it would go to
+  Blender's temporary folder, which is deleted when Blender closes.
 - **"This .blend file is saved in the new export's folder".** Save the .blend file elsewhere, so the
   kept DNA doesn't land in the export.
 - **"Can't find … the head DNA … was assembled from"** or **"Can't read the head DNA … was assembled
@@ -698,6 +709,9 @@ pose settings (set them again on the new character).
   and click **Find Edits** again.
 - **"The new export changed since Find Edits".** Click **Find Edits** again, so the list and its
   warnings are for the files that are there now.
+- **"… changed since Find Edits, so your edits can't be told apart from what changed".** The original you
+  vouched for was written over: put the earlier export back, tick **Original Unchanged** and click
+  **Find Edits** again.
 - **"… changed since Keep My Edits made the kept DNA from it"** (when you click Assemble). The new export
   was written over after Reapply. The character still builds, but the next Keep My Edits refuses that
   export: put it back, or click **Reapply** again before Assemble.
