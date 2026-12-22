@@ -7,12 +7,14 @@ On the head as assembled, nothing is found. A neutral edit that lifts the left u
 lid; a line of another pose shows that pose on the face. Fit Lids refuses while the Basis has an edit not applied,
 changing nothing; then puts the lid back: the check finds nothing, the eyeballs and their joints didn't move, the
 lower LODs followed. Undo takes Fit Lids back, the DNA too. A reference that can't be found is refused, the list as it
-was. Clear takes the colours off, and Export to Unreal's copy leaves them out.
+was. Clear takes the colours off, and Export to Unreal's copy leaves them out. After reopening the file, drawing the
+panel reads no DNA file, and it draws with the file gone.
 """
 import sys
 import traceback
 from pathlib import Path
 from types import SimpleNamespace as NS
+from unittest import mock
 
 import bpy
 import numpy as np
@@ -22,7 +24,7 @@ sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import eye_mouth_fit as EM, expression_ui as XU, rig  # noqa: E402
+from mfb.blender import eye_mouth_fit as EM, expression_ui as XU, pose_ui, rig  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble  # noqa: E402
 from mfb.core import eye_mouth_fit as F, wrap as W  # noqa: E402
 
@@ -214,6 +216,50 @@ try:
     check("Clear takes the colours off and puts the face back to neutral", err is None
           and F.owned_colours(XU._head_mesh(arm()).data) is None and F.COLOUR_ATTR not in
           XU._head_mesh(arm()).data.color_attributes and float(root.get("eyeBlinkL", 0.0)) == 0.0, err)
+
+    # ---------------------------------------------- reopened: drawing the panel reads no file
+    class Layout:
+        def __init__(self, calls):
+            self.calls = calls
+
+        def label(self, text="", **kw):
+            self.calls.append(text)
+
+        def operator(self, idname, **kw):
+            self.calls.append(idname)
+
+        def prop(self, *args, **kw):
+            pass
+
+        template_list = prop
+        row = lambda self, align=False: self
+
+    def draw():
+        calls = []
+        panel.draw(NS(layout=Layout(calls)), ctx)
+        return calls
+    err = run(bpy.ops.mfb.eye_mouth_check)
+    calls = draw()
+    check("a fresh check isn't said to be old", err is None and not any("again" in c for c in calls), calls)
+    pose_ui._write_working_copies([(arm(), "head")])
+    calls = draw()
+    check("after an edit it is", any("DNA changed since the check" in c for c in calls), calls)
+    bpy.ops.wm.save_mainfile()
+    file = Path(bpy.path.abspath(arm()["mfb_head_dna"]))
+    for gone in (False, True):
+        if gone:
+            file.rename(file.with_suffix(".away"))
+        bpy.ops.wm.open_mainfile(filepath=bpy.data.filepath)
+        reads = []
+        with mock.patch.object(pose_ui, "read_dna", side_effect=lambda *a, **k: reads.append(a) or 1 / 0):
+            calls = draw()
+        check(f"reopened{', the DNA file gone' if gone else ''}: the panel reads no file, says to check again, and has "
+              f"Fit Lids and Clear", not reads and any("check again" in c for c in calls)
+              and calls[-2:] == ["mfb.eye_mouth_fit_lids", "mfb.eye_mouth_clear"], calls)
+    err = run(bpy.ops.mfb.eye_mouth_check)
+    check("... Check says which file is gone", err is not None and file.name in err and "Traceback" not in err, err)
+    em().index = 1
+    check("... and so does a line clicked", file.name in em().status, em().status)
 except Exception:
     traceback.print_exc()
     results.append(False)

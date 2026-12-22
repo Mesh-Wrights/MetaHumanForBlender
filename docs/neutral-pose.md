@@ -324,6 +324,9 @@ back.
    eyeballs stay where they are, even with **Eyes and Teeth Follow** on. The list is filled again.
 5. **Click Clear** to take the colours off and put the face back to rest.
 
+After you reopen the .blend file the list is still there, and the panel says it is from before the
+file was opened: check again before you rely on it.
+
 The check reads the DNA, which has your last **Apply Neutral**. Fit Lids changes the neutral only:
 the blink and the other expressions keep their own shapes on top of it, so a blink that gapes
 because the neutral does is fixed too, but one whose own shape gapes needs a
