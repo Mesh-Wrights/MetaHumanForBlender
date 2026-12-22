@@ -1,6 +1,6 @@
 # Export for Other Apps (ARKit Face Shapes)
 
-*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Export to Unreal](export-to-unreal.md).*
+*Part of the [MetaHuman for Blender guide](HOW_TO_USE.md). Previous: [Export to Unreal](export-to-unreal.md). Next: [Clean Up DNA Copies](clean-up-dna-copies.md).*
 
 Engines and apps that don't run Epic's RigLogic, such as Unity, Godot, avatar and VTubing apps and web
 viewers, move a face with the 52 ARKit shapes from Apple's face tracking (`eyeBlinkLeft`, `jawOpen`,
