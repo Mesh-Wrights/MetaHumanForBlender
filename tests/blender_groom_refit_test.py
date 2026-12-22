@@ -279,6 +279,19 @@ check("the hair alone: its copy has no guide weights, and the report says why", 
       and not GG.has_weights(copies[0]) and GG.linked_guides(copies[0]) is None and "guide weights" in report[0],
       report[0])
 
+B.location.x += 0.5                             # so that the hair object moves, and takes along what hangs on it
+bpy.context.view_layer.update()
+_, was = hair_points(leads)
+want = (rig_points(leads, A, was) - CENTRE) @ r0.T + CENTRE + t0
+made([leads, curls], source_kind="CHARACTER", source=A.name, target=B.name, result="REPLACE")
+bpy.context.view_layer.update()
+_, gco = hair_points(leads)
+off = np.abs(rig_points(leads, B, gco) - want).max()
+check("Replace, the guides selected before the hair they hang on: they stay where they were put", leads.parent == curls
+      and off < 1e-4, f"{off:.3f}")
+B.location.x -= 0.5
+bpy.context.view_layer.update()
+
 # in centimetres
 Bc, headBc = character("Cal_rig", turned * 100.0, metres=False)
 copies = made([hair], source_kind="CHARACTER", source=A.name, target=Bc.name, result="COPY")
