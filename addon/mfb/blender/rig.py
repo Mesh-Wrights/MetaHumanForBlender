@@ -36,6 +36,7 @@ PROP_BODY_RIG = "mfb_body_rig"      # armature: True to run the body RigLogic
 PROP_MUTED = "mfb_muted_solvers"    # armature: list of muted RBF solver names
 PROP_METRES = "mfb_metres"          # armature: True if assembled at 1 unit = 1 m, False at 1 unit = 1 cm
 PROP_BOUND = "mfb_bound"            # mesh object bound to the rig by Bind to Body: not a face mesh
+PROP_ARKIT = "mfb_arkit_for"        # mesh object: an ARKit copy of this armature's head (arkit.py), not a face mesh
 PROP_BAKE = "mfb_bake"              # armature: its bake (bake.py); its rigs don't run while it plays the bake
 PROP_UNITS = "mfb_units_version"    # armature: 2 once a metre DNA in centimetres is built at 100 units per metre
 UNITS_VERSION = 2
@@ -253,11 +254,12 @@ def set_pose_transforms(pb, values) -> None:
 
 def face_meshes(arm) -> list:
     """Meshes the face rig gives shape weights and wrinkle values: the head's, but those the game LOD preview has
-    hidden, which keep theirs for when they're back, and meshes Bind to Body bound to the rig (clothes, hair)."""
+    hidden, which keep theirs for when they're back, meshes Bind to Body bound to the rig (clothes, hair) and the
+    ARKit copies of the head (their face moves by their own shape keys)."""
     state = preview_state(arm)
     hidden = {o for o in (state.get("hidden") or {}).values() if o is not None} if state else set()
     return [o for o in arm.children if o.type == "MESH" and o.get("mfb_role") != "body" and o not in hidden
-            and PROP_BOUND not in o]
+            and PROP_BOUND not in o and PROP_ARKIT not in o]
 
 
 def map_values(holder, attrs) -> dict:

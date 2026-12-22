@@ -99,4 +99,6 @@ Run-Suite "Batch Export (Blender)" { & $blender -b --factory-startup --python-ex
 Run-Suite "Batch Export (window)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_batch_export_window_test.py -- "$out\batch_window" }
 Run-Suite "Unreal face curves script" { & $py tests\face_curves_script_test.py }
 Run-Suite "Unreal Check rules" { & $py tests\unreal_check_core_test.py }
+Run-Suite "ARKit Face Shapes maths" { & $py tests\arkit_core_test.py }
+Run-Suite "ARKit Face Shapes (Blender)" { & $blender -b --factory-startup --python-exit-code 1 --python tests\blender_arkit_test.py -- $arch "$out\arkit" $tmpl }
 Run-Suite "Unreal Check (Blender)" { & $blender -b --factory-startup --python tests\blender_unreal_check_test.py -- $arch "$out\unreal_check" $tmpl }

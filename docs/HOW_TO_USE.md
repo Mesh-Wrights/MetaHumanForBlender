@@ -17,6 +17,8 @@ Blender, animate and edit it, then send it back to Unreal Engine 5. Each tool ha
 6. [**Groom Exporter**](groom-exporter.md): export hair as Alembic grooms for Unreal.
 7. [**Export to Unreal**](export-to-unreal.md): send the DNA, the character FBX and the face
    animation back to Unreal.
+8. [**Export for Other Apps**](export-for-other-apps.md): give a copy of the head the 52 ARKit face
+   shapes, and export it as FBX for engines and apps that don't run RigLogic.
 
 Each page starts with where to open the tool, then numbered steps that match the numbers on its
 picture, and ends with what to do if something doesn't work. On the [website](https://mesh-wrights.github.io/MetaHumanForBlenderSite/docs/), click a picture or an
@@ -89,10 +91,10 @@ and it tells you about the ones after it.
 
 - **Sidebar:** in the 3D Viewport press <kbd>N</kbd> and open the **MetaHuman** tab. It has a
   panel for each tool: Character Assembler, Face Rig, Pose Editor, Expression Editor, Export to
-  Unreal and Groom Exporter. Click a panel's title to expand it.
+  Unreal, Export for Other Apps and Groom Exporter. Click a panel's title to expand it.
 - **Top-bar menu:** the **MetaHuman** menu opens the Character Assembler, Expression Editor, Pose
-  Editor and Groom Exporter as floating panels. **Face Rig** and **Export to Unreal** are in the
-  sidebar only. The menu also has the built-in guide (**Documentation**), the add-on's licence,
+  Editor and Groom Exporter as floating panels. **Face Rig**, **Export to Unreal** and **Export for
+  Other Apps** are in the sidebar only. The menu also has the built-in guide (**Documentation**), the add-on's licence,
   **Check for Updates** and **About**.
 - **Preferences:** **Edit → Preferences → Add-ons → MetaHuman for Blender** holds the
   MetaHumans directory, **Check for Updates Daily** and **Check for Updates**, the version and
