@@ -89,7 +89,8 @@ keeping its own vertices, rig and expressions.
    - 30 points are needed: the nose, the chin, the edges of the eyelids and of the lips. 16 are
      optional: the ears, the nostrils, and the lower lip of an open mouth. The ears need theirs to
      land in the right place. The three *Open mouth only* points go together: place all three on an
-     open mouth, none on a closed one.
+     open mouth, none on a closed one: the lower lip then stays as close to the upper one as it is
+     on your MetaHuman.
    - Take care with the eyelids: click the very **edge** of the lid, zoomed in, from below for the
      upper lid. They decide whether the eyes still close.
    - The points stay on your head's object and are saved with the file. Click **Place Landmarks**

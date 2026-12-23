@@ -849,8 +849,8 @@ try:
 
     # ------------------------------------------------------------------ the head onto its own surface (#101)
     # each of its triangles split in three at its centre: the same surface in another topology, with the 30 landmarks
-    # a closed mouth takes where the head has them. Its lines stay, but the lower lip's, which goes onto the upper's;
-    # nothing turns over, and the eyes and mouth close as they did
+    # a closed mouth takes where the head has them. Its lines stay, the lower lip's too (#254), nothing turns over, and
+    # the eyes and mouth close as they did
     arm, st, head = start("identity", head_dna=head_path, lods={0})
     dna = XU._dna(arm)
     info = W.Head(dna.meshes[0])
@@ -875,17 +875,13 @@ try:
     shift = np.linalg.norm(now - was, axis=1) * mm
     lower = np.concatenate([info.lines[f"line_low_{s}"][1:] for s in "lr"])     # their corners are the upper's too
     lines = np.setdiff1d(np.concatenate(list(info.lines.values())), lower)
-    gap = max(np.linalg.norm(W._at_length(was[info.lines[f"line_up_{s}"]], W._along(was[info.lines[f"line_up_{s}"]]),
-                                         W._along(was[info.lines[f"line_low_{s}"]])) - was[info.lines[f"line_low_{s}"]],
-                             axis=1).max() for s in "lr") * mm
     turned_over = int(W.folds(info, was, now).sum())
     closes = W.closing(after, 0, info)
     eyes = max(abs(closes[k][0] - shut[k][0]) * mm for k in ("left eye", "right eye"))
-    check("the head wrapped onto its own surface: its lines stay, nothing turns over, the eyes close as they did (#101)",
-          err is None and shift[lines].max() < 0.01 and shift[lower].max() < gap + 0.01 and turned_over == 0
-          and eyes < 0.05 and closes["mouth"][0] <= shut["mouth"][0] + 1e-6,
-          f"{err or ''}lines up to {shift[lines].max():.4f} mm, the lower lip {shift[lower].max():.2f} (the lips "
-          f"{gap:.2f} apart), median {np.median(shift):.4f}, max {shift.max():.2f}; {turned_over} faces turned over; "
+    check("the head wrapped onto its own surface: its lines stay, nothing turns over, the eyes and mouth close as they did "
+          "(#101, #254)", err is None and shift[lines].max() < 0.01 and shift[lower].max() < 0.01 and turned_over == 0
+          and eyes < 0.05 and abs(closes["mouth"][0] - shut["mouth"][0]) * mm < 0.05,
+          f"{err or ''}lines up to {shift[lines].max():.4f} mm, the lower lip {shift[lower].max():.4f}, median {np.median(shift):.4f}, max {shift.max():.2f}; {turned_over} faces turned over; "
           f"eyes closing {eyes:.3f} mm off, the mouth {shut['mouth'][0] * mm:.2f} then {closes['mouth'][0] * mm:.2f}")
 
     # a character wrapped by 1.1.0: its lower lip's turn went with the teeth, 7 mm off the jaw's hinge. Apply Neutral

@@ -462,15 +462,11 @@ if paths:
         ids, goal = W.targets(h, p, placed, lambda q: (q, None))
         off = np.linalg.norm(goal - p[ids], axis=1)
         lower = np.isin(ids, low)
-        gap = max(np.linalg.norm(W._at_length(p[h.lines[f"line_up_{s}"]], W._along(p[h.lines[f"line_up_{s}"]]),
-                                             W._along(p[h.lines[f"line_low_{s}"]])) - p[h.lines[f"line_low_{s}"]],
-                                 axis=1).max() for s in "lr") if what == "closed" else 0.0
-        check(f"landmarks placed where the head has them ({what} mouth): no line moves (#101), but a closed mouth's "
-              f"lower lip, onto the upper", off[~lower].max() < 1e-9 and off[lower].max() < gap + 1e-9,
-              f"{len(ids)} vertices, up to {off[~lower].max() * 10:.1e} mm, the lower lip {off[lower].max() * 10:.2f} mm "
-              f"(apart by {gap * 10:.2f} mm)")
+        check(f"landmarks placed where the head has them ({what} mouth): no line moves (#101), nor the lower lip's "
+              f"(#254)", off.max() < 1e-9 and lower.any(),
+              f"{len(ids)} vertices, up to {off[~lower].max() * 10:.1e} mm, the lower lip {off[lower].max() * 10:.1e} mm")
     # the head turned, scaled and moved, every landmark placed where it has them: its lines go with it exactly, the
-    # details of the lines turned too. With the mouth closed, but the lower lip, which goes onto the upper
+    # details of the lines turned too, and the lower lip of a closed mouth as far off the upper as it was
     turn = np.array([[np.cos(0.4), -np.sin(0.4), 0], [np.sin(0.4), np.cos(0.4), 0], [0, 0, 1]])
     for what, f in (("scaled by 1.1 and moved", lambda q: 1.1 * q + [0.5, -2.0, 1.0]),
                     ("also turned 0.4 rad", lambda q: (1.1 * q + [0.5, -2.0, 1.0]) @ turn.T)):
@@ -478,12 +474,17 @@ if paths:
         for mouth, placed in (("open", shown), ("closed", closed)):
             ids, goal = W.targets(h, p, {k: f(v[None])[0] for k, v in placed.items()}, lambda q: (q, None))
             off = np.linalg.norm(goal - f(p[ids]), axis=1)
-            lower = np.isin(ids, low) if mouth == "closed" else np.zeros(len(ids), bool)
-            check(f"the head {what}, its mouth {mouth}: its lines go with it" + (", but the lower lip, onto the upper"
-                  if mouth == "closed" else ""), off[~lower].max() < 1e-9 * size
-                  and (off[lower].max() < 1.1 * gap + 1e-9 * size if lower.any() else True),
-                  f"up to {off[~lower].max() / size:.1e} of the face"
-                  + (f", the lower lip {off[lower].max() * 10:.2f} mm" if lower.any() else ""))
+            check(f"the head {what}, its mouth {mouth}: its lines go with it", off.max() < 1e-9 * size,
+                  f"up to {off.max() / size:.1e} of the face")
+    # a head whose own mouth is open, 8 mm: a closed one on the source closes it, both lips on one line
+    agape = p.copy()
+    agape[np.unique(np.concatenate([h.lines[f"line_low_{s}"][1:] for s in "lr"])), 1] -= 0.8
+    ids, goal = W.targets(h, agape, closed, lambda q: (q, None))
+    shut = agape.copy()
+    shut[ids] = goal
+    check("the open mouth of a head goes shut on a source with a closed one", W.opening(h, agape, "line") > 0.7
+          and W.opening(h, shut, "line") < 0.02,
+          f"{W.opening(h, agape, 'line') * 10:.2f} mm, then {W.opening(h, shut, 'line') * 10:.2f}")
     metres = copy.copy(d)                               # the same head in metres: the same joints at one place
     metres.descriptor = copy.copy(d.descriptor)
     metres.descriptor.translation_unit_id = 1
