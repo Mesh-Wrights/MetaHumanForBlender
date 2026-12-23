@@ -48,6 +48,10 @@ the earlier polish doesn't add up.
 **Restore** removes the added nodes and shows the original texture and roughness again. The painted
 images stay in the file and on disk. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes an Apply or a Restore too.
 
+Neck Seam Match and [Hand Detail](hand-detail.md) change the texture under the nails. When you use or restore them
+after an Apply, the nails are painted again on top, as they were. So the order doesn't matter, and **Restore** here
+keeps what the other two did.
+
 ## In Unreal
 
 [Export to Unreal](export-to-unreal.md#nail-polish-and-palms) writes the painted texture beside the
@@ -76,10 +80,14 @@ archetype and a MetaHuman Creator export) share one LOD 0 layout: 30,455 vertice
   or one of its meshes. The tool needs its LOD 0 body: assemble the character with its body.
 - **"… has no base colour texture to paint on".** Assemble the body with **Textures** on.
 - **"… shows a texture Transfer Texture made".** Restore it first, then Apply.
+- **"… is Unreal Look's preview material".** [Unreal Look](unreal-look.md) shows a material that goes when you
+  turn it off. Turn it off, then Apply.
 - **"… has no … joint".** The rig isn't a MetaHuman body rig: the tool needs its finger and toe
   joints, including the `_03_in` joints on the palm side of the last knuckles.
 - **"The nodes Nails and Palms added … were changed".** A node it added was copied or rewired.
   Click **Restore**, then **Apply**.
+- **"… was made over the painted nails and palms".** An older version of the add-on put a neck match or painted
+  hands over the nails. Restore it where the message says, click **Apply**, then do it again.
 - **Some nails aren't painted.** The warning names them: that digit has no skin weighted to its
   joints, or the body was edited there. Assemble the body again.
 - **The painted texture is gone after moving the .blend file.** It is in the `textures` folder next

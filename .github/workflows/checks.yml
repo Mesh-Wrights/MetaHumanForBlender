@@ -314,6 +314,10 @@ jobs:
       - name: Groom Check
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_groom_check_test.py -- "$env:OUT\groom_check"
+      # without the archetype folder: the scenes that need no character
+      - name: Panels and menus
+        if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
+        run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_panels_test.py
       - name: Preferences
         if: ${{ !cancelled() && steps.find-blender.outcome == 'success' }}
         run: python tests/ci_run_suite.py -- $env:BLENDER -b --factory-startup --python-exit-code 1 --python tests/blender_prefs_test.py

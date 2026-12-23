@@ -107,7 +107,8 @@ class _Body:
 
 
 def _shape(obj) -> R.RingShape:
-    shape = R.ring_shape(MIO.basis_positions(obj.data, np.float64), MIO.edges(obj.data))
+    co = MIO.basis_positions(obj.data, np.float64)
+    shape = R.ring_shape(co, MIO.edges(obj.data), bind._triangles(obj, co if obj.data.shape_keys else None))
     if shape is None:
         raise Refused(f"{obj.name} has no hole to go on a finger: a ring is a loop around an opening")
     return shape

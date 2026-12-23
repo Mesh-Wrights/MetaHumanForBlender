@@ -31,7 +31,7 @@ from ..core.space import UNIT_TO_METRES, Space
 from ..dna.reader import read_dna
 from ..dna.writer import write_dna
 from . import game_lod as G
-from . import build, ctx, pose_ui, rig
+from . import build, ctx, keying, pose_ui, rig
 from .ctx import set_mode
 
 COLOURS = (("NONE", "None", "", "BLANK1", 0), ("RED", "Red", "", "COLORSET_01_VEC", 1),
@@ -321,6 +321,8 @@ def _update_shape_key(obj, name: str, basis_b: np.ndarray, delta_b: np.ndarray, 
     recorded = dict(obj.get("mfb_shape_channels", {}))
     key_name = next((k for k, c in recorded.items() if c == channel), None) if channel >= 0 else None
     key = obj.data.shape_keys.key_blocks.get(key_name or name)
+    if key is not None and channel >= 0 and recorded.get(key.name, channel) != channel:
+        key = None                                                  # another channel's, whatever its name
     created = key is None
     if created:
         key = obj.shape_key_add(name=name, from_mix=False)          # Blender may shorten the name
@@ -896,7 +898,8 @@ def _poseable(arm, graph, control: int) -> bool:
 
 
 def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozenset(),
-                 journal: _KeyJournal | None = None, bare: set | None = None, as_dna: bool = False) -> list[int]:
+                 journal: _KeyJournal | None = None, bare: set | None = None, as_dna: bool = False,
+                 joint_delta: dict | None = None) -> list[int]:
     """Make `target` (world-space points of the head's LOD 0 mesh, in its vertex order) the shape of expression
     `control`: the corrective delta against the head posed in it goes into its channel, propagation (the editor's
     mode, strength and locks, plus `locked`) into the correctives downstream, and both into the head's shape keys
@@ -904,7 +907,8 @@ def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozense
     _Refused, before changing anything, when raw attributes can't pose the expression, its joints don't skin the head
     in that pose (_unskinned: a driver can turn the Armature modifier off there) or the head posed in it doesn't have
     the target's vertex count, or its order. With `as_dna` (Mirror, whose target is a measured movement), also when
-    the head posed in it doesn't move as its DNA does (_not_as_dna)."""
+    the head posed in it doesn't move as its DNA does (_not_as_dna). `joint_delta`: what was just changed in the joints
+    the expression moves; propagation takes it out of the correctives with the shape."""
     st = _st(context)
     dna = _dna(arm)
     graph = X.expression_graph(dna)
@@ -933,7 +937,7 @@ def _apply_shape(context, arm, control: int, target: np.ndarray, locked=frozense
     X.set_target_delta(dna, mi, ch, X.target_delta(dna, mi, ch) + rest_dna)
     locked = {e.control for e in st.expressions if e.locked} | set(locked)
     changed = X.propagate(dna, graph, control, mi, rest_dna, mode=st.propagation, strength=st.strength,
-                          locked=locked)
+                          locked=locked, joint_delta=joint_delta)
     basis = _basis_coords(head)
     names = dna.definition.blend_shape_channel_names
     for c in [control, *changed]:
@@ -1123,14 +1127,17 @@ def _apply_and_commit(context, arm, todo: list[int], targets: dict[int, np.ndarr
         backup, journal = copy.deepcopy(dna), _KeyJournal(head)
         graph = X.expression_graph(dna)
         for c in todo:
+            joints = None
             if before is not None:
+                joints = E.joint_column(dna, c)
                 before(dna, c)
+                joints = X.joint_change(joints, E.joint_column(dna, c))
                 rig.run_from(arm, "head", dna)      # its shape is taken against the head this change poses
             n = len(_keep_overlaps(arm, c, _st(context), locked=set(done)))
             if n:
                 missed[graph[c].name] = n
             changed.update(_apply_shape(context, arm, c, targets[c], locked=set(done), journal=journal, bare=bare,
-                                        as_dna=as_dna))
+                                        as_dna=as_dna, joint_delta=joints))
             done.append(c)
             rig.run_from(arm, "head", dna)          # the next shape is taken against this one's head
         rig.forget(arm, "head")
@@ -1951,6 +1958,17 @@ def _seam_gap(dna, seam) -> float:
                 for k, s in seam.items() if len(s.verts)), default=0.0) * _cm_per_unit(dna)
 
 
+def _neck_edge_moved(space, mesh, old, new) -> float:
+    """How far (cm) an edit moved the neck edge of a head assembled without a body, at most: the lowest open edge of
+    `mesh` (its positions `old` before, `new` after)."""
+    loops = X.boundary_loops(mesh.faces, mesh.layout_positions)
+    if not loops:
+        return 0.0
+    height = _to_blender(space, old)[:, 2]
+    neck = min(loops, key=lambda loop: float(height[loop].mean()))
+    return float(np.linalg.norm(np.asarray(new)[neck] - np.asarray(old)[neck], axis=1).max())
+
+
 def _normals_off(dna, space, seam, body, body_space) -> bool:
     """Whether a seam vertex of the head and the body's no longer have one normal where the files they were assembled
     from gave them one."""
@@ -2293,7 +2311,13 @@ def _apply_neutral(op, context, head_geometry: _Geometry | None = None, bare: se
         if trunk and trunk.moved and trunk.left:
             op.report({"WARNING"}, f"{', '.join(trunk.left)} didn't follow the neck: no head LOD meets it, and it has "
                                    f"no open edge all along the neck of the body's most detailed LOD")
-        if lost:
+        alone = 0.0
+        if st.neck == "KEEP" and not seam and not lost:         # nothing to keep it to: said, or it shows in Unreal
+            alone = _neck_edge_moved(space, dna.meshes[mi], old, dna.meshes[mi].positions) * cm
+        if alone > SEAM_GAP_CM:
+            op.report({"WARNING"}, f"The neck edge moved up to {alone:.3f} cm: {arm.name} has no body for Keep Seam to "
+                                   f"hold it to, so the head won't meet the body it goes on. Assemble it with that body")
+        elif lost:
             op.report({"WARNING"}, f"The neck seam wasn't checked: {lost}")
         elif gap > SEAM_GAP_CM:
             op.report({"WARNING"}, f"The neck seam is up to {gap:.3f} cm off the body. Apply again with Neck on "
@@ -2541,26 +2565,43 @@ class MFB_OT_expr_apply_skin(_ExprOp):
         _end_game_preview(self, arm)
         dna = _dna(arm)
         with pose_ui.all_or_nothing(arm, "head"):
-            ex_commit(context, f"Stored skin weights of {self.store(arm, dna)} meshes")
+            total, kept = self.store(arm, dna)
+            ex_commit(context, f"Stored skin weights of {total} meshes"
+                      + (f"; {kept} vertices with no weight on a joint of the DNA keep the DNA's" if kept else ""))
         return {"FINISHED"}
 
     @staticmethod
-    def store(arm, dna) -> int:
-        """Put the weights of the head and of the selected head meshes in `dna`. Returns how many meshes."""
+    def store(arm, dna) -> tuple[int, int]:
+        """Put the weights of the head and of the selected head meshes in `dna`. A weight on a bone added with Extra
+        Bones, which the DNA can't have, goes to the joint its chain hangs from; a vertex without a weight on any
+        joint keeps what the DNA has. Returns (how many meshes, how many such vertices)."""
         names = {n: j for j, n in enumerate(dna.definition.joint_names)}
-        total = 0
+        for b in arm.data.bones:
+            up = b
+            while up is not None and up.get(rig.PROP_EXTRA):
+                up = up.parent
+            if up is not None and up != b and up.name in names:
+                names.setdefault(b.name, names[up.name])
+        total = kept = 0
         for obj in [o for o in arm.children if o.type == "MESH" and "mfb_mesh_index" in o and o.get("mfb_role") != "body"
                     and (o.select_get() or o == _head_mesh(arm))]:
             mi = int(obj["mfb_mesh_index"])
             gname = {g.index: g.name for g in obj.vertex_groups}
             weights, joints = [], []
-            for v in obj.data.vertices:
-                w = [(g.weight, names[gname[g.group]]) for g in v.groups if gname[g.group] in names and g.weight > 0]
-                weights.append(np.array([x[0] for x in w], np.float32))
-                joints.append(np.array([x[1] for x in w], np.uint16))
+            for i, v in enumerate(obj.data.vertices):
+                w: dict[int, float] = {}
+                for g in v.groups:
+                    j = names.get(gname.get(g.group))
+                    if j is not None and g.weight > 0:
+                        w[j] = w.get(j, 0.0) + g.weight
+                if not w and i < len(dna.meshes[mi].skin_weights):
+                    w = dict(zip(dna.meshes[mi].skin_joints[i].tolist(), dna.meshes[mi].skin_weights[i].tolist()))
+                    kept += 1
+                weights.append(np.array(list(w.values()), np.float32))
+                joints.append(np.array(list(w), np.uint16))
             X.set_skin_weights(dna, mi, weights, joints)
             total += 1
-        return total
+        return total, kept
 
 
 class MFB_OT_expr_bookmark(_ExprOp):
@@ -2630,6 +2671,10 @@ class MFB_OT_expr_rom(_ExprOp):
     def execute(self, context):
         st = _st(context)
         arm = _arm(context)
+        problem = keying.action_problem(arm)
+        if problem:
+            self.report({"ERROR"}, problem)
+            return {"CANCELLED"}
         graph = _graph(arm)
         root = arm.pose.bones.get(rig.FACE_ROOT)
         rt = rig.runtime(arm, "head")

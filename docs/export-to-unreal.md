@@ -49,7 +49,9 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
        are kept in both.
      - **Extra Bones Part** (on by default): the meshes bound to extra bones go in
        `<name>_extra_part.fbx`, with the same skeleton plus the extra bones, and `<name>.fbx` leaves
-       them and the extra bones out. Off, `<name>.fbx` holds them all.
+       them and the extra bones out. Off, `<name>.fbx` holds them all. With **LOD Files** on, their
+       lower levels go in `<name>_extra_part_LOD1.fbx`, `<name>_extra_part_LOD2.fbx`… With **Selected
+       Meshes Only** and only such meshes selected, there is no `<name>.fbx`.
      - **LOD Files:** each lower level of detail in a file of its own, `<name>_LOD1.fbx`,
        `<name>_LOD2.fbx`…, with the LODs [Make Garment LODs](character-assembler.md#lower-levels-of-detail-for-clothes-make-garment-lods)
        made and the character's LOD meshes; `<name>.fbx` then holds LOD 0 only. Off: the garment LODs
@@ -58,11 +60,16 @@ Export to Unreal sends the character, its DNA and its face animation back to Unr
    - **Face Animation Curves:** `<name>_face_curves.json`, plus the Unreal script
      `mfb_import_face_curves.py`. **Start** and **End** set the frames; -1 uses the scene's range.
      The curves come from the face rig run on each frame: a baked character must be un-baked first
-     ([Bake](face-rig.md#bake-the-animation-for-playback-and-rendering)).
+     ([Bake](face-rig.md#bake-the-animation-for-playback-and-rendering)), and a head pose you are editing
+     in the [Pose Editor](pose-editor.md) finished (**Finish Editing**).
    - **Body Animation** (off by default): `<name>_body_anim.fbx`, the rig's own bone animation from
      **Start** to **End**, the skeleton only, in centimetres. Import it in Unreal as an Animation
      Sequence of the character's skeleton. Joints the rigs drive (twist and corrective joints, the
-     face's joints) are written at rest: Unreal's RigLogic works them out from the others.
+     face's joints) are written at rest: Unreal's RigLogic works them out from the others. A character
+     you move in Object Mode has that movement on the root bone in the file, on top of the root bone's
+     own keys. [Body Animation Controls](body-animation-controls.md) and
+     [Finger Controls](finger-controls.md) move the joints over their keys, so the export refuses while
+     they are on: click **Bake and Remove Controls**, or **Bake to Bones**, first.
 3. **Pick the output folder and click Export to Unreal** at the bottom right. The status bar says
    *Wrote … to …*. The export runs the [Ready for Unreal Check](#ready-for-unreal-check) too, with the
    settings you chose: if it finds a problem, it says so, and writes the files all the same.
@@ -85,7 +92,7 @@ Each line is an error, a warning or fine:
 | **Clothes** | Meshes the FBX writes without skinning, vertices without weights on the rig's bones (with **Body Only**, on the body's joints and the bones above them, the only weights the FBX keeps), meshes bound with Bind to Body or Bind to Garment that no rig deforms now, so no export writes them, and, with **Selected Meshes Only**, selected meshes the rig doesn't deform. |
 | **Meshes** | A character mesh with vertices added or removed, so it no longer matches its DNA. |
 | **DNA** | A DNA file the export reads that is missing or can't be read (the head and body DNA, and the one that names the morph targets), what **Validate** in the [Pose Editor](pose-editor.md) finds for RigLogic, and joints, meshes or LODs that differ from the DNA the character was assembled from, or that DNA gone, so they weren't compared. The check reads the files on disk, as the export does. |
-| **Animation** | The End frame before the Start frame, a baked character, or face keys all outside the frame range. Only keys on what drives the face count: the board's knobs, the eye aim while the eyes may look at it, or the raw controls. A face with no keys at all is fine: the curves hold the face as it is, as for a character exported for its look. |
+| **Animation** | The End frame before the Start frame, a baked character, a head pose still being edited, face keys all outside the frame range, or Body Animation Controls or Finger Controls to bake before an export with **Body Animation**. Only keys on what drives the face count: the board's knobs, the eye aim while the eyes may look at it, or the raw controls. A face with no keys at all is fine: the curves hold the face as it is, as for a character exported for its look. |
 | **Level of detail** | Shapes you changed in the Expression Editor that the **Game LOD** doesn't show ([See the face as the game shows it](expression-poses.md#see-the-face-as-the-game-shows-it)). Not looked at for an export that writes no head. |
 
 **Select** shows what a line is about: the meshes, or, in Edit Mode, the vertices of the exported meshes
@@ -95,12 +102,14 @@ to the face keys. The result stays in the panel until the next check, or the nex
 
 **Errors and warnings.** An error means Unreal gets a character that can't work as written, or the
 export leaves out a part it would write: a missing DNA, a DNA RigLogic can't run, a mesh that no longer
-fits its DNA, separate skeletons, a baked character, or an End frame before the Start frame. A warning
+fits its DNA, separate skeletons, or an animation the export refuses: a baked character, a head pose still
+being edited, controls that move the joints, an End frame before the Start frame. A warning
 means the export writes it, but it may not be what you meant: another character, clothes that won't
 follow the body, a DNA that differs from the original, keys outside the frames, shapes the game LOD
 hides. The check never stops an export: Export to Unreal stops only where it always did (no character,
-End before Start, a baked character with Face Animation Curves on, the selection, Body Only without a
-body DNA, a DNA file it can't read, a rig name a file name can't hold).
+End before Start, a baked character or a head pose being edited with Face Animation Curves on, a baked
+character or controls on the body with Body Animation on, the selection, Body Only without a body DNA,
+a DNA file it can't read, a rig name a file name can't hold).
 
 Before writing anything, the export reads every DNA file it needs: the head and body DNA, and the DNA
 that names each mesh's morph targets. If one of them can't be read, the export stops with nothing
@@ -261,6 +270,9 @@ For a character named `Ada`, in the folder `/Game/MetaHumanForBlender`, Unreal e
 | `/Game/MetaHumanForBlender/Ada/Ada` | The skeletal mesh, from the character FBX, with its skeleton and physics asset. The head DNA is on it, for RigLogic (the body DNA, for a character without a head). |
 | `/Game/MetaHumanForBlender/Ada/Ada_FaceAnim` | An Animation Sequence on that skeleton, with the `CTRL_expressions_*` face curves. Sending again sets its length to the new curves and removes face curves the new send doesn't have. Curves you added yourself are kept. |
 
+A character with meshes on [extra bones](#extra-bones-in-unreal) also gets `Ada_extra_part`, a skeletal mesh with
+a skeleton of its own: give it an Animation Blueprint as described there.
+
 The files themselves are written to the Unreal project's `Saved/MetaHumanForBlender/<name>/` folder. The panel
 lists what was sent and any warning or error, and Unreal's **Output Log** shows the same.
 
@@ -366,13 +378,19 @@ Blender, bring the animation onto the character, fix it, and export it back.
    - **Start Frame**, and **Set Frame Range** to set the scene's frames to the animation.
 3. **Click OK.** The status bar says how many bones and face curves were keyed.
    - **Face:** each curve becomes keys on the face's raw attribute of that control, one per frame,
-     and the face rig switches to **Raw Attributes**, as Unreal's RigLogic reads them. A file at another
-     frame rate is resampled to the scene's frames.
+     and the face rig switches to **Raw Attributes**, as Unreal's RigLogic reads them. A control the
+     file doesn't have, and that has no keys, goes to neutral. A file at another frame rate is resampled
+     to the scene's frames.
    - **Body:** each bone with a bone of the same name in the file gets location and rotation keys on
      every frame. The file can be in other units and axes: it is fitted onto the rig by the joints'
      rest positions. Joints the rigs drive (twist and corrective joints, the face's joints) aren't
-     keyed: the rigs work them out from the others.
-   - The keys of the channels it keys are replaced; other keys stay.
+     keyed, at any Face Rig LOD: the rigs work them out from the others. A file at another frame rate
+     plays at the same speed, and the scene keeps its own rate.
+   - On a character with two skeletons (assembled with **Combine Skeletons** off), the face goes on the
+     head's and the body on the body's, whichever you pick as **Rig**.
+   - The keys of the channels it keys are replaced; other keys stay. If the armature is also moved in
+     Object Mode, that movement and the file's add up: a warning says so. Clear the object's own keys if the
+     file holds the movement, as one exported from this character does.
 4. **Fix the animation:** change the keys in the Graph Editor or the Dope Sheet. For the face, the
    raw attributes are on the `FACIAL_C_FacialRoot` bone.
 5. **Send it back** with Export to Unreal: **Face Animation Curves** for the face (added to the
@@ -381,6 +399,10 @@ Blender, bring the animation onto the character, fix it, and export it back.
 
 What it refuses, with nothing changed:
 
+- a character whose [Body Animation Controls](body-animation-controls.md) hold the body, or that plays
+  its [Hand Range of Motion](hand-range-of-motion.md): both play over the new keys;
+- a character whose action comes from a linked file, or also plays elsewhere (on another object, or in an
+  NLA strip): give it an action of its own first;
 - a file that isn't a face curves file, or holds no curve of this character's face;
 - an FBX with no animation, or whose skeleton shares few joint names with the rig;
 - an FBX whose skeleton isn't the character's at rest: another character's skeleton, or a file

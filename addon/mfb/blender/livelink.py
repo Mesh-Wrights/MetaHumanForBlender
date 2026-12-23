@@ -16,7 +16,7 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, St
 from mathutils import Matrix
 
 from ..core import livelink as LL
-from . import rig
+from . import keying, rig
 from .build import FOLLOW
 
 GROUP = rig.FACE_ROOT                   # the F-curve group of the raw attributes, as Key Face's
@@ -126,10 +126,7 @@ def problem(arm) -> str:
         for idb in (owner, owner.data):
             if idb.library is not None or idb.override_library is not None:
                 return f"{owner.name} comes from a linked file: keys can't go on it here"
-        ad = owner.animation_data
-        if ad is not None and ad.action is not None and ad.action.library is not None:
-            return f"{owner.name} plays an action from a linked file ({ad.action.name}): give it an action of its own"
-    return ""
+    return keying.action_problem(arm)
 
 
 def key_take(arm, frames: np.ndarray, raw: dict, turns: dict) -> int:
@@ -181,8 +178,8 @@ class MFB_OT_live_link_face_import(bpy.types.Operator):
                              description="The frame the take's first sample goes on")
     head: BoolProperty(name="Head Turn", default=True,
                        description="Key the head turn on the neck_01, neck_02 and head bones")
-    eyes: BoolProperty(name="Eyes", default=True, description="Key where the eyes look (off: the eyes look ahead, "
-                                                              "or follow the eye aim)")
+    eyes: BoolProperty(name="Eyes", default=True, description="Key where the eyes look. Off: the eyes look ahead, "
+                                                              "or play the keys their own look controls have")
     use_neutral: BoolProperty(name="Neutral", default=False,
                               description="Take the face at rest, at the Neutral Frame, off the whole take, so a face "
                                           "that rests slightly open doesn't stay open")
@@ -284,11 +281,15 @@ class MFB_OT_live_link_face_import(bpy.types.Operator):
             rests = {name: np.array(owner.data.bones[pb.name].matrix_local.to_3x3())
                      for name, (owner, pb) in bones.items()}
             turns = LL.bone_turns(values, rests)
+            why = next(filter(None, (keying.problem(owner, [pb.name]) for owner, pb in bones.values())), "")
+            if why:
+                self.report({"ERROR"}, f"{why}, or turn Head Turn off")
+                return {"CANCELLED"}
 
         try:
-            arm[rig.PROP_DRIVE] = "RAW"
-            rig.drop_seed_keys(arm)
+            rig.drop_seed_keys(arm)             # first: it knows them by every attribute having its one key
             count = key_take(arm, frames, raw, turns)
+            rig.face_to_take(arm)
         except (RuntimeError, TypeError, AttributeError) as exc:
             # finished, so that the undo step is there to take back what was keyed
             self.report({"ERROR"}, f"Couldn't key the whole take on {arm.name}: {exc}. Press Ctrl+Z to undo what "

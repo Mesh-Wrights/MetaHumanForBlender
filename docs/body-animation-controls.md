@@ -62,9 +62,13 @@ limb points straight at it and the foot or hand turns as the control does.
 
 ## Things to keep in mind
 
-- **Body animation doesn't go to Unreal yet.** [Export to Unreal](export-to-unreal.md) writes the
-  face animation only. The controls never go into the FBX or the DNA: the export writes the
-  character's own bones.
+- **To send the animation to Unreal, bake it first.** **Bake and Remove Controls**, then
+  [Export to Unreal](export-to-unreal.md) with **Body Animation** on. While the controls are on, the
+  export refuses Body Animation: it writes the joints' own keys, not what the controls do. The
+  controls never go into the FBX or the DNA.
+- **Tools that key the body's joints ask you to bake first too:** Import Animation, Retarget, Live
+  Link Face with the head's rotation, and Hand Range of Motion with **Wrist** on. Restoring a version
+  in [DNA History](dna-history.md) that has the joints elsewhere does as well.
 - **While the controls are on, they decide the body's pose.** Keys you had on the body's joints
   don't play, and come back with **Remove Controls**. **Bake and Remove Controls** replaces the keys
   of those joints in the frame range, and leaves the keys outside it.

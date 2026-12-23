@@ -1227,6 +1227,7 @@ try:
 
     # ------------------------------------------------------------ the installed extension, in a Blender of its own
     ext = Path(tempfile.mkdtemp(prefix="extension_", dir=out))
+    (ext / "user").mkdir()          # Blender uses the real user folder, preferences and all, when this one isn't there
     env = dict(os.environ, BLENDER_USER_RESOURCES=str(ext / "user"))
     exe = bpy.app.binary_path
     built = subprocess.run([exe, "--factory-startup", "--command", "extension", "build", "--source-dir",

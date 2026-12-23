@@ -116,6 +116,7 @@ def prepare(context, arm, st) -> Job:
 
     manifest = {"format": MANIFEST_FORMAT, "version": MANIFEST_VERSION, "name": name,
                 "folder": content_folder(st, name), "fbx": path(f"{name}.fbx"),
+                "extra_part": path(f"{name}_extra_part.fbx"),
                 "head_dna": path(f"{name}_head.dna"), "body_dna": path(f"{name}_body.dna"),
                 "face_curves": path(f"{name}_face_curves.json"),
                 "face_script": path(export_ue.UE_SCRIPT.name), "result": str(staging / RESULT),

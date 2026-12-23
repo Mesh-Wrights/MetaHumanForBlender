@@ -283,6 +283,37 @@ ran = op("hair_cards_export", directory=str(OUT / "export_lost"))
 check("a card whose textures were deleted: export refused, saying to make the cards again",
       ran == {"CANCELLED"} and not (OUT / "export_lost").exists())
 
+# --- the same hair in a scene in metres and in one in centimetres
+rr, nn = cap_roots(200, 0.1, (0.0, 0.0, 1.6))[:2]
+sizes_mm = {}
+for metres in (1.0, 0.01):
+    bpy.context.scene.unit_settings.scale_length = metres
+    unit_hair = make_hair(f"Units {metres}", rr, nn)
+    pts = np.zeros(len(unit_hair.data.points) * 3, np.float32)
+    unit_hair.data.position_data.foreach_get("vector", pts)
+    unit_hair.data.position_data.foreach_set("vector", pts / metres)
+    unit_hair.data.attributes["radius"].data.foreach_set("value", np.full(len(pts) // 3, 0.00004 / metres, np.float32))
+    activate(unit_hair)
+    su = bpy.context.scene.mfb_hair_cards
+    su.cards, su.lods, su.texture_size, su.width_mm = 20, 1, "1024", 5.0
+    op("hair_cards_make")
+    card = HB.cards_of(unit_hair)[0]
+    across = card.data.polygons[0]
+    edges = [(card.data.vertices[a].co - card.data.vertices[b].co).length for a, b in across.edge_keys]
+    where = OUT / f"units_{metres}"
+    op("hair_cards_export", directory=str(where))
+    had = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=str(next(where.glob("*.fbx"))))
+    back = next(o for o in bpy.data.objects if o not in had and o.type == "MESH")
+    co = np.array([v.co[:] for v in back.data.vertices])
+    sizes_mm[metres] = (min(edges, key=lambda e: abs(e * metres * 1000 - 5.0)) * metres * 1000, np.ptp(co, axis=0))
+    bpy.data.objects.remove(back)
+bpy.context.scene.unit_settings.scale_length = 1.0
+check("5 mm cards are 5 mm wide in metres and in centimetres", all(abs(v[0] - 5.0) < 0.05 for v in sizes_mm.values()),
+      {k: round(v[0], 3) for k, v in sizes_mm.items()})
+check("... and as large in the FBX", np.allclose(sizes_mm[1.0][1], sizes_mm[0.01][1], rtol=1e-3),
+      (sizes_mm[1.0][1], sizes_mm[0.01][1]))
+
 # --- on an assembled character: Bind to Body hands the cards to the head joint
 if ARCH:
     from mfb.blender import bind

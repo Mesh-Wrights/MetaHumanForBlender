@@ -73,13 +73,18 @@ def problem(arm, scene) -> str:
 def targets(arm) -> dict:
     """What the character's rigs write, after a run (rig.update_rig): the pose bone indices they drive, each set of
     shape keys of the face meshes with the face rig's mesh, and the face mesh objects with wrinkle values and the
-    wrinkle property names. Only rigs that ran count."""
+    wrinkle property names. A garment's shape keys count for the clothing correctives the body rig plays, and the
+    armature for the face attributes extra bones are driven by. Only rigs that ran count."""
     bones, keys, maps = set(), {}, {}
     for kind in ("body", "head"):
         rt = rig.cached_runtime(arm, kind)
         if rt is None or rt.last_key is None:
             continue
         bones |= rig.driven_bones(rt)
+        if kind == "body":
+            for obj in rig.corrected_meshes(arm):
+                if obj.data.shape_keys not in keys and _key_blocks(obj.data.shape_keys, obj):
+                    keys[obj.data.shape_keys] = obj
         if kind == "head":
             for obj in rig.face_meshes(arm):
                 key = obj.data.shape_keys
@@ -87,12 +92,27 @@ def targets(arm) -> dict:
                     keys[key] = obj
                 if obj.get("mfb_wrinkles"):
                     maps[obj] = [f"wm_{a}" for a in rt.map_attrs]
+    attrs = _drive_attrs(arm)
+    if attrs:
+        maps[arm] = attrs
     return {"bones": sorted(bones), "keys": keys, "maps": maps}
 
 
-def _key_blocks(key) -> list:
-    """The shape keys the rig gives a value (all but the reference key, whose value does nothing)."""
-    return [kb for kb in key.key_blocks if kb != key.reference_key]
+def _drive_attrs(arm) -> list[str]:
+    """The face root's raw attributes that extra bones are driven by, when the face rig writes them (Face Board): it
+    doesn't while a bake plays. In Raw Attributes mode they are the user's own keys, and play on."""
+    from . import extra_bones
+    rt = rig.cached_runtime(arm, "head")
+    if rt is None or rt.last_key is None or arm.get(rig.PROP_DRIVE, "BOARD") == "RAW":
+        return []
+    return sorted({attr for _bone, _axis, attr, _deg in extra_bones.drives(arm)})
+
+
+def _key_blocks(key, obj) -> list:
+    """The shape keys of `obj` the rig gives a value: all but the reference key, whose value does nothing; on a
+    garment, its clothing correctives."""
+    names = set(obj[rig.PROP_CORRECTIVES]) if rig.PROP_BOUND in obj and obj.get(rig.PROP_CORRECTIVES) else None
+    return [kb for kb in key.key_blocks if kb != key.reference_key and (names is None or kb.name in names)]
 
 
 def read(arm, what: dict) -> tuple[np.ndarray, dict, dict]:
@@ -102,10 +122,13 @@ def read(arm, what: dict) -> tuple[np.ndarray, dict, dict]:
     out = [MIO.read(pbs, prop, 3) for prop in ("location", "rotation_euler", "scale")]
     bones = np.concatenate(out, axis=1)[what["bones"]]
     keys = {}
-    for key in what["keys"]:
-        kbs = key.key_blocks
-        keys[key] = MIO.key_values(key)[[i for i, kb in enumerate(kbs) if kb != key.reference_key]]
-    maps = {obj: np.float32([float(obj.get(a, 0.0)) for a in attrs]) for obj, attrs in what["maps"].items()}
+    for key, obj in what["keys"].items():
+        written = {kb.name for kb in _key_blocks(key, obj)}
+        keys[key] = MIO.key_values(key)[[i for i, kb in enumerate(key.key_blocks) if kb.name in written]]
+    maps = {}
+    for obj, attrs in what["maps"].items():
+        holder = pbs[rig.FACE_ROOT] if obj == arm else obj
+        maps[obj] = np.float32([float(holder.get(a, 0.0)) for a in attrs])
     return bones, keys, maps
 
 
@@ -121,17 +144,23 @@ def _floats(holder) -> dict:
 
 
 def _inputs(arm) -> list:
-    """The objects whose state the rigs read: the armature (driver bones, raw attributes), the face board and the eye
-    aim controls of boards made before the board had them."""
+    """The objects whose state the rigs read: the armature (driver bones, raw attributes), the face board, the eye
+    aim controls of boards made before the board had them, and the Body Animation Controls."""
+    from . import body_controls
     board = bpy.data.objects.get(arm.get(rig.PROP_BOARD_NAME, ""))
     aim = bpy.data.objects.get(arm.get(rig.PROP_AIM_NAME, ""))
-    objs = [arm, board, aim, *(aim.children if aim is not None else ())]
+    objs = [arm, board, aim, *(aim.children if aim is not None else ()), body_controls.controls_of(arm)]
     return list(dict.fromkeys(o for o in objs if o is not None))
 
 
+def _meshes(arm) -> list:
+    return list(dict.fromkeys([*(o for o in arm.children if o.type == "MESH"), *rig.corrected_meshes(arm)]))
+
+
 def _owned(arm) -> list:
-    """The character's datablocks a bake animates: the armature, the meshes parented to it and their shape keys."""
-    meshes = [o for o in arm.children if o.type == "MESH"]
+    """The character's datablocks a bake animates: the armature, the meshes parented to it (and garments with
+    clothing correctives, parented or not) and their shape keys."""
+    meshes = _meshes(arm)
     keys = [o.data.shape_keys for o in meshes if o.data.shape_keys is not None]
     return [arm, *meshes, *dict.fromkeys(keys)]
 
@@ -150,7 +179,7 @@ def snapshot(arm, scene) -> dict:
             rec["bones"] = [(pb.name, [tuple(getattr(pb, p)) for p in _TRANSFORM], _floats(pb))
                             for pb in obj.pose.bones]
         objs.append(rec)
-    meshes = [o for o in arm.children if o.type == "MESH"]
+    meshes = _meshes(arm)
     keys = {}
     for o in meshes:
         key = o.data.shape_keys
@@ -192,8 +221,10 @@ def restore(arm, scene, saved: dict, shown: dict | None = None) -> None:
                 for p, v in zip(_TRANSFORM, values):
                     if obj != arm or name not in driven or p not in keyed:
                         setattr(pb, p, v)
+                played = with_maps.get(arm, ()) if obj == arm and name == rig.FACE_ROOT else ()
                 for k, v in props.items():
-                    pb[k] = v
+                    if k not in played:
+                        pb[k] = v
         for key, v in saved["keys"].items():
             if key not in animated and len(key.key_blocks) == len(v):
                 MIO.set_key_values(key, v)
@@ -235,14 +266,19 @@ def _plan(arm, what: dict) -> list:
             for axis in range(3):
                 rows.append((f'pose.bones["{name}"].{prop}', axis, pbs[i].name,
                              lambda r, c=col, k=3 * p + axis: r["bones"][:, c, k]))
+    for j, a in enumerate(what["maps"].get(arm, ())):
+        rows.append((f'pose.bones["{rig.FACE_ROOT}"]["{_escape(a)}"]', 0, rig.FACE_ROOT,
+                     lambda r, j=j: r["maps"][arm][:, j]))
     if rows:
         plan.append((arm, f"MFB_bake_{arm.name}", rows))
     for key, obj in what["keys"].items():
         rows = [(f'key_blocks["{_escape(kb.name)}"].value', 0, "", lambda r, k=key, j=j: r["keys"][k][:, j])
-                for j, kb in enumerate(_key_blocks(key))]
+                for j, kb in enumerate(_key_blocks(key, obj))]
         if rows:
             plan.append((key, f"MFB_bake_{arm.name}_{obj.name}_shapes", rows))
     for obj, attrs in what["maps"].items():
+        if obj == arm:
+            continue                                    # with the bones
         rows = [(f'["{_escape(a)}"]', 0, "Wrinkles", lambda r, o=obj, j=j: r["maps"][o][:, j])
                 for j, a in enumerate(attrs)]
         if rows:

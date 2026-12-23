@@ -145,6 +145,27 @@ def open_blend(path: Path):
         raise Unreadable(f"it is damaged ({exc})") from None
 
 
+def fold(name: bytes) -> bytes:
+    """A file name's UTF-8 bytes without regard to case, letters beyond ASCII (É, А) included: bytes.lower() alone
+    leaves those as they are, and a file in use would look unused."""
+    if name.isascii():
+        return name.lower()
+    try:
+        return name.decode("utf-8").lower().encode("utf-8")
+    except UnicodeDecodeError:
+        return name.lower()
+
+
+def _lengths(names) -> list[int]:
+    """How long the names can be in a .blend file: the case of a letter can change its length in UTF-8."""
+    out = set()
+    for n in names:
+        out |= {len(n), len(fold(n))}
+        if not n.isascii():
+            out.add(len(n.decode("utf-8", "replace").upper().encode("utf-8")))
+    return sorted(out)
+
+
 def _find(buf: bytes, left: set[bytes], lengths, end: bool) -> set[bytes]:
     """The names of `left` that `buf` holds whole: each place `buf` has SUFFIX is the end of a name of each length. A
     name that ends the buffer counts only at the end of the file: the next chunk may go on with it."""
@@ -154,14 +175,15 @@ def _find(buf: bytes, left: set[bytes], lengths, end: bool) -> set[bytes]:
         e = i + len(SUFFIX)
         if (buf[e] not in AFTER) if e < len(buf) else end:
             for n in lengths:
-                if e - n >= 1 and buf[e - n - 1] in BEFORE and buf[e - n:e] in left:
-                    found.add(buf[e - n:e])
+                if e - n >= 1 and buf[e - n - 1] in BEFORE and (name := fold(buf[e - n:e])) in left:
+                    found.add(name)
         i = buf.find(SUFFIX, i + 1)
     return found
 
 
 def names_in(path: Path, names, on_read=None, chunk: int = CHUNK) -> set[bytes]:
-    """Which of `names` (file names as lowercase UTF-8 bytes) the .blend file at `path` holds as a whole file name.
+    """Which of `names` (file names as UTF-8 bytes) the .blend file at `path` holds as a whole file name, each as
+    fold() gives it.
     `on_read(bytes)` is called after each chunk with how far into the file (on disk) the read has gone. Stops once all
     are found. Raises Unreadable."""
     found: set[bytes] = set()
@@ -173,13 +195,13 @@ def names_in(path: Path, names, on_read=None, chunk: int = CHUNK) -> set[bytes]:
 
 def names_in_steps(path: Path, names, found: set, chunk: int = CHUNK):
     """names_in, a chunk at a time: adds to `found`, yields how far into the file it has read."""
-    left = {n.lower() for n in names}
+    left, lengths = {fold(n) for n in names}, _lengths(names)
     if not left:
         return
     if not all(n.endswith(SUFFIX) for n in left):
         raise ValueError("only names ending in .dna are looked for")
     stream, raw, tail = open_blend(path)       # tail: what was read before the next chunk (here, the header)
-    keep = max(len(n) for n in left) + 1            # a name and the byte before it, read again with the next chunk
+    keep = lengths[-1] + 1                          # a name and the byte before it, read again with the next chunk
     try:
         while left:
             try:
@@ -188,7 +210,7 @@ def names_in_steps(path: Path, names, found: set, chunk: int = CHUNK):
                 raise Unreadable(f"it is damaged or can't be read ({exc})") from None
             end = not data
             buf = tail + data.lower()
-            new = _find(buf, left, sorted({len(n) for n in left}), end)
+            new = _find(buf, left, lengths, end)
             if new:
                 found |= new
                 left -= new
@@ -297,7 +319,8 @@ class Scanner:
             raise FileNotFoundError(f"No folder {self.folder}")
         self.subfolders = subfolders
         self.dna = dna_files(self.folder)
-        self.names = {f.name.lower().encode("utf-8"): f for f in self.dna}
+        self.names = {fold(f.name.encode("utf-8")): f for f in self.dna}
+        self.wanted = [f.name.encode("utf-8") for f in self.dna]
         self.blend_paths = blend_files(self.folder, subfolders) if self.dna else []
         self.total = sum(_size(p) for p in self.blend_paths)
         self.done_bytes = 0
@@ -338,7 +361,7 @@ class Scanner:
                 except OSError as exc:
                     self._fail(path, exc.strerror or str(exc))
                     continue
-                self.current = names_in_steps(path, self.names, self.found)
+                self.current = names_in_steps(path, self.wanted, self.found)
             try:
                 self.read_now = next(self.current)
             except StopIteration:

@@ -205,12 +205,12 @@ class _Sheet:
         self._set(r, "stamp_font_size", max(12, self.size // 22))
         self._set(r, "stamp_foreground", (1.0, 1.0, 1.0, 1.0))
         self._set(r, "stamp_background", (0.0, 0.0, 0.0, 0.6))
-        im = r.image_settings
-        if hasattr(im, "media_type"):       # Blender 5: an image, not a video, before the file format
-            self._set(im, "media_type", "IMAGE")
-        self._set(im, "file_format", "PNG")
-        self._set(im, "color_mode", "RGB")
-        self._set(im, "color_depth", "8")
+        im = r.image_settings               # media_type (Blender 5): an image, not a video, before the file format
+        wanted = [(a, v) for a, v in (("media_type", "IMAGE"), ("file_format", "PNG"), ("color_mode", "RGB"),
+                                      ("color_depth", "8")) if hasattr(im, a)]
+        self._settings += [(im, a, getattr(im, a)) for a, _v in wanted]     # all before any: each limits the next
+        for a, v in wanted:
+            setattr(im, a, v)
         self._set(r, "use_file_extension", True)
         self._set(r, "filepath", str(self.tmp / "tile"))
 
@@ -302,8 +302,8 @@ class _Sheet:
 
         def settings():
             first = None
-            for owner, attr, old in reversed(self._settings):
-                try:
+            for owner, attr, old in self._settings:     # in the order they were set, each once: the file format
+                try:                                    # first, as it decides which colour depths there are
                     setattr(owner, attr, old)
                 except Exception as exc:        # noqa: BLE001 - the others still go back
                     first = first or exc

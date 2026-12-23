@@ -5,9 +5,12 @@ core.hand_rom gives the poses: the angles of the body DNA's own hand correctives
 then the spread, the fist, the thumb across the palm and the wrist to each side, from the hand's rest frames. They
 are keyed one after another on a new action, each pose going from the rest to the pose and back over Frames per Pose.
 The character's own action is set aside for it, kept, and comes back with Remove, which deletes the action and puts
-the hand joints' rotations and the scene's end frame back as they were.
+the hand joints' rotations and the scene's end frame back as they were. An action that got other keys since (by hand,
+say) isn't deleted: it is kept beside the character's own.
 """
 from __future__ import annotations
+
+import zlib
 
 import bpy
 import numpy as np
@@ -15,9 +18,10 @@ from bpy.props import BoolProperty, EnumProperty, IntProperty, PointerProperty, 
 from mathutils import Quaternion
 
 from ..core import hand_rom as H
-from . import body_ui, rig
+from . import body_ui, keying, rig
 
-PROP = "mfb_hand_rom"           # armature: {"action", "previous", "slot", "frame_end", "bones", "start", "end"}
+PROP = keying.PROP_ROM           # armature: {"action", "previous", "slot", "frame_end", "bones", "start",
+#                                  "end", "keys": what _keys gave when it was made}
 GROUP = "Hand ROM"              # the F-curve group of every key
 HANDS = {"BOTH": ("l", "r"), "LEFT": ("l",), "RIGHT": ("r",)}
 HAND_WORDS = {"BOTH": "both hands", "LEFT": "the left hand", "RIGHT": "the right hand"}
@@ -127,9 +131,59 @@ def _restore_action(ad, previous, slot_id: str) -> None:
             ad.action_slot = slot
 
 
+def _keys(action, slot) -> int:
+    """A checksum of the keys of an action's slot: another one once a key was added, moved or removed."""
+    out = 0
+    for fc in sorted(rig.slot_fcurves(action, slot) or (), key=lambda fc: (fc.data_path, fc.array_index)):
+        co = np.empty(2 * len(fc.keyframe_points), np.float32)
+        fc.keyframe_points.foreach_get("co", co)
+        out = zlib.crc32(co.tobytes(), zlib.crc32(f"{fc.data_path}[{fc.array_index}]".encode(), out))
+    return out & 0x7FFFFFFF
+
+
+def _others_keys(record) -> bool:
+    """Whether the hand range of motion's action holds keys that Make didn't put there."""
+    action = record["action"]
+    slots = list(getattr(action, "slots", ())) or [None]
+    if len(slots) > 1:
+        return True
+    if "keys" in record:
+        return _keys(action, slots[0]) != int(record["keys"])
+    mine = {f'pose.bones["{b}"].{p}' for b in record["bones"].keys()        # made before "keys" was recorded
+            for p in ("rotation_quaternion", "rotation_euler", "rotation_axis_angle")}
+    return any(fc.data_path not in mine for fc in rig.slot_fcurves(action, slots[0]) or ())
+
+
+def _keep(action) -> str:
+    """Save an action with the file though nothing plays it. Returns its name."""
+    if action.library is None:
+        action.use_fake_user = True
+    return action.name
+
+
+def _end(arm, record) -> tuple:
+    """Take the hand range of motion's action off the armature, and delete it unless it holds other keys. Returns
+    (the character's own action, its slot's identifier, what to tell the user). The character's own is the one set
+    aside, or one it was given since."""
+    ad, action, previous = arm.animation_data, record.get("action"), record.get("previous")
+    slot_id, notes = record.get("slot", ""), []
+    if ad.action is not None and ad.action != action:
+        if previous is not None and previous != ad.action:
+            notes.append(f"the action it played before, {_keep(previous)}, is kept in the file")
+        previous, slot_id = ad.action, _slot_id(ad)
+    if action is not None:
+        if ad.action == action:
+            ad.action = None
+        if _others_keys(record):
+            notes.append(f"{_keep(action)} is kept: it has keys added or changed since it was made")
+        else:
+            bpy.data.actions.remove(action)
+    return previous, slot_id, notes
+
+
 def make(context, arm, hand: str, step: int, sections) -> dict:
     """Key the hand range of motion on a new action of the armature. Returns what was done: {"poses", "start",
-    "end", "action", "reaches", "unreached"}. Raises _Refused (nothing changed) when it can't."""
+    "end", "action", "reaches", "unreached", "notes"}. Raises _Refused (nothing changed) when it can't."""
     _check(context, arm)
     sides = HANDS[hand]
     if not sections:
@@ -142,24 +196,19 @@ def make(context, arm, hand: str, step: int, sections) -> dict:
         raise _Refused(str(exc)) from None
     joints = H.joints(poses)
     missing = [j for j in joints if arm.pose.bones.get(j) is None]
+    why = keying.controls_problem(arm, joints)
+    if why:
+        raise _Refused(f"{why}, or turn Wrist off")
     if not poses or missing:
         raise _Refused(f"{arm.name} has no bone {missing[0]}" if missing else "Nothing to key for these options")
 
     scene = context.scene
     record = arm.get(PROP)
-    ad = arm.animation_data or arm.animation_data_create()
+    ad, notes = arm.animation_data or arm.animation_data_create(), []
     if record:                                  # made before: replace its action, keep what it set aside
-        old = record.get("action")
-        if old is not None and ad.action == old:
-            previous, slot_id = record.get("previous"), record.get("slot", "")
-        else:
-            previous, slot_id = ad.action, _slot_id(ad)
+        previous, slot_id, notes = _end(arm, record)
         bones = {k: list(v) for k, v in record.get("bones", {}).items()}
         frame_end = int(record.get("frame_end", scene.frame_end))
-        if old is not None:
-            if ad.action == old:
-                ad.action = None
-            bpy.data.actions.remove(old)
     else:
         previous, slot_id, bones, frame_end = ad.action, _slot_id(ad), {}, scene.frame_end
     for j in joints:                            # their rotations before the first make, to give back
@@ -186,32 +235,34 @@ def make(context, arm, hand: str, step: int, sections) -> dict:
             del arm[PROP]
         raise
     end = times[-1][2]
-    entry = {"action": action, "slot": slot_id, "bones": bones, "frame_end": frame_end, "start": start, "end": end}
+    entry = {"action": action, "slot": slot_id, "bones": bones, "frame_end": frame_end, "start": start, "end": end,
+             "keys": _keys(action, getattr(ad, "action_slot", None))}
     if previous is not None:
         entry["previous"] = previous            # an ID property holds it: it isn't lost while it plays nowhere
     arm[PROP] = entry
     scene.frame_end = end
     scene.frame_set(start)
     reaches = sorted({r for p in poses for r in p.reaches})
-    return {"poses": poses, "start": start, "end": end, "action": action, "reaches": reaches,
+    return {"poses": poses, "start": start, "end": end, "action": action, "reaches": reaches, "notes": notes,
             "unreached": H.unreached(cors, poses, sides) if "FINGERS" in sections and "WRIST" in sections else []}
 
 
-def remove(context, arm) -> str:
-    """Delete the hand range of motion's action and give back what it set aside. Returns what plays now."""
+def remove(context, arm) -> tuple[str, list[str]]:
+    """Delete the hand range of motion's action and give back what it set aside. Returns (the name of the action that
+    plays now, what to tell the user)."""
     record = arm.get(PROP)
     if not record:
         raise _Refused(f"{arm.name} has no hand range of motion to remove")
     if arm.library is not None:
         raise _Refused(f"{arm.name} is linked from another file: make it local or an override first")
-    ad = arm.animation_data
-    if ad is not None and ad.use_tweak_mode:
+    if rig.baked(arm):                          # its bake plays now, and Un-bake gives back the actions from before
+        raise _Refused(rig.baked_message(arm))
+    ad = arm.animation_data or arm.animation_data_create()
+    if ad.use_tweak_mode:
         raise _Refused(f"{arm.name} is in NLA tweak mode: leave it (Tab in the NLA editor), then try again")
-    action, previous = record.get("action"), record.get("previous")
-    if ad is not None and action is not None and ad.action == action:
-        _restore_action(ad, previous, record.get("slot", ""))
-    if action is not None:
-        bpy.data.actions.remove(action)
+    previous, slot_id, notes = _end(arm, record)
+    if ad.action != previous:
+        _restore_action(ad, previous, slot_id)
     for name, values in record.get("bones", {}).items():
         pb = arm.pose.bones.get(name)
         if pb is not None and len(values) == len(_get(pb)):
@@ -221,8 +272,7 @@ def remove(context, arm) -> str:
         scene.frame_end = max(int(record.get("frame_end", scene.frame_end)), scene.frame_start)
     del arm[PROP]
     scene.frame_set(scene.frame_current)
-    now = arm.animation_data.action if arm.animation_data is not None else None
-    return now.name if now is not None else ""
+    return (ad.action.name if ad.action is not None else ""), notes
 
 
 class MFB_OT_hand_rom(bpy.types.Operator):
@@ -247,7 +297,8 @@ class MFB_OT_hand_rom(bpy.types.Operator):
         st.status = (f"Keyed {n} pose{'s' * (n != 1)} of {hand} on frames {done['start']}-{done['end']}, reaching "
                      f"{len(done['reaches'])} hand correctives")
         self.report({"INFO"}, f"{st.status}, in the action {done['action'].name}. Play it, or run the Penetration "
-                              f"Report over these frames; Remove gives back {arm.name}'s own animation")
+                              f"Report over these frames; Remove gives back {arm.name}'s own animation"
+                              + "".join(f"; {n}" for n in done["notes"]))
         if done["unreached"]:
             self.report({"WARNING"}, f"No pose reaches {len(done['unreached'])} hand correctives, such as "
                                      f"{done['unreached'][0]}")
@@ -271,12 +322,12 @@ class MFB_OT_hand_rom_remove(bpy.types.Operator):
     def execute(self, context):
         st, arm = _st(context), body_ui.body_rig(context)
         try:
-            now = remove(context, arm)
+            now, notes = remove(context, arm)
         except _Refused as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
-        st.status = (f"Removed the hand range of motion: {arm.name} plays {now} again" if now else
-                     "Removed the hand range of motion")
+        st.status = (f"Removed the hand range of motion: {arm.name} plays {now}" if now else
+                     "Removed the hand range of motion") + "".join(f"; {n}" for n in notes)
         self.report({"INFO"}, st.status)
         return {"FINISHED"}
 

@@ -29,7 +29,9 @@ from . import expression_ui as XU
 from . import materials
 from . import meshio as MIO
 from . import rig
+from . import texture_marks as TM
 from . import texture_transfer as TT
+from .look import own_material
 from ..core import texture as T
 from ..core import wrinkles as W
 
@@ -38,13 +40,12 @@ PROP_SCULPT = "mfb_wrinkle_sculpt"      # sculpt object: {"expression", "levels"
 PROP_ARM = "mfb_wrinkle_armature"       # sculpt object: the character's armature
 PROP_POSED = "mfb_wrinkle_posed"        # sculpt object: the head's LOD 0 points in the pose, world space, flattened
 PROP_BAKED = "mfb_wrinkle_baked"        # sculpt object: {texture: [image it baked over, image it made]}
-PROP_ORIGINAL = "mfb_wrinkle_original"  # image node: the name of the image it had before the first bake
+PROP_ORIGINAL = TM.WRINKLES             # image node: the name of the image it had before the first bake
 LAYER = re.compile(r"\w+_(?:wm|cm)\d+_(?:normal|color)")
 REACH_MM = 3.0                          # how far the bake looks for the sculpt's surface from the head's
 
 
-class Refused(Exception):
-    """Nothing was changed."""
+Refused = TT.Refused
 
 
 # --------------------------------------------------------------------------- the head material
@@ -168,6 +169,8 @@ def sculpt(context, arm) -> tuple[bpy.types.Object, dict]:
     head = XU._head_mesh(arm)
     if head is None:
         raise Refused(f"{arm.name} has no head LOD 0 mesh")
+    if TM.preview_problem(head.active_material):
+        raise Refused(TM.preview_problem(head.active_material))
     layers = layer_nodes(head.active_material)
     if not layers:
         raise Refused(f"{head.name}'s material has no wrinkle textures: assemble the character with Materials on "
@@ -223,7 +226,8 @@ def _bake_normals(state, target, source, size: int, reach: float) -> np.ndarray:
     source.select_set(True)
     target.select_set(True)
     layer.objects.active = target
-    r = bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", use_selected_to_active=True, use_cage=False,
+    r = bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", **TT.SWIZZLE,
+                            use_selected_to_active=True, use_cage=False,
                             cage_extrusion=reach, max_ray_distance=2.0 * reach, margin=0, use_clear=False,
                             target="IMAGE_TEXTURES", save_mode="INTERNAL")
     if r != {"FINISHED"}:
@@ -251,6 +255,8 @@ def bake(context, obj) -> list[str]:
         raise Refused(f"{arm.name}'s head no longer has the vertices it had when {obj.name} was made: "
                       f"Sculpt Wrinkles again")
     mat = head.active_material
+    if TM.preview_problem(mat):
+        raise Refused(TM.preview_problem(mat))
     layers = layer_nodes(mat)
     wanted = {t: r for t, r in W.driven(dict(zip(record["maps"], record["values"]))).items()
               if t in layers and (W.is_normal(t) or st.colour)}
@@ -267,6 +273,8 @@ def bake(context, obj) -> list[str]:
     if not masks:
         raise Refused(f"The masks of {record['expression']}'s wrinkle maps aren't in {mat.name}: they come with the "
                       f"textures (head_wm1_msk_01...)")
+    for t in masks:
+        TM.settle(layers[t])
     if context.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
     size = (max(layers[t].image.size[0] for t in masks) if st.size == "TEXTURE" else int(st.size))
@@ -310,21 +318,21 @@ def bake(context, obj) -> list[str]:
             else:
                 base = T.srgb_to_linear(px[..., :3]) if _srgb(img) else px[..., :3]
                 rgb, moved = W.bake_colour(base, _resample(darken, h, w), weight)
-                if _srgb(img):
+                if _srgb(img) or img.is_float:              # a 16-bit one is read as linear
                     rgb = T.linear_to_srgb(rgb)
-            out = bpy.data.images.new(f"{t}_wrinkles", w, h, alpha=True)
-            out.colorspace_settings.name = img.colorspace_settings.name
-            out.pixels.foreach_set(np.concatenate([rgb, px[..., 3:4]], axis=2).ravel())
-            where = TT._save(out)
+            space = img.colorspace_settings.name if not img.is_float else "Non-Color" if W.is_normal(t) else "sRGB"
+            out, where = TT.new_texture(f"{t}_wrinkles", np.concatenate([rgb, px[..., 3:4]], axis=2), space,
+                                        img.is_float)
             made.append((node, img, out, f"{t}: {100.0 * float((weight > 0).mean()):.0f}% of it may change, "
                                     f"by up to {moved * 255:.0f}/255, saved {where}"))
     finally:
         state.close()
     record_baked = dict(obj.get(PROP_BAKED, {}))
     for node, base, out, _ in made:
-        if PROP_ORIGINAL not in node:
+        if not TM.bake_mark(node):          # the first bake, or the first since the user put another image there
             node[PROP_ORIGINAL] = node.image.name
-        base.use_fake_user = True           # no node uses it now: kept for Restore and the next bake of this sculpt
+            TM.keep(node.image)
+        TM.keep(base)                       # no node uses it now: kept for Restore and the next bake of this sculpt
         node.image = out
         record_baked[node.label] = [base.name, out.name]
     obj[PROP_BAKED] = record_baked
@@ -333,9 +341,11 @@ def bake(context, obj) -> list[str]:
 
 
 def restore(mat) -> int:
-    """Give every wrinkle texture node of the material its image from before the first bake. How many."""
+    """Give every wrinkle texture node of the material its image from before the first bake; a neck match
+    stays. How many."""
     count = 0
     for node in layer_nodes(mat).values():
+        TM.settle(node)
         name = node.get(PROP_ORIGINAL)
         if name and name in bpy.data.images:
             node.image = bpy.data.images[name]
@@ -402,10 +412,14 @@ class MFB_OT_wrinkle_restore(bpy.types.Operator):
     def poll(cls, context):
         arm = XU._arm(context)
         head = arm and XU._head_mesh(arm)
-        return bool(head) and any(PROP_ORIGINAL in n for n in layer_nodes(head.active_material).values())
+        return bool(head) and any(PROP_ORIGINAL in n for n in layer_nodes(own_material(head)).values())
 
     def execute(self, context):
-        n = restore(XU._head_mesh(XU._arm(context)).active_material)
+        try:
+            n = restore(own_material(XU._head_mesh(XU._arm(context))))
+        except Refused as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
         _st(context).status = f"Restored {n} wrinkle maps"
         self.report({"INFO"}, _st(context).status)
         return {"FINISHED"}

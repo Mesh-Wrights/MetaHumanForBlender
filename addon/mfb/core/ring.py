@@ -41,7 +41,8 @@ FREE = 1.25                 # the base segment is free finger where it is at mos
 FREE_STEPS = 20             # ... looked at in this many steps
 TIP_END = 0.75              # a ring's middle goes up to this share of the tip segment: past it, the fingertip rounds
 TIP_ROOM = 0.95             # ... and rings may reach up to this share of it
-EDGE_SAMPLES = 3            # points taken along each edge of a ring, between its ends, to see its inside closely
+LOOKS = 5 * HOLE_BINS       # directions a ring's inside is looked for in, however few edges it has
+CENTRINGS = 30              # at most this many steps to the middle of its hole
 HAND = ("hand", "index_01", "middle_01", "pinky_01")      # the joints the back of the hand is found from
 
 
@@ -250,54 +251,83 @@ class RingShape:
     width: float            # along the axis
 
 
-def _samples(points, edges) -> np.ndarray:
-    """The points, and points along each edge between its ends."""
-    points = np.asarray(points, np.float64)
-    out = [points]
-    if len(edges):
-        a, b = points[edges[:, 0]], points[edges[:, 1]]
-        for k in range(1, EDGE_SAMPLES + 1):
-            t = k / (EDGE_SAMPLES + 1)
-            out.append(a + (b - a) * t)
-    return np.concatenate(out)
+def _crossings(a, b) -> tuple[np.ndarray, np.ndarray]:
+    """Where the edges from `a` to `b` (E, 2) cross the LOOKS directions out of the origin: (the direction of each
+    crossing, its distance). A long edge near the origin crosses many, a short one far away none."""
+    step = 2.0 * np.pi / LOOKS
+    start = np.arctan2(a[:, 1], a[:, 0]) + np.pi
+    sweep = (np.arctan2(b[:, 1], b[:, 0]) + np.pi - start + np.pi) % (2.0 * np.pi) - np.pi     # the short way round
+    first = np.ceil(np.minimum(start, start + sweep) / step - 0.5).astype(np.int64)
+    last = np.floor(np.maximum(start, start + sweep) / step - 0.5).astype(np.int64)
+    count = np.maximum(last - first + 1, 0)
+    edge = np.repeat(np.arange(len(a)), count)
+    look = first[edge] + np.arange(len(edge)) - np.repeat(np.cumsum(count) - count, count)
+    angle = (look + 0.5) * step - np.pi
+    u = np.column_stack([np.cos(angle), np.sin(angle)])
+    a, b = a[edge], b[edge]
+    side_a, side_b = u[:, 0] * a[:, 1] - u[:, 1] * a[:, 0], u[:, 0] * b[:, 1] - u[:, 1] * b[:, 0]
+    apart = side_a - side_b
+    t = np.clip(side_a / np.where(apart == 0.0, 1.0, apart), 0.0, 1.0)
+    return look % LOOKS, np.einsum("ij,ij->i", a + (b - a) * t[:, None], u)
 
 
-def _hole(flat) -> tuple[np.ndarray, float, float] | None:
-    """(middle, inner radius, outer radius) of the hole in 2D points around their box's middle, or None when they
-    don't go all the way round it."""
+def _nearest(a, b) -> float:
+    """How near the edges from `a` to `b` (E, 2) come to the origin."""
+    ab = b - a
+    n = np.einsum("ij,ij->i", ab, ab)
+    t = np.clip(-np.einsum("ij,ij->i", a, ab) / np.where(n > 0.0, n, 1.0), 0.0, 1.0)
+    near = a + ab * t[:, None]
+    return float(np.hypot(near[:, 0], near[:, 1]).min(initial=np.inf))
+
+
+def _hole(flat, edges) -> tuple[np.ndarray, float, float] | None:
+    """(middle, inner radius, outer radius) of the hole in a ring seen along its axis, its points `flat` (V, 2) and
+    `edges`, or None when they don't go all the way round it."""
     c = (flat.min(axis=0) + flat.max(axis=0)) / 2.0
-    for _ in range(4):
+    size = float(np.ptp(flat, axis=0).max())
+    for step in range(CENTRINGS + 1):
         rel = flat - c
         r = np.hypot(rel[:, 0], rel[:, 1])
-        bins = ((np.arctan2(rel[:, 1], rel[:, 0]) + np.pi) / (2.0 * np.pi) * HOLE_BINS).astype(np.int64) % HOLE_BINS
-        if len(np.unique(bins)) < HOLE_BINS:
+        look = ((np.arctan2(rel[:, 1], rel[:, 0]) + np.pi) / (2.0 * np.pi) * LOOKS).astype(np.int64) % LOOKS
+        a, b = rel[edges[:, 0]], rel[edges[:, 1]]
+        crossed, far = _crossings(a, b)
+        inside = np.full(LOOKS, np.inf)                      # the nearest point in each direction
+        np.minimum.at(inside, look, r)
+        np.minimum.at(inside, crossed, far)
+        seen = np.flatnonzero(np.isfinite(inside))
+        if len(np.unique(seen * HOLE_BINS // LOOKS)) < HOLE_BINS:
             return None
-        order = np.lexsort((r, bins))
-        first = order[np.r_[True, bins[order][1:] != bins[order][:-1]]]      # the nearest point in each direction
-        x, y = flat[first, 0], flat[first, 1]                                # a circle through them (least squares)
+        angle = (seen + 0.5) * 2.0 * np.pi / LOOKS - np.pi
+        x, y = inside[seen] * np.cos(angle), inside[seen] * np.sin(angle)    # a circle through them (least squares)
         m = np.column_stack([x, y, np.ones_like(x)])
         sol, *_ = np.linalg.lstsq(m, x * x + y * y, rcond=None)
-        new = np.array([sol[0] / 2.0, sol[1] / 2.0])
-        if not np.isfinite(new).all():
+        off = np.array([sol[0] / 2.0, sol[1] / 2.0])
+        if not np.isfinite(off).all():
             return None
-        c = new
-    rel = flat - c
-    r = np.hypot(rel[:, 0], rel[:, 1])
-    bins = ((np.arctan2(rel[:, 1], rel[:, 0]) + np.pi) / (2.0 * np.pi) * HOLE_BINS).astype(np.int64) % HOLE_BINS
-    if len(np.unique(bins)) < HOLE_BINS:
-        return None
-    return c, float(r.min()), float(r.max())
+        if step == CENTRINGS or np.hypot(*off) <= 1e-7 * size:
+            break
+        c = c + off
+    return c, min(float(r.min()), _nearest(a, b)), float(r.max())
 
 
-def ring_shape(points, edges=()) -> RingShape | None:
-    """How a ring mesh is made, from its vertices (V, 3) and edges (E, 2) in its own space; None when it has no hole
-    to go on a finger. The axis is the one, of its main directions and its own X, Y and Z, with the widest hole for
-    its size."""
+def _covered(flat, tris, c) -> bool:
+    """Whether a face lies over the point `c` of a mesh seen along an axis: a cap, or a solid mesh, not a hole."""
+    p = flat[tris] - c
+    side = np.stack([p[:, i, 0] * p[:, j, 1] - p[:, i, 1] * p[:, j, 0] for i, j in ((0, 1), (1, 2), (2, 0))], axis=1)
+    area = side.sum(axis=1)
+    solid = np.abs(area) > 1e-9 * max(float(np.ptp(flat, axis=0).max()), 1e-30) ** 2
+    return bool((solid & ((side >= 0.0).all(axis=1) | (side <= 0.0).all(axis=1))).any())
+
+
+def ring_shape(points, edges=(), tris=()) -> RingShape | None:
+    """How a ring mesh is made, from its vertices (V, 3), edges (E, 2) and triangles (T, 3) in its own space; None when
+    it has no hole to go on a finger, or a face lies over it. The axis is the one, of its main directions and its own
+    X, Y and Z, with the widest hole for its size."""
     points = np.asarray(points, np.float64)
     edges = np.asarray(edges, np.int64).reshape(-1, 2)
     if len(points) < 3:
         return None
-    samples = _samples(points, edges)
+    tris = np.asarray(tris, np.int64).reshape(-1, 3)
     centred = points - points.mean(axis=0)
     _, vecs = np.linalg.eigh(centred.T @ centred)
     best = None
@@ -305,9 +335,9 @@ def ring_shape(points, edges=()) -> RingShape | None:
         axis = _unit(axis)
         e1 = _across(axis)
         e2 = np.cross(axis, e1)
-        flat = samples @ np.column_stack([e1, e2])
-        hole = _hole(flat)
-        if hole is None or hole[2] <= 0:
+        flat = points @ np.column_stack([e1, e2])
+        hole = _hole(flat, edges)
+        if hole is None or hole[2] <= 0 or _covered(flat, tris, hole[0]):
             continue
         score = hole[1] / hole[2]
         if best is None or score > best[0] + 1e-9:

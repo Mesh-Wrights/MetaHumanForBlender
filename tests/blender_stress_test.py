@@ -2,6 +2,8 @@
 
 blender -b --factory-startup --python tests/blender_stress_test.py -- <template.dna> <SKM_Body.dna> <out_dir>
 """
+import copy
+import json
 import sys
 import tempfile
 import traceback
@@ -18,7 +20,7 @@ from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
 from mfb.blender import expression_ui as XU, pose_ui, rig, stress_test as ST  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble  # noqa: E402
-from mfb.core import expression as X, stress as S  # noqa: E402
+from mfb.core import dna_edit as E, expression as X, stress as S  # noqa: E402
 from mfb.core.skeleton import local_matrices, world_matrices  # noqa: E402
 
 head_path, body_path, out = sys.argv[sys.argv.index("--") + 1:][:3]
@@ -211,14 +213,39 @@ try:
           and not any(n.startswith(("calf_", "thigh_")) for n in arm_poses), f"{err} {arm_poses[:5]}")
     check("Both: the face is tested too", "face and body poses" in st.status, st.status)
     name = next(n for n in arm_poses if n.startswith("lowerarm_l"))
-    pick(name, "body")
     pb = body_arm.pose.bones["lowerarm_l"]
-    q = pb.rotation_quaternion
-    check("a joint pose shown: its driver joint turned, the body coloured", pb.rotation_mode == "QUATERNION"
-          and abs(q.w) < 0.999 and painted(body) > 0 and owned(head) is None, f"{st.status} {tuple(q)}")
+    mode = pb.rotation_mode
+    pick(name, "body")
+    q = pb.matrix_basis.to_quaternion()
+    check("a joint pose shown: its driver joint turned, the body coloured", abs(q.w) < 0.999 and painted(body) > 0
+          and owned(head) is None, f"{st.status} {tuple(q)}")
+    check("... in the rotation mode the joint had, so its keys play on", pb.rotation_mode == mode, pb.rotation_mode)
     bpy.ops.mfb.stress_rest()
     check("Rest Pose: the driver joint back at rest, the body's colours gone",
-          np.allclose(tuple(pb.rotation_quaternion), (1, 0, 0, 0)) and owned(body) is None)
+          np.allclose(np.array(pb.matrix_basis.to_3x3()), np.eye(3), atol=1e-6) and owned(body) is None)
+
+    # --- the DNA changes before a line is clicked: the pose is found by name, not by number
+    tested, count = pose_ui.working_dna(body_arm, "body"), len(bdna.definition.raw_control_names)
+    changed = copy.deepcopy(tested)
+    joints = [n for n in changed.definition.joint_names
+              if f"{n}.qx" not in changed.definition.raw_control_names and n in body_arm.pose.bones][:2]
+    E.ensure_quat_raw_controls(changed, joints[0])                      # as Hand Corrective Poses does
+    pose_ui.replace_dna(body_arm, "body", changed)
+    pick(name, "body")
+    q = pb.matrix_basis.to_quaternion()
+    check("driver joints added since the test: a line still shows its own pose", abs(q.w) < 0.999
+          and len(changed.definition.raw_control_names) == count + 4, st.status)
+    bpy.ops.mfb.stress_rest()
+    st.results[st.results.find(name)].raw = json.dumps(
+        [[f"{joints[0]}.q{c}", v] for c, v in zip("xyzw", (.5, 0, 0, .866))])
+    other = copy.deepcopy(tested)                   # the version before, with another joint added in its place
+    E.ensure_quat_raw_controls(other, joints[1])
+    pose_ui.replace_dna(body_arm, "body", other)
+    turned = body_arm.pose.bones[joints[1]]
+    pick(name, "body")
+    check("... a joint the DNA has no more: refused, no other joint turned in its place", "run it again" in st.status
+          and np.allclose(np.array(turned.matrix_basis.to_3x3()), np.eye(3), atol=1e-6), st.status)
+    pose_ui.replace_dna(body_arm, "body", tested)
 except Exception:
     traceback.print_exc()
     results.append(False)

@@ -157,6 +157,31 @@ try:
           D.names_in(big, names, on_read=reads.append) == {b"head_edit_5.dna"} and len(reads) >= 3
           and reads == sorted(reads), len(reads))
 
+    # --- letters beyond ASCII: Windows takes É and é for one file name, so a .blend with either uses it
+    other = root / "other_letters"
+    for name in ("\u00c9mile_edit.dna", "\u0410\u043d\u043d\u0430_edit.dna", "\u0130pek_edit.dna", "Zo\u00eb_edit.dna"):
+        write(other / name, b"DNA" + name.encode("utf-8"))
+    write(other / "Scene.blend", blend_bytes("C:/p/\u00e9mile_edit.dna", "//\u0430\u041d\u041d\u0410_EDIT.dna",
+                                             "D:/x/\u0130pek_edit.dna"))
+    res = D.scan(other)
+    check("names with letters beyond ASCII, in another case or the same, are in use", all(
+        status(res, n) == D.IN_USE for n in ("\u00c9mile_edit.dna", "\u0410\u043d\u043d\u0430_edit.dna",
+                                             "\u0130pek_edit.dna")), ascii({f.name: f.status for f in res.files}))
+    check("one no .blend file names is still unused", status(res, "Zo\u00eb_edit.dna") == D.UNUSED_STATUS)
+
+    capitals = ("head_edit.dna", "Zo\u00e9_edit.dna", "\u00c9lo\u00efse_edit.dna", "\u00c7A_edit_2.dna",
+                "\u00dcmit_edit.dna", "\u041c\u0410\u0428\u0410_edit.dna")
+    for used in (True, False):
+        there = root / f"capitals_{used}"
+        for name in capitals:
+            write(there / name, b"DNA" + name.encode("utf-8"))
+        write(there / "Scene.blend", blend_bytes(*(f"C:/p/{n}" for n in capitals) if used else ("nothing",)))
+        res = D.scan(there)
+        moved = {m[0] for m in D.move_unused(res).moved}
+        check(f"capitals beyond A-Z, {'in a .blend: in use, not moved' if used else 'in no .blend: not used, moved'}",
+              all(status(res, n) == (D.IN_USE if used else D.UNUSED_STATUS) and (there / n).exists() == used
+                  for n in capitals) and moved == (set() if used else set(capitals)), ascii(moved))
+
     # --- the scan a step at a time
     sc = D.Scanner(folder)
     steps, fractions = 0, []

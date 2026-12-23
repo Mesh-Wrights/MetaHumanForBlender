@@ -52,7 +52,9 @@ What the settings do:
   for convex ones, blue for micro detail. Creases make red brighter, ridges make green brighter, and
   blue stays. A grey (single-channel) cavity map gets darker in the creases instead. The bake tells
   which kind your map is and says so.
-- **Base colour:** only where you painted. Painting at half strength mixes half way.
+- **Base colour:** only where you painted. Painting at half strength mixes half way. Nail polish from
+  [Nails and Palms](nails-and-palms.md) stays on top of the paint.
+- A 16-bit texture gives a 16-bit result, so soft detail doesn't show steps.
 - Each bake makes new images (`Body_Normal_hands.png`...) in the `textures` folder, and the body
   material shows them in place of the originals. The original files are never overwritten.
 - Sculpt or paint more and click **Bake** again: the bake replaces the last one of that copy, it
@@ -69,7 +71,9 @@ the character's body textures:
 - `Body_Normal_hands.png` over the body normal map. Keep **Compression Settings** on **Normalmap**.
 - `Body_Cavity_hands.png` over the body cavity map. Keep **Compression Settings** on **Masks** and
   **sRGB** off.
-- `Body_Basecolor_hands.png` (if you painted) over the body base colour.
+- `Body_Basecolor_hands.png` (if you painted) over the body base colour. With Nails and Palms on, use
+  the texture it made instead (`<material>_nails_basecolor.png`, the newest one): it has the hand paint
+  and the nails.
 
 How much the cavity map shows depends on the body material. MetaHuman's skin material reads it
 through **Use Cavity**, and its **Concavity** and **Convexity** settings set how much it changes the
@@ -81,8 +85,10 @@ there, the normal map and the base colour carry the detail.
 - **The detail is static.** It shows the same in every pose. The body has no wrinkle maps that
   switch on as the hand moves (the head has them), so creases that deepen when the hand closes would
   need a custom material in Unreal.
-- **Body animation doesn't go to Unreal yet.** You can pose the hands in Blender to look at the
-  detail, but Export to Unreal sends no body animation: animate the body in Unreal.
+- **Neck Seam Match and Nails and Palms go together with Hand Detail**, in any order. Each can be done
+  again, or restored, and what the others did stays.
+- **Turn Unreal Look off first.** Its preview material goes when you turn it off, so Hand Detail doesn't
+  change it.
 - The copy is made from LOD 0. Lower LODs share the body's textures, so they get the detail too.
 - The feet, arms and the rest of the body aren't covered yet.
 
@@ -106,6 +112,8 @@ there, the normal map and the base colour carry the detail.
   Turn **Cavity** off to hide the note.
 - **"The paint isn't baked: … has no base colour texture".** The body material has no base colour
   texture to paint on. Assemble with **Materials** on and its textures folder.
+- **"… its nails and palms were painted by an older version of the add-on".** Click **Apply** under
+  Nails and Palms once more. The bake can then put the hand paint under the nails.
 - **The detail looks inside out in Unreal.** Set **Green Channel** to the other way and bake again.
 - **The detail is too faint or too strong.** Change **Strength** and bake again. A larger **Bake
   Size**, or a higher **Detail Level**, keeps finer detail.

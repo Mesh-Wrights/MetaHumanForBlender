@@ -129,9 +129,12 @@ def shapes_at_lod(dna: DNA, mesh_index: int, lod: int = 0) -> dict[int, np.ndarr
     return out
 
 
-def set_target_delta(dna: DNA, mesh_index: int, channel: int, dense: np.ndarray, eps: float = 1e-5) -> None:
-    """Store a dense delta as a sparse target (creating or removing the target as needed)."""
+def set_target_delta(dna: DNA, mesh_index: int, channel: int, dense: np.ndarray, eps: float | None = None) -> None:
+    """Store a dense delta as a sparse target (creating or removing the target as needed). A vertex that moves `eps`
+    or less, in the DNA's units, is left out: a ten-thousandth of a millimetre by default."""
     m = dna.meshes[mesh_index]
+    if eps is None:
+        eps = 1e-7 if dna.descriptor.translation_unit == "m" else 1e-5
     idx = np.nonzero(np.abs(dense).max(axis=1) > eps)[0].astype(np.uint32)
     for k, t in enumerate(m.blend_shapes):
         if t.channel == channel:
@@ -178,13 +181,19 @@ def ensure_channel(dna: DNA, control: int, name: str) -> int:
 
 
 def skinning_linear(weights: list[np.ndarray], joints: list[np.ndarray], joint_linear: np.ndarray) -> np.ndarray:
-    """(P, 3, 3): per-vertex blend of joint 3x3 pose-from-rest matrices (joint_linear[j])."""
+    """(P, 3, 3): per-vertex blend of joint 3x3 pose-from-rest matrices (joint_linear[j]), by each vertex's share of
+    its total weight, as an Armature modifier does. The identity for a vertex with no weight: no joint moves it."""
     P = len(weights)
     k = max((len(w) for w in weights), default=0)
     W = np.zeros((P, k), np.float64); J = np.zeros((P, k), np.intp)
     for v, (w, j) in enumerate(zip(weights, joints)):
         W[v, :len(w)] = w; J[v, :len(j)] = j
-    return np.einsum("pk,pkij->pij", W, joint_linear[J])
+    total = W.sum(axis=1)
+    skinned = total > 1e-9
+    W[skinned] /= total[skinned, None]
+    out = np.einsum("pk,pkij->pij", W, joint_linear[J])
+    out[~skinned] = np.eye(3)
+    return out
 
 
 def corrective_delta(posed_delta: np.ndarray, skin_linear: np.ndarray) -> np.ndarray:
@@ -268,8 +277,11 @@ def pose_name(graph, pose) -> str:
 
 
 def propagate(dna: DNA, graph, control: int, mesh_index: int, rest_delta: np.ndarray, *, mode: str = "KEEP",
-              strength: float = 1.0, locked: set[int] | None = None) -> list[int]:
-    """Push an expression edit into its downstream correctives.
+              strength: float = 1.0, locked: set[int] | None = None,
+              joint_delta: dict[int, np.ndarray] | None = None) -> list[int]:
+    """Push an expression edit into its downstream correctives: its shape, and what it changed in the joints the
+    expression moves (`joint_delta`, {joint: 9 values}). RigLogic adds up both, so a corrective that takes the same
+    share of both back leaves its pose exactly as before.
 
     KEEP: change each corrective firing in a pose the edited expression fires in by its share (keep_shares), so each
     corrective's own pose looks as before. A pose where two of them fire with no corrective of their own can't be
@@ -278,14 +290,62 @@ def propagate(dna: DNA, graph, control: int, mesh_index: int, rest_delta: np.nda
     if mode != "KEEP" or strength == 0:
         return []
     changed = []
-    for c, share in keep_shares(graph, control, strength, locked).items():
-        if abs(share) < 1e-9:
-            continue
+    shares = {c: s for c, s in keep_shares(graph, control, strength, locked).items() if abs(s) >= 1e-9}
+    for c, share in shares.items():
         ch = ensure_channel(dna, c, graph[c].name)
         cur = target_delta(dna, mesh_index, ch)
         set_target_delta(dna, mesh_index, ch, cur + share * rest_delta)
         changed.append(c)
+    add_joint_columns(dna, joint_delta or {}, shares)
     return changed
+
+
+def joint_change(before: dict[int, np.ndarray], after: dict[int, np.ndarray]) -> dict[int, np.ndarray]:
+    """What changed from one joint column (dna_edit.joint_column) to another: {joint: 9 values}, the changed only."""
+    zero = np.zeros(E.ATTRS, np.float32)
+    delta = {j: np.asarray(after.get(j, zero)) - np.asarray(before.get(j, zero)) for j in set(before) | set(after)}
+    return {j: v for j, v in sorted(delta.items()) if np.any(v)}
+
+
+def add_joint_columns(dna: DNA, delta: dict[int, np.ndarray], factors: dict[int, float],
+                      tolerance: float = 1e-6) -> None:
+    """Add to what each control of `factors` ({control: factor}) does to the joints its factor x `delta` ({joint: 9
+    values}). As dna_edit.set_joint_column on each, but all at once: jawOpen moves 670 joints and has 157
+    correctives."""
+    if not delta or not factors:
+        return
+    joints = len(dna.definition.joint_names)
+    todo = np.zeros(joints * E.ATTRS, np.float32)
+    for j, v in delta.items():
+        todo[j * E.ATTRS:(j + 1) * E.ATTRS] = v
+    rows = {int(a) for g in dna.behavior.joint_groups for a in g.output_indices}
+    if not rows.issuperset(np.flatnonzero(todo).tolist()):          # a joint attribute nothing moves yet needs a row
+        for c, factor in factors.items():
+            column = E.joint_column(dna, c)
+            for j, v in delta.items():
+                add = np.float32(factor) * np.asarray(v, np.float32)
+                column[j] = column.get(j, np.zeros(E.ATTRS, np.float32)) + add
+            E.set_joint_column(dna, c, column)
+        return
+    controls, share = np.array(list(factors), np.int64), np.array(list(factors.values()), np.float32)
+    for g in reversed(dna.behavior.joint_groups):                   # of two rows for one attribute, the last counts
+        out = g.output_indices.astype(np.int64)
+        at = np.flatnonzero(todo[out])
+        if not len(at):
+            continue
+        new = controls[~np.isin(controls, g.input_indices)]
+        if len(new):
+            g.input_indices = np.append(g.input_indices, new).astype(np.uint16)
+            g.values = np.concatenate([g.values, np.zeros((len(out), len(new)), np.float32)], axis=1)
+        where = {int(c): k for k, c in reversed(list(enumerate(g.input_indices)))}
+        cols = np.array([where[int(c)] for c in controls], np.intp)
+        moved = g.values[np.ix_(at, cols)] + todo[out[at], None] * share[None, :]
+        moved[np.abs(moved) < tolerance] = 0.0
+        g.values[np.ix_(at, cols)] = moved
+        todo[out[at]] = 0.0
+        keep = np.ones(len(g.input_indices), bool)
+        keep[cols] = np.any(g.values[:, cols], axis=0)
+        g.input_indices, g.values = g.input_indices[keep], g.values[:, keep]
 
 
 # --------------------------------------------------------------------------- neutral, joints, LODs

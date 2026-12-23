@@ -52,8 +52,15 @@ controls are keyed on the armature's action: they pause until you **Remove** the
 
 ## Things to keep in mind
 
-- **Body animation doesn't reach Unreal yet.** The hand animation is for checking in Blender.
-  [Export to Unreal](export-to-unreal.md) doesn't send it.
+- **It is for checking, not for keeping.** It plays in an action of its own, which **Remove** deletes.
+  Tools that add keys to the character's animation, such as Import Animation, Retarget, **Key Face** and
+  **Apply and Key**, ask you to click **Remove** first.
+- **Keys you changed or added yourself are kept.** If you edited that action, **Remove** and **Make
+  Again** leave it in the file and name it. The character plays your own animation again.
+- **An action you gave the character since stays.** If it plays another action when you click
+  **Remove**, it keeps playing that one, and the action it played before is kept and named.
+- **The wrist needs the joints free.** With [Body Animation Controls](body-animation-controls.md) on,
+  turn **Wrist** off, or bake and remove the controls first.
 - **The push is far back.** A MetaHuman's corrective for the bent-back knuckle is made at 90°, so the
   animation goes that far. That is further than most hands bend.
 - **A corrective you make in the [Pose Editor](pose-editor.md)** for a hand or finger joint is picked

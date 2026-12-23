@@ -35,7 +35,9 @@ For every vertex of the head, and of the other selected head meshes:
 - it drops weights of zero;
 - it scales the rest so they add up to 1.
 
-Vertex groups that aren't named after a joint are ignored. Body meshes are never changed here.
+Vertex groups that aren't named after a joint are ignored. A weight on a bone added with Extra Bones, which
+the DNA can't have, goes to the joint its chain hangs from. A vertex with no weight on any joint keeps the
+DNA's; the status line counts them. Body meshes are never changed here.
 
 ## Afterwards
 

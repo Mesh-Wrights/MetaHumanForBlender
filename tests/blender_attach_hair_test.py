@@ -299,6 +299,31 @@ check("Detach the rest", run("groom_detach", [beard, chest]) == {"FINISHED"})
 check("Rest Position off again on both skins", not head.add_rest_position_attribute
       and not body.add_rest_position_attribute)
 
+# --- what the hair had before, under another name now, or gone
+old_parent = bpy.data.objects.new("Stand", None)
+old_skin = bpy.data.objects.new("Cap", head.data.copy())
+for o in (old_parent, old_skin):
+    scene.collection.objects.link(o)
+chest.parent, chest.data.surface = old_parent, old_skin
+check("Attach hair that has a parent and a surface", run("groom_attach", [chest, arm], skin="HEAD") == {"FINISHED"}
+      and chest.parent == head and chest.data.surface == head)
+old_parent.name, old_skin.name = "Stand renamed", "Cap renamed"
+check("renamed since: Detach gives both back", run("groom_detach", [chest]) == {"FINISHED"}
+      and chest.parent == old_parent and chest.data.surface == old_skin, (chest.parent, chest.data.surface))
+run("groom_attach", [chest, arm], skin="HEAD")
+kept = chest[A.PROP_ATTACH].to_dict()
+chest[A.PROP_ATTACH] = {k: v for k, v in kept.items() if not k.endswith("_ob")}
+check("attached in a file from before (names only): both back too", run("groom_detach", [chest]) == {"FINISHED"}
+      and chest.parent == old_parent and chest.data.surface == old_skin)
+run("groom_attach", [chest, arm], skin="HEAD")
+bpy.data.objects.remove(old_skin)
+select([old_parent])
+bpy.ops.object.delete()
+notes = []
+check("deleted since: Detach says so, and leaves the hair without", A.detach([chest], notes) == 1 and len(notes) == 1
+      and "Stand renamed" in notes[0] and "Cap renamed" in notes[0] and chest.parent is None
+      and chest.data.surface is None, notes)
+
 # =========================================================================== 2. a head with blend shapes
 if template and Path(template).exists():
     res2 = assemble(AssembleOptions(head_dna=template, name="BS", materials=False))

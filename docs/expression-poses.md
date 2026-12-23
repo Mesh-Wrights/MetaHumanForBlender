@@ -119,10 +119,11 @@ table is built once per topology.
 
 ## Switch off, fade or remove a sculpt later: Edit Layers
 
-Each **Apply Sculpt**, **Apply From Mesh**, **Mirror** and **Apply Collection** adds a layer to the
-**Edit Layers** list under the expression tools, named after the expression (*jawOpen*, or
-*jawOpen and 2 more* for several) and dated. A layer holds what that edit changed: the
-expression's shape and the combination shapes Keep Combinations changed with it.
+Each **Apply Sculpt**, **Apply From Mesh**, **Mirror**, **Apply Collection** and
+[**Transfer**](#copy-expressions-to-another-metahuman) adds a layer to the **Edit Layers** list
+under the expression tools, named after the expression (*jawOpen*, or *jawOpen and 2 more* for
+several) and dated. A layer holds what that edit changed: the expression's shape, the joint
+movement a Transfer copied, and the combination shapes Keep Combinations changed with it.
 
 - **The tick box** switches a layer on or off; **Strength** makes it weaker (0.5 is half) or
   stronger (up to 2).
@@ -167,8 +168,10 @@ same place on every face. Assemble both in the scene.
    - **As Is** copies the movement as it is, millimetre for millimetre.
 4. Set a **Strength**: 1 copies the whole fitted movement, 0.5 half of it, up to 2.
 5. Leave **Copy Joints** on to give this face the source's joint movement for each expression,
-   its translations scaled to this face's size, with the shape making up the rest. Off, this face's
-   joints stay as they are and the shape makes up the whole difference.
+   its translations scaled to this face's size, with the shape making up the rest. **Keep
+   Combinations** then takes the change in the joints out of the combinations too, so combined
+   poses look the same as before. Off, this face's joints stay as they are and the shape makes up
+   the whole difference.
 6. Select an expression and click **Transfer**, or click **Transfer All Changed** to copy every
    expression and combination shape of the source whose shape differs from the DNA it was
    assembled from.
@@ -272,8 +275,11 @@ How a bake changes the textures:
 - Sculpt more and click **Bake** again: the bake replaces the last one of that copy, it doesn't add
   the earlier detail twice. The face can be in any pose then: the bake uses the pose the copy was
   made in.
+- A 16-bit texture gives a 16-bit result, so soft detail doesn't show steps.
 - **Restore Wrinkle Maps** puts the original textures back in the material. The baked files stay
   on disk.
+- [Neck Seam Match](neutral-pose.md#match-the-head-and-body-textures-at-the-neck) can be used before
+  or after a bake. Each can be done again, or restored, and the other's change stays.
 
 Wrinkle maps only show at LOD 0 and 1, in Unreal and in the [game LOD preview](#see-the-face-as-the-game-shows-it).
 

@@ -80,8 +80,8 @@ python tests/ci_run_suite.py -- blender -b --factory-startup --python-exit-code 
 #### The full suite
 
 `tests/run_all_tests.ps1` runs every suite, and prints one line per suite with its passes and
-failures. Most suites read Epic's files, which can't be in the repository, so it runs on your own
-machine only. It needs:
+failures, then the suites that failed; it exits with 1 if there are any. Most suites read Epic's
+files, which can't be in the repository, so it runs on your own machine only. It needs:
 
 - **Blender** and **Python** with **NumPy** and **Pillow** (`pip install numpy pillow`).
 - **Unreal Engine** with the MetaHuman plugin (the script points to 5.7), for the archetype DNA files in

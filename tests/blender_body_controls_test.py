@@ -353,6 +353,38 @@ try:
     check("in centimetres, the controls fit the body and the foot follows its control",
           r == {"FINISHED"} and size > 100.0 and (head(arm, "foot_l") - target).length < TOL * 100,
           f"height {size:.0f}, {(head(arm, 'foot_l') - target).length:.2e}")
+
+    # ------------------------------------------------------------------ 7. a location and a scale of the joints' own
+    for label in ("keyed", "set by hand"):
+        mfb.unregister()
+        reset_scene()
+        mfb.register()
+        arm = assemble(AssembleOptions(body_dna=scan.body, name="Own", materials=False,
+                                       blend_shapes=False))["armatures"]["body"]
+        scene = bpy.context.scene
+        scene.frame_start, scene.frame_end = 1, 24
+        pelvis, spine = arm.pose.bones["pelvis"], arm.pose.bones["spine_03"]
+        for frame, x, s in ((1, 0.0, 1.0), (12, 0.1, 1.2), (24, 0.04, 1.1)) if label == "keyed" else ((1, 0.1, 1.2),):
+            pelvis.location, spine.scale = (x, 0.0, 0.0), (s, s, s)
+            if label == "keyed":
+                pelvis.keyframe_insert("location", frame=frame)
+                spine.keyframe_insert("scale", frame=frame)
+        run(bpy.ops.mfb.body_controls_add, armature=arm.name)
+        shown = {}
+        for frame in (1, 12, 24):
+            scene.frame_set(frame)
+            shown[frame] = segments(arm)
+        r = run(bpy.ops.mfb.body_controls_bake, armature=arm.name)
+        gaps = {}
+        for frame, was in shown.items():
+            scene.frame_set(frame)
+            gaps[frame] = np.abs(segments(arm) - was).max()
+        check(f"a location and a scale {label} before the controls don't come back after the bake",
+              r == {"FINISHED"} and max(gaps.values()) < TOL, {f: f"{g:.2e}" for f, g in gaps.items()})
+        fcurves = rig.slot_fcurves(arm.animation_data.action, getattr(arm.animation_data, "action_slot", None))
+        paths = {fc.data_path for fc in fcurves if fc.data_path.endswith((".location", ".scale"))}
+        check("... and only those two get location and scale curves",
+              paths == {'pose.bones["pelvis"].location', 'pose.bones["spine_03"].scale'}, sorted(paths))
 except Exception:
     traceback.print_exc()
     results.append(False)

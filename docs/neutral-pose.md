@@ -47,7 +47,8 @@ Save your .blend file first: your changes go into a working copy of the DNA next
      - **Free**: neither. Your change is applied as it is, and a warning says how far it leaves the
        head off the body.
 
-     A head assembled alone has no seam: leave it on Keep Seam.
+     A head assembled alone has no seam, so nothing holds its neck: a warning says how far the edge moved. If
+     the head goes on a body later, in MetaHuman Creator too, assemble it with that body first.
 5. **Click Apply Neutral.** The status line says how far the face moved and how many LODs and
    joints were updated. If you changed nothing, it only puts the neck seam right where it isn't (the
    files of a MetaHuman can have a tiny gap there), and says so. Edits you made by hand to the
@@ -324,6 +325,9 @@ back.
    eyeballs stay where they are, even with **Eyes and Teeth Follow** on. The list is filled again.
 5. **Click Clear** to take the colours off and put the face back to rest.
 
+After you reopen the .blend file the list is still there, and the panel says it is from before the
+file was opened: check again before you rely on it.
+
 The check reads the DNA, which has your last **Apply Neutral**. Fit Lids changes the neutral only:
 the blink and the other expressions keep their own shapes on top of it, so a blink that gapes
 because the neutral does is fixed too, but one whose own shape gapes needs a
@@ -390,7 +394,10 @@ its body, assembled with its textures.
    takes less and less of the change, and from the band on, none. The texture's own detail (pores,
    paint) stays: each colour channel is made lighter or darker, not painted over. The colours are
    averaged over about 2 cm along the seam, so a detail right at the seam doesn't count.
-5. **Restore** shows the original textures again.
+5. **Restore** shows the original textures again, also after you saved and reopened the file.
+
+Match goes together with Nails and Palms, Hand Detail and the Wrinkle Map Baker, in any order: a new
+Match, or Restore, keeps what they painted and baked.
 
 Match makes a copy of each texture that changes, `<texture>_neck_matched`, saved in a `textures`
 folder next to the .blend (packed into the .blend if it isn't saved yet), and the material shows
@@ -550,8 +557,11 @@ changing its brightness would bend the normals. Roughness and specular maps stay
   from are needed to find the seam, at the same place; or the head or body mesh no longer has the
   vertex count of its file.
 - **"… is a UDIM tile set"** (Neck Seam Match). Match reads one image per material.
-- **"… the image it showed before Neck Seam Match … is gone"**. The original image was deleted from
-  the file. Pick the original in the image node by hand.
+- **"… showed before Neck Seam Match … is gone"**. The original image isn't in the file any more, and
+  its file isn't where it was, nor beside the material's other textures. Put the file back, or pick
+  the original in the image node by hand.
+- **"… is Unreal Look's preview material"**. Click **Simple** in [Unreal Look](unreal-look.md) first:
+  its material goes when you turn it off, and the match or the transfer would go with it.
 - **A faint line is left after Match.** The tone matches at the seam, but the detail can still
   differ (pores, a painted pattern). Try a wider Band, or **Both**. A line in the shading, not the
   colour, comes from the normal maps, which Match doesn't change.

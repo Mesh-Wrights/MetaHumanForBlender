@@ -43,6 +43,7 @@ class Options:
     selected: list | None = None           # Selected Meshes Only: the selected objects
     frame_start: int = -1                  # -1: the scene's
     frame_end: int = -1
+    body_animation: bool | None = None     # Body Animation; None: not known yet, the panel's Check
     chosen: bool = False                   # the rig was picked, not taken as the first by name
 
 
@@ -365,7 +366,7 @@ def _animation(scene, arm, meshes, dnas, opts) -> U.Line:
               "no head mesh in the character FBX" if not head_mesh else "")
     fs = opts.frame_start if opts.frame_start >= 0 else scene.frame_start
     fe = opts.frame_end if opts.frame_end >= 0 else scene.frame_end
-    baked = rig.baked_message(arm) if rig.baked(arm) else ""
+    baked = rig.baked_message(arm) if rig.baked(arm) else export_ue.face_curves_problem(arm)
     keyed = None
     if not reason:
         raw = None
@@ -373,8 +374,9 @@ def _animation(scene, arm, meshes, dnas, opts) -> U.Line:
             d = dnas.get(rig.head_dna_path(arm), 0) if dnas.exists(rig.head_dna_path(arm)) else None
             raw = list(d.definition.raw_control_names) if d is not None and d.definition is not None else None
         keyed = face_keys(arm, raw)
-    return U.animation(reason, fs, fe, keyed, baked,
+    line = U.animation(reason, fs, fe, keyed, baked,
                        scene_range=opts.frame_start < 0 and opts.frame_end < 0)
+    return U.body_animation(line, export_ue.body_animation_problem(arm), opts.body_animation)
 
 
 def _lod(arm, meshes, dnas, opts) -> U.Line:
@@ -462,6 +464,7 @@ def at_export(op, context, arm, selected) -> str:
     opts = Options(character=op.character, animation=op.animation, dna=getattr(op, "dna", True),
                    skeleton=getattr(op, "skeleton", "FULL"), selected=selected,
                    frame_start=op.frame_start, frame_end=op.frame_end,
+                   body_animation=bool(getattr(op, "body_animation", False)),
                    chosen=named or by_selection or picked(context) is arm)
     try:
         lines = run(context, arm, opts)

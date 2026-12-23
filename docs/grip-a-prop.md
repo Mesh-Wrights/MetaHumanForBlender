@@ -24,7 +24,9 @@ then **Grip a Prop** inside it.
      touches exactly.
    - **Parent Prop to Hand:** the prop becomes a child of the hand bone, where it is, so it moves with
      the hand.
-   - **Key:** keys the finger joints at the current frame, so the grip plays in your animation.
+   - **Key:** keys the finger joints at the current frame, so the grip plays in your animation. With
+     **Parent Prop to Hand** on, the hand holds the prop from this frame on, and the prop stays where
+     it was before it (see [Pick up a prop and put it down](#pick-up-a-prop-and-put-it-down)).
 4. **Click Grip.** The status line says which fingers touch, at how many millimetres, and which closed
    all the way without touching. It takes a second or two.
 5. **Check it** from a few angles. To change it, move the hand or the prop and click **Grip** again:
@@ -34,6 +36,18 @@ then **Grip a Prop** inside it.
 (it stays where it is). With **Key** on, it keys that pose at the current frame: grip at one frame,
 release at a later one. With **Hand** on **Nearest**, it opens every hand that grips.
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes Grip and Release.
+
+## Pick up a prop and put it down
+
+1. Turn on **Parent Prop to Hand** and **Key**.
+2. Go to the frame where the hand takes the prop, and click **Grip**.
+3. Go to the frame where the hand lets go, and click **Release**. The prop stays there from then on.
+
+Before the first frame the prop is where you put it, between the two it moves with the hand, and after
+the second it stays where the hand left it. The hand can take it again later, and the other hand can
+take it over: grip it with that hand at a later frame. The prop keeps its own parent: a **Child Of**
+constraint named **MFB Grip**, with a keyed influence, holds it, and its place is keyed when it is taken
+and let go. Keep the constraint for as long as the animation needs it.
 
 ## How the fingers close
 
@@ -63,8 +77,12 @@ release at a later one. With **Hand** on **Nearest**, it opens every hand that g
   palm. Leave the fingers that have nothing to hold off.
 - **The thumb curls the way it is bent.** It doesn't turn across the palm to oppose the fingers: pose
   `thumb_01` across the palm first for a grip that needs it, then **Grip** with the thumb on.
-- **Body animation doesn't reach Unreal yet.** A keyed grip plays in Blender. Exporting the body's
-  animation to Unreal isn't part of [Export to Unreal](export-to-unreal.md) yet.
+- **One prop per hand.** Gripping another prop with the same hand releases the first: it gets its
+  parent back and stays where it is.
+- **With Finger Controls on,** the grip turns the finger joints and leaves the sliders as they are: what
+  the sliders add is counted, so the fingers still stop at the **Gap**.
+- **In Unreal:** a keyed grip goes with [Export to Unreal](export-to-unreal.md)'s **Body Animation**.
+  The prop isn't part of it: attach it to the hand in Unreal.
 
 ## If something doesn't work
 
@@ -80,6 +98,13 @@ release at a later one. With **Hand** on **Nearest**, it opens every hand that g
   little and grip again.
 - **"… are keyed …: the grip lasts until the frame changes".** Those finger joints have keys, which
   set them again at the next frame change. Turn **Key** on and grip again.
+- **"… plays its Hand Range of Motion…"**, **"… also plays elsewhere…"** or **"… plays an action from a
+  linked file…".** **Key** would write in an animation that is deleted later, or that others play. Click
+  **Remove** in [Hand Range of Motion](hand-range-of-motion.md), or give the character (or the prop) an
+  action of its own.
+- **"… also moves by its parent…"** (a warning). The prop's own parent, or its own later keys, are
+  animated: that adds to the hand's move while the hand holds it. Clear the parent first, or grip
+  with **Key** off.
 - **"… closed all the way without touching".** The prop is out of that finger's reach: place the hand
   closer to it.
 - **"… shows no faces: nothing to grip".** The prop has no faces (only vertices or edges), or its

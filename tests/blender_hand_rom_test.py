@@ -275,6 +275,56 @@ def run():
           r == {"FINISHED"} and arm.animation_data.action == user
           and tuple(arm.pose.bones["index_02_l"].rotation_euler) == (0.0, 0.0, 0.0))
 
+    # ---------------------------------------------------------------- keys added to it, another action, none
+    def hand_actions():
+        return sorted(a.name for a in bpy.data.actions if "Hand ROM" in a.name)
+
+    call(bpy.ops.mfb.hand_rom)
+    arm.pose.bones["spine_02"].keyframe_insert("location", frame=5)
+    r, said = call(bpy.ops.mfb.hand_rom)
+    kept = [n for n in hand_actions() if n != ad.action.name]
+    check("Make again keeps the action that got a key of another bone, and says so", r == {"FINISHED"}
+          and len(kept) == 1 and bpy.data.actions[kept[0]].use_fake_user and arm[HR.PROP]["previous"] == user, kept)
+    bpy.data.actions.remove(bpy.data.actions[kept[0]])
+    fc = next(iter(rig.slot_fcurves(ad.action, getattr(ad, "action_slot", None))))
+    fc.keyframe_points[1].co[1] += 0.1
+    name = ad.action.name
+    r, said = call(bpy.ops.mfb.hand_rom_remove)
+    check("Remove keeps the action when one of its keys was changed, and the user's plays again", r == {"FINISHED"}
+          and ad.action == user and hand_actions() == [name] and name in st.status and "kept" in st.status, st.status)
+    bpy.data.actions.remove(bpy.data.actions[name])
+
+    call(bpy.ops.mfb.hand_rom)
+    ad.action = None
+    r, said = call(bpy.ops.mfb.hand_rom_remove)
+    check("its action unlinked, then Remove: the user's action plays again", r == {"FINISHED"} and ad.action == user
+          and not hand_actions(), (ad.action, hand_actions()))
+    call(bpy.ops.mfb.hand_rom)
+    ad.action = None
+    call(bpy.ops.mfb.hand_rom)
+    held = arm[HR.PROP].get("previous")
+    r, said = call(bpy.ops.mfb.hand_rom_remove)
+    check("unlinked, then Make again and Remove: the same", r == {"FINISHED"} and held == user and ad.action == user
+          and not hand_actions(), (held, ad.action))
+    call(bpy.ops.mfb.hand_rom)
+    ad.action = bpy.data.actions.new("Other")
+    r, said = call(bpy.ops.mfb.hand_rom_remove)
+    check("another action given to the character, then Remove: that one stays, the user's is kept and named",
+          r == {"FINISHED"} and ad.action.name == "Other" and user.use_fake_user and "UserAnim" in st.status
+          and not hand_actions(), st.status)
+    ad.action = user
+    user.use_fake_user = False
+
+    call(bpy.ops.mfb.hand_rom)
+    r, said = call(lambda: bpy.ops.mfb.bake_rig(armature=arm.name))
+    baked = rig.baked(arm)
+    r, said = call(bpy.ops.mfb.hand_rom_remove)
+    check("on a baked character Remove is refused: Un-bake gives its action back first", baked
+          and r == {"CANCELLED"} and "Un-bake" in said and arm.get(HR.PROP), said)
+    call(lambda: bpy.ops.mfb.unbake_rig(armature=arm.name))
+    r, said = call(bpy.ops.mfb.hand_rom_remove)
+    check("... and works after it", r == {"FINISHED"} and ad.action == user and not hand_actions(), said)
+
 
 try:
     run()

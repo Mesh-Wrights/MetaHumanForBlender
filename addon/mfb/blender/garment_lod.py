@@ -32,11 +32,13 @@ from ..core import bind as B
 from ..core import garment_lod as G
 from ..core import pushout as U
 from ..dna.reader import read_dna
-from . import bind, game_lod, rig
+from . import bind, game_lod, garment_atlas, rig
 from . import penetration as PB
 from .build import PROP_MESH_INDEX, PROP_ROLE, ensure_collection
 
-PROP_LOD = "mfb_garment_lod"        # on a copy: {"source": the garment, "lod": its level, "ratio": the share asked}
+# on a copy: {"source": the garment, "lod": its level, "ratio": the share asked, "uv_atlas": the UV map of the garment's
+# atlas, if Garment Atlas had packed it}
+PROP_LOD = "mfb_garment_lod"
 PROP_COLLECTION_LOD = "mfb_lod"     # on a character's LOD collection (assemble._lod_collection)
 KEEP_GROUP = "_mfb_lod_keep"        # the vertex group Decimate leaves alone, on the temporary object only
 MAX_LEVELS = G.MAX_LODS - 1
@@ -434,7 +436,13 @@ def make_lods(context, garments, ratios, *, max_influences: int = 0, keep: bool 
         rows, joints, weights, names = m.weights      # other groups (a hair group) come as Decimate leaves them
         bind._write_groups(obj, names, rows, joints, weights)
         bind._attach(obj, m.arm, m.arm.matrix_world.inverted())
+        for slot, had in zip(obj.material_slots, m.garment.material_slots):
+            if had.link == "OBJECT":                  # on the garment's object, so not on the mesh copied
+                slot.link, slot.material = "OBJECT", had.material
         obj[PROP_LOD] = {"source": m.garment, "lod": m.lod, "ratio": m.ratio}
+        packed = garment_atlas.record(m.garment)
+        if packed is not None:
+            obj[PROP_LOD]["uv_atlas"] = garment_atlas.uv_name(packed)
         m.object = obj
     for m in made:
         asked = m.ratio * triangles(m.garment.data)

@@ -65,8 +65,7 @@ inside is that circle plus the gap.
 
 **Export to Unreal** writes the rings with the character, as it does the clothes bound with Bind to
 Body: each ring is skinned to its finger joint. In Unreal, the ring follows the finger in any
-animation played on the body. Body animation made in Blender doesn't reach Unreal yet: export the
-rings for the character's look, and animate the body in Unreal.
+animation played on the body, also one sent with **Body Animation**.
 
 ## If something doesn't work
 

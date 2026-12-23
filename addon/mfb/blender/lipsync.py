@@ -19,7 +19,7 @@ import numpy as np
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 
 from ..core import lipsync as LS
-from . import faceboard
+from . import faceboard, keying
 from . import meshio as MIO
 from . import rig
 
@@ -305,7 +305,7 @@ class MFB_OT_lip_sync_import(bpy.types.Operator):
 
     def execute(self, context):
         arm = character(context, self.armature)
-        why = problem(arm)
+        why = problem(arm) or keying.action_problem(board_of(arm) if on_board(arm) else arm)
         if why:
             self.report({"ERROR"}, why)
             return {"CANCELLED"}

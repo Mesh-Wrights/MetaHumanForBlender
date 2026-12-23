@@ -179,7 +179,12 @@ try:
     # --- Sculpt Hand, then a sculpt the helper joints can make
     bpy.ops.mfb.pose_edit()
     n_obj = len(bpy.data.objects)
-    check("Sculpt Hand", bpy.ops.mfb.hand_sculpt() == {"FINISHED"})
+    smooth = body.modifiers.new("Smoother", "SUBSURF")
+    check("Sculpt Hand refuses a body that shows a Subdivision modifier, names it, and makes nothing",
+          run(bpy.ops.mfb.hand_sculpt) != {"FINISHED"} and "Smoother" in hs.status and len(bpy.data.objects) == n_obj
+          and body.visible_get(), hs.status)
+    smooth.show_viewport = False
+    check("Sculpt Hand, with it hidden in the viewport", bpy.ops.mfb.hand_sculpt() == {"FINISHED"})
     sculpt = bpy.data.objects.get("SCULPT_index_l_01_spread_020")
     check("it makes SCULPT_<pose>, the body as posed, over it, and hides the body",
           sculpt is not None and len(bpy.data.objects) == n_obj + 1 and not body.visible_get()
@@ -204,6 +209,11 @@ try:
     MIO.set_positions(sculpt.data, want.astype(np.float32))
     sculpt.data.update()
     moved = np.linalg.norm(want - coords(), axis=1) > 1e-6
+    smooth.show_viewport = True
+    r = run(bpy.ops.mfb.hand_fit)
+    check("Fit refuses while the Subdivision shows, and changes nothing", r != {"FINISHED"} and "Smoother" in hs.status
+          and "broadcast" not in str(r) and arm[rig.PROP_BODY_DNA] == path, hs.status)
+    smooth.show_viewport = False
     hs.stiffness = 1e-6                     # a sculpt the joints can make exactly: follow it as closely as they can
     check("Fit Helper Joints", bpy.ops.mfb.hand_fit() == {"FINISHED"}, hs.status)
     hs.stiffness = 0.01

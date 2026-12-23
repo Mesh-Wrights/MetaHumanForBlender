@@ -32,7 +32,8 @@ hair curves on the character with Principled Hair BSDF (Cycles) in their materia
 EEVEE; eye shell, eye edge and cartilage hidden. Each slot's own material comes back on Simple, unless it was
 changed meanwhile (then it stays, named). **Light Setup**: Studio, Outdoor or Dark lights (collection `MFB
 Unreal Look Lights`) and a world of their own, with the ACES view transform (Unreal's tonemapper matches ACES)
-and exposure 0; **Scene** gives back the world and colour settings and removes them. Also as **Unreal Look**
+and exposure 0; **Scene** gives back the world and colour settings and removes them (not your own objects in that
+collection). The tools that change textures ask for Simple first. Also as **Unreal Look**
 under Advanced → Build. It approximates: the export has no specular, roughness, fuzz or scatter maps, so those
 are fixed values; Unreal's eye refraction is a coat and a bump here. Slower than the simple look in EEVEE: use
 Simple while sculpting.
@@ -52,8 +53,9 @@ every piece of the selected garments, with each one's options.
 is a shape key named after the body's RBF pose (`lowerarm_l_in_90`; the panel lists the poses the body
 is in, or the strongest is taken), added at rest through the garment's skinning and divided by the
 pose's weight. The body rig plays it at its pose's weight, live; Export to Unreal writes it as a morph
-target of that name (drive its curve in Unreal, e.g. with a Pose Driver). Sculpting again adds to it;
-the X removes it. Refused: a pose below 0.1, a garment other modifiers move.
+target of that name (drive its curve in Unreal, e.g. with a Pose Driver). Sculpting again adds to it, and a copy
+kept with **Keep Copy** adds only what is new on it; the X removes it. Refused: a pose below 0.1, a garment other
+modifiers move.
 
 **Ring Fit** (under Character Assembler): slides the selected rings onto a finger (**Hand**, **Finger**, **Segment**:
 **Base**, **Middle** or **Tip**; the thumb has no middle), sized to the finger there with a **Gap** (0.3 mm), at
@@ -64,7 +66,7 @@ middle is past the next knuckle takes the next joint. The finger is measured on 
 from the joints' line; the ring is centred on the finger, not on that line. The ring's object is moved, turned and
 scaled evenly (its mesh isn't changed), parented to the rig with an Armature modifier. **Refit** sizes the selected
 rings, or all those of a selected rig, again with their options, after Body Shape changes the fingers. Rings are
-exported with the character; body animation from Blender doesn't reach Unreal yet.
+exported with the character.
 **Refit to Character** (under Bind to Body): copies the selected garments, made on one character
 (**From**), onto another character's body (**To**), each vertex at the same distance from the skin, and
 binds the copies to its rig; the garments don't change. Both LOD 0 bodies need the same faces in the same
@@ -116,8 +118,7 @@ over frames in a row, deeper than **Min Depth (mm)** (0.5 mm): the panel lists t
 them, with the depth and the deepest frame. Vertices nearest an open edge are counted apart, never as contacts.
 Clicking a contact goes to its frame and colours its vertices on the body (`MFB Hand Contact`, left out of Export to
 Unreal; the next check removes it). The report is stored on the armature (`mfb_hand_contacts`); the frame and the
-pose are given back. It only reports: fixing means changing the animation, and body animation doesn't reach Unreal
-yet.
+pose are given back. It only reports: fixing means changing the animation.
 **Find Covered Skin** (under Bind to Body): marks the LOD 0 body's skin that the selected garments
 cover, in the vertex group `MFB Hidden Skin` (1 = hidden), for Export to Unreal to write the mask Unreal
 removes it with. Select the whole outfit but its see-through garments, in the rest pose.
@@ -132,7 +133,8 @@ the body's base colour texture: `<material>_nails_basecolor.png` in `textures/` 
 material shows through an added node. The nails are found on the character's own LOD 0 body at each Apply, from its
 finger and toe joints, skin weights and UVs; nothing comes from Epic's textures. **Coverage**, **Tip** and **Accent
 Nails** shape the polish; **Gloss** sets its roughness in Blender through the nail mask
-(`<material>_nails_mask.png`). Each Apply paints from the original texture. **Restore** removes the added nodes;
+(`<material>_nails_mask.png`). Each Apply paints from the original texture. When Neck Seam Match or Hand Detail
+changes that one, the nails are painted again on top. **Restore** removes the added nodes;
 `Body_Basecolor` is never overwritten. Export to Unreal writes the painted texture and the mask beside the FBX:
 the colour reaches Unreal, the gloss doesn't.
 
@@ -164,7 +166,7 @@ body at rest (Basis, skin weights, finger and toe joints), so any MetaHuman body
 and `<rig> Toenails`, bound to the rig, each nail weighted fully to its last joint (`index_03_l`, `bigtoe_02_l`...),
 with the `MFB Nails` material and the same UVs on every nail (top left half, underside right half, edge along the
 bottom). Making them again replaces those nails in the same object and keeps its material. Export to Unreal writes
-them with the character (Body Only and Selected Meshes Only too); body animation doesn't reach Unreal yet. Check
+them with the character (Body Only and Selected Meshes Only too). Check
 long nails in a fist with the Penetration Report.
 **Garment Atlas** (under Bind to Body): packs the selected garments into one material for Unreal, one
 draw call. Their UV islands go into one square, at the same texels per metre of surface, turned to fit and
@@ -178,7 +180,7 @@ Opacity, see-through garments are left out and named. **Keep Stacked Islands** k
 garment on the same texels. The status bar names a garment that keeps less than half its texels per metre.
 Modifiers other than deforming ones, shared meshes and the character's own meshes are refused. **Restore**
 gives the old materials, slots, faces' slots and UV maps back, also after saving. Export to Unreal writes
-`MFB Atlas` as the first UV map.
+`MFB Atlas` as the first UV map, in the garment's LODs too; make those again after packing or restoring.
 
 **Keep My Edits** (under the Character Assembler): puts your Blender edits on a newer export of the same
 character from MetaHuman Creator. Pick the **Character** and the **New Export** folder, click **Find Edits**
@@ -188,7 +190,8 @@ export's changes stay; on a vertex you weighted again, your weights replace the 
 Character Assembler with it. Click **Assemble**. Export the new version to another folder than the one the
 character was assembled from: a new export written over it is refused. A character first edited with an earlier
 version has no fingerprint to check that by: tick **Original Unchanged** only if no export was written over its
-original. Shapes, joints or poses you added, twist/swing setups and Pose Editor settings aren't carried.
+original. Save the .blend file before Reapply. Joints, solvers or poses you added, twist/swing setups, Pose
+Editor settings and the list of Edit Layers aren't carried; the list says so.
 
 ## Face Rig
 - **Face Board / Raw Attributes**: animate the board knobs, or the raw control attributes on
@@ -208,7 +211,11 @@ original. Shapes, joints or poses you added, twist/swing setups and Pose Editor 
   `neck_01`, `neck_02` and `head` bones (on a split skeleton, the body's). Options: Start Frame, Head
   Turn, Eyes, Neutral (a frame at rest taken off the take), Smooth, a Strength per region, Mirror,
   Set Frame Range, Timecode Rate. Dropped samples are filled in; keys within the take's frames are
-  replaced, the others kept; one undo takes it back.
+  replaced, the others kept, and a control without a key goes to neutral; one undo takes it back.
+- Tools that add keys (Key Face, Import Animation, Import Live Link Face, Import Lip Sync, Retarget, Apply
+  and Key, Grip with Key, Key Sliders, the bakes of the Body Animation Controls and Finger Controls) refuse
+  the hand range-of-motion animation, an action that also plays elsewhere and one from a linked file, and say
+  what to do.
 - **Blink and Eye Life**: keys natural blinks (fast close, slower open, random intervals around
   **Blinks per Minute**, some half blinks, optional **Double Blinks**) and small eye jumps with slow
   drift (**Eye Movement**: None, Subtle, Lively) over a frame range, from a **Seed** (the same seed
@@ -278,7 +285,8 @@ original. Shapes, joints or poses you added, twist/swing setups and Pose Editor 
   of the body's texture (or the head's, with its wrinkle colour maps, or both halfway) by a gain per
   colour channel, the whole difference at the seam fading out over the **Band**, measured across
   the mesh. The copy is saved in `textures/` next to the .blend and the material shows it; no file
-  is overwritten, and **Restore** shows the originals again. Normal, roughness and specular maps
+  is overwritten, and **Restore** shows the originals again. What Hand Detail, Wrinkle Maps and Nails
+  and Palms did to the same textures stays, in any order. Normal, roughness and specular maps
   stay as they are.
 - **Expression Poses**: pick an expression, **Sculpt Expression**, sculpt the copy, **Apply
   Sculpt**. The sculpt becomes the expression's corrective shape. Propagation can keep the
@@ -303,7 +311,7 @@ original. Shapes, joints or poses you added, twist/swing setups and Pose Editor 
   another MetaHuman of the same version picked under **From**, fitted to this face: each vertex's
   movement turned with the skin and scaled to the size of the face around it (**Fit**), **Strength**
   times, with the source's joint movement or this face's own (**Copy Joints**).
-- **Edit Layers**: each Apply Sculpt, Apply From Mesh, Mirror and Apply Collection adds a layer
+- **Edit Layers**: each Apply Sculpt, Apply From Mesh, Mirror, Apply Collection and Transfer adds a layer
   (the expression's name and the date). Tick a layer off, or set its **Strength** (0 to 2), then
   click **Apply Layers**: the face is what it was before the layers plus each layer that is on.
   **Revert** undoes changes not applied, **Merge Down** joins the selected layer with the next one
@@ -448,8 +456,8 @@ Body**: the body DNA gets the shape.
   don't need a pose. **Spread**, **Fist**, **Thumb Across** and the wrist toward the thumb and the
   little finger come from the hand's rest frames. The character's own action is set aside (kept by the
   add-on) while it plays; **Remove** deletes the animation and gives back that action, the hand
-  joints' rotations and the end frame. Run the Penetration Report over its frames to check gloves and
-  rings. Body animation doesn't reach Unreal yet.
+  joints' rotations and the end frame (an animation you edited is kept in the file). Run the Penetration
+  Report over its frames to check gloves and rings.
 - Each apply writes a working copy of its own, so undo gives back the DNA too.
 
 **Finger Controls** (under Body Shape): **Add Finger Controls** puts sliders on each hand, custom
@@ -463,7 +471,7 @@ with the sliders. The body rig reads the turned joints: the hand's helper joints
 keys them all at the current frame. **Bake to Bones** keys the finger joints on every frame of the
 scene's range with what the sliders give (once, without keys, when nothing of the hands is animated),
 then removes the sliders; do it before exporting the animation. **Remove** takes them off without
-baking. Body animation doesn't reach Unreal yet.
+baking.
 
 **Grip a Prop** (under Body Shape): place the hand on an object, select the object and the character,
 then **Grip**. Each finger picked (thumb, index, middle, ring, pinky) curls toward the palm until its
@@ -473,8 +481,10 @@ each finger's own vertices of the LOD 0 body are measured, against the object as
 the body rig runs and a finger its knuckle bulges take past the Gap opens back to it. A finger that
 starts in the object opens out of it first. **Hand**: the nearer one, or left or right. **Parent Prop
 to Hand** parents the object to the hand bone where it is; **Key** keys the finger joints at the
-current frame. **Release** gives the hand its pose before the grip and the object its parent. One
-frame at a time; fingers don't collide with each other. Body animation doesn't reach Unreal yet.
+current frame; with both, the hand holds the object from that frame to the one you **Release** it at (a
+keyed Child Of constraint, `MFB Grip`), and before it stays where it was, after where it was let go.
+**Release** gives the hand its pose before the grip and the object its parent. One
+frame at a time; fingers don't collide with each other. Gripping another prop with the hand releases the first.
 
 ## Hand Poses
 Pick a pose (Rest, Relaxed, Fist, Point, Open, Pinch, Thumbs Up, Cylinder, Ball or Flat Grip, then
@@ -484,8 +494,7 @@ to key the finger joints' rotations at the current frame. Only the 15 finger joi
 from their rest pose in their own frames, so a pose works on any MetaHuman body; the live body rig
 moves the hand's helper joints. **Save Pose** stores a hand's pose in your pose file
 (`hand_poses.json` in Blender's config folder, or the file picked in the panel); **Remove**,
-**Export Poses** and **Import Poses** (JSON, to share) change that file at once, without undo. For
-animation in Blender: body animation doesn't go to Unreal yet.
+**Export Poses** and **Import Poses** (JSON, to share) change that file at once, without undo.
 
 ## Retarget
 Plays a Mixamo, BVH or mocap clip on the body. Import the clip with **File → Import** (Motion Capture
@@ -510,7 +519,8 @@ body's normal map (**Strength**, **Green Channel**), its cavity map (**Cavity**:
 gets creases in red and ridges in green, a grey one darker creases), and the paint into the base
 colour, faded across the wrist by the skin weights; the rest of each texture stays as it was. The
 results are new images in `textures/` next to the .blend, shown by the body material; baking the
-copy again replaces its last bake. **Restore Body Textures** puts the originals back. The detail is
+copy again replaces its last bake. Painted nails stay on top. A 16-bit texture gives a 16-bit result.
+**Restore Body Textures** puts the originals back. The detail is
 static, and Export to Unreal doesn't write textures: import them over the body's in Unreal.
 
 ## Hand Shape
@@ -521,8 +531,7 @@ Each finger segment scales along its own bone from its knuckle, the palm from th
 follows the joints it is skinned to. Then **Apply Body** (Match Joints and Update Lower LODs on)
 moves the finger joints and updates the lower LODs. The sliders count from the hands the body had
 when one was first moved, also after Apply Body; a sculpt made since is kept. **Reset Hands** puts
-them back to 1. Body animation isn't sent to Unreal yet; animations made for the old hands aren't
-retargeted.
+them back to 1. Animations made for the old hands aren't retargeted.
 
 ## Body Game LOD
 Inside Body Shape. Set **Body LOD** to the level of detail the game shows the body at: the report gives, per body
@@ -531,7 +540,7 @@ MetaHuman body: no finger helper joints, no finger correctives). **Preview** sho
 preview if the character wasn't assembled with it, left out of the export), run by the body rig at that LOD; helper
 joints it doesn't move go to rest. Click it again to go back; every bone gets its pose back. It shares one preview with
 the face's Game LOD (starting one ends the other), and the Expression Editor has the same row for a character with one
-skeleton. Pose Editor edits of the body and Apply Body end it. Body animation doesn't reach Unreal yet.
+skeleton. Pose Editor edits of the body and Apply Body end it.
 
 ## Pose Editor
 - **Unpack RigLogic** for the body (or the neck correctives of the head).
@@ -563,7 +572,8 @@ properties name the DNA files it uses: `mfb_head_dna`, `mfb_body_dna`, `mfb_dna_
 - **Restore** puts the chosen version back on the character in the scene, offering to save the current
   state first (on by default): the neutral and the normals, the DNA's shape keys (changed, added or
   removed by an edit), the skin weights of the DNA's joints and the bones' rest positions (on one skeleton,
-  a joint the head and body share follows the body). Your own shape keys keep their offset from the
+  a joint the head and body share follows the body) and the Edit Layers list as it was then; a layer made
+  since stays in it, off. Your own shape keys keep their offset from the
   neutral; your vertex groups, animation and clothes stay. All or nothing; <kbd>Ctrl+Z</kbd> takes it
   back. A Basis not applied yet isn't in a version, and a restore replaces it: Save Version and Restore
   say so.
@@ -583,7 +593,7 @@ which reads the joints as the constraints leave them, so the correctives see the
 IK** switch a limb with the pose kept (the slider is the switch: 1 IK, 0 FK; keyed with Auto Keying).
 **Bake and Remove Controls** keys the joints on the scene's frame range in the character's own action, then
 removes the controls; **Remove Controls** removes them without keys. The skeleton and DNA never change, and the
-controls stay out of Export to Unreal, which doesn't write body animation yet. Remove the controls before Body
+controls stay out of Export to Unreal; bake before exporting Body Animation. Remove the controls before Body
 Shape's Apply Body with Match Joints; the Pose Editor's Edit Selected refuses drivers the controls move.
 
 ## Groom Exporter
@@ -619,8 +629,9 @@ Each root keeps its place on the skin, by its surface UV or its nearest point, a
 each strand turns with the skin around its root, then, over **Follow Skin For** (30 mm), with the whole
 head, so long hair moves as one piece. Segments keep their lengths. Points that end up under the skin are
 lifted out to **Lift Gap** (0.2 mm); points that were under it before stay. Between characters the hair's
-parent, Surface and widths go to the other character, in its units. **Result**: Replace, or a copy to
-compare. The hair records the DNA it was refit to, which From offers next time; without one, the DNA the
+parent, Surface and widths go to the other character, in its units, and Attach Hair, Grow Hair and Eyelash
+Maker take it for that character's. **Result**: Replace, or a copy to compare, listed but not ticked. The hair records
+the DNA it was refit to, which From offers next time; without one, the DNA the
 character was assembled from. Roots more than 5 mm from the skin move with the whole head, and the status
 bar says how many.
 
@@ -630,7 +641,7 @@ hairline, sideburns, brows, beard, moustache, stubble or peach fuzz. The regions
 every MetaHuman head shares, so they fit every character. Pick a **Style**, change **Density** (strands per cm²),
 **Length** and **Width** (mm), then click **Grow Hair**: a hair Curves object on the head's LOD 0, set up for
 Blender's hair tools (the head as surface, with its UV map), listed in the Groom Exporter with the region's group ID
-and name. The region goes into a vertex group on the head (`MFB Hair <Region>`): **Paint Region** paints it, Grow
+(a free one when another group has it) and name. The region goes into a vertex group on the head (`MFB Hair <Region>`): **Paint Region** paints it, Grow
 Hair grows from it, **Reset Region** draws it again. Growing the same style again replaces that hair. Dense hair
 shows a **Viewport Share** of its strands; Export Groom writes them all.
 
@@ -659,7 +670,8 @@ it groups the strands into clumps (k-means on each strand's shape, its curls smo
 asked. **Write Guide Weights** stores each strand's three nearest guides and their weights on the hair; Export Groom
 writes them as `groom_closest_guides` (the guides' `groom_id` in the file) and `groom_guide_weights`, and refuses a
 file where the guides aren't exported in the hair's group or only some hair has weights, as Unreal would then read
-the rest wrong. Unreal uses them with the group's Guide Type on Imported Guides.
+the rest wrong. A copy from Hat Hair or Refit Groom follows the copy of its guides when both were selected, and has
+no weights otherwise. Unreal uses them with the group's Guide Type on Imported Guides.
 
 ## Eyelash Maker
 In the Groom Exporter. **Make Eyelashes** grows strand lashes along the upper and lower lid edges of the
@@ -683,7 +695,7 @@ hat can be removed. The original is hidden and the copy listed unticked: export 
 Inside the Groom Exporter. **Save Style** keeps the selected hair (one or more Curves objects) as a `.mfbhair`
 file in the styles folder (Preferences, or the add-on's user folder), with a rendered thumbnail: each strand by its
 root's UV on the MetaHuman head, which every MetaHuman head shares, its points in the skin's frame there, in metres,
-and its attributes and material names. **Add** puts the chosen style on the selected character's head (or the
+and its attributes (but not guide weights) and material names. **Add** puts the chosen style on the selected character's head (or the
 scene's only one), in its units: the strands grow from the same places, turned with the skin, and hair within
 **Fit Within** of the skin keeps its height above it. The new hair is a child of the head, with the head as its
 surface.
@@ -694,9 +706,12 @@ curves file (`mfb_export_face_curves.py` writes one from an Animation Sequence i
 Scripts** saves it) becomes keys on the face root's raw attributes, in Raw Attributes mode, resampled to
 the scene's frame rate; a body FBX exported from Unreal (with Export Preview Mesh) is fitted onto the rig
 by the joints' rest positions (units and axes) and each bone of the same name is keyed with its turn
-from rest, every frame; joints the rigs drive aren't keyed. Refused, with nothing changed: a file it
+from rest, every frame; joints the rigs drive aren't keyed. On two skeletons (Combine Skeletons off), the
+face goes on the head's and the body on the body's. Refused, with nothing changed: a file it
 can't use, a skeleton not at the character's rest. **Body Animation** in Export to Unreal writes the
-rig's own bone animation as `<name>_body_anim.fbx` (the skeleton, in cm, Start to End).
+rig's own bone animation as `<name>_body_anim.fbx` (the skeleton, in cm, Start to End); movement keyed on the
+armature object goes on the root bone. It refuses while Body Animation Controls or Finger Controls are on, and
+**Face Animation Curves** while a head pose is being edited in the Pose Editor.
 Writes the head and body DNA, the character FBX, the face animation curves as JSON, and
 `mfb_import_face_curves.py`. In Unreal, select the Animation Sequence (only that one: the script changes and
 saves every selected one) and, in the Output Log set to Cmd, run `py "<folder>/mfb_import_face_curves.py" "<folder>/<name>_face_curves.json"`

@@ -23,6 +23,16 @@ from mfb.dna.reader import read_dna  # noqa: E402
 
 args = sys.argv[sys.argv.index("--") + 1:]
 dna_path, prefix, sets = args[0], args[1], args[2:]
+Path(prefix).parent.mkdir(parents=True, exist_ok=True)
+
+
+results = []
+
+
+def check(label, cond, detail="") -> None:
+    results.append(bool(cond))
+    print(f"[{'PASS' if cond else 'FAIL'}] {label}{f' - {detail}' if str(detail) else ''}")
+
 
 reset_scene()
 scene = bpy.context.scene
@@ -34,7 +44,8 @@ heads = [build_mesh(dna, space, int(i), root, arm, BuildOptions()) for i in dna.
 arm["mfb_head_dna"] = str(dna_path)                # as the assembler does: live RigLogic runs on this DNA
 t = time.perf_counter()
 board = rig.setup_rig(arm, root)
-print(f"face board with {len(board.pose.bones)} knobs in {time.perf_counter() - t:.2f}s")
+check("the face board has its knobs", len(board.pose.bones) > 50,
+      f"{len(board.pose.bones)} in {time.perf_counter() - t:.2f}s")
 
 names = dna.definition.gui_control_names
 gui = faceboard.read_gui(board)
@@ -42,12 +53,17 @@ for s in sets:
     k, v = s.split("=")
     gui[names.index(k)] = float(v)
 faceboard.write_gui(board, gui)
+rest = {pb.name: pb.matrix_basis.copy() for pb in arm.pose.bones}
 t = time.perf_counter()
 rig.update_rig(arm, force=True)
-print(f"update {1000 * (time.perf_counter() - t):.1f} ms; gui read back ok: "
-      f"{np.allclose(faceboard.read_gui(board), gui, atol=1e-5)}")
+ms = 1000 * (time.perf_counter() - t)
+check("the board reads back the controls set on it", np.allclose(faceboard.read_gui(board), gui, atol=1e-5),
+      f"update {ms:.1f} ms")
+moved = [pb.name for pb in arm.pose.bones
+         if max(abs(a - b) for x, y in zip(pb.matrix_basis, rest[pb.name]) for a, b in zip(x, y)) > 1e-4]
+check("they move the face's joints", bool(moved) == bool(sets), f"{len(moved)} joints")
 maps = {k: round(v, 2) for k, v in arm[rig.PROP_MAPS].items() if v > 0}
-print("wrinkle maps on:", maps)
+check("and drive its wrinkle maps", bool(maps) == bool(sets), maps)
 
 head = heads[0]
 lo, hi = Vector(head.bound_box[0]), Vector(head.bound_box[6])
@@ -67,5 +83,7 @@ for view, loc, rot in (("front", (centre.x, lo.y - 1, centre.z + 0.03), (90, 0, 
     cam.location = loc; cam.rotation_euler = tuple(math.radians(a) for a in rot)
     scene.render.filepath = f"{prefix}_{view}.png"
     bpy.ops.render.render(write_still=True)
+    check(f"the {view} renders", Path(scene.render.filepath).stat().st_size > 1000)
 bpy.ops.wm.save_as_mainfile(filepath=f"{prefix}.blend")
-print("done")
+print(f"RESULT {sum(results)}/{len(results)} passed")
+sys.exit(0 if all(results) else 1)

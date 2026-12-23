@@ -6,9 +6,9 @@ Epic's archetype, head and body, posed by keys on the hands: the left index tip 
 index tip into the belly at frame 14, the left index tip into the right palm at frame 20, at rest in between. At rest
 no part of the hands goes in anything (its own wrist and forearm aren't counted). Over frames 1-25 the three contacts
 are found at their frames and no other, with the frame, the pose and the skin's visibility given back. A prop on a
-fingertip, the targets turned off, Min Depth, the panel's list, a click on a contact (its frame, its colours on the
-body), the next check removing those colours, Clear, Export to Unreal leaving them out, and the refusals (no rig, no
-target, End before Start, a body whose modifiers change its vertices).
+fingertip, the sculpt copies that aren't props, the targets turned off, Min Depth, the panel's list, a click on a
+contact (its frame, its colours on the body), the next check removing those colours, Clear, Export to Unreal leaving
+them out, and the refusals (no rig, no target, End before Start, a body whose modifiers change its vertices).
 """
 import os
 import sys
@@ -23,8 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
+from _character import shirt  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import bind, export_ue  # noqa: E402
+from mfb.blender import bind, clothing_correctives, export_ue, hand_detail, rig  # noqa: E402
 from mfb.blender import hand_contact as HC  # noqa: E402
 from mfb.blender import penetration as PB  # noqa: E402
 from mfb.core import hand_contact as H  # noqa: E402
@@ -203,6 +204,43 @@ check("Props off: nothing", contacts() == [], lines())
 run([arm], face=False, body=False, other_hand=False)
 check("Props only, none selected: refused, saying so", "Nothing to check the hands against" in last_error[0]
       and "no prop is selected" in last_error[0], last_error[0])
+
+# --- the copies the tools make to sculpt lie on the hands: selected with the character, they aren't props
+skin = bpy.data.materials.new("Skin")                      # Hand Detail works on a skin with a normal map
+skin.use_nodes = True
+tree = skin.node_tree
+bsdf = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+tex, bump = tree.nodes.new("ShaderNodeTexImage"), tree.nodes.new("ShaderNodeNormalMap")
+tex.image = bpy.data.images.new("Body_Normal", 8, 8)
+tree.links.new(tex.outputs["Color"], bump.inputs["Color"])
+tree.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+body.data.materials.append(skin)
+body.active_material = skin
+scene.mfb_body.armature = arm
+scene.mfb_hands.levels = 1
+with bpy.context.temp_override(selected_objects=[arm], active_object=arm):
+    bpy.ops.mfb.hands_sculpt()
+copy = next(o for o in bpy.data.objects if hand_detail.PROP_SCULPT in o)
+run([arm, copy])
+check("Hand Detail's sculpt copy isn't a prop", contacts() == [] and HC.stored(arm)["against"] ==
+      "the face, the body and the other hand", (lines()[:3], HC.stored(arm)["against"]))
+bpy.data.objects.remove(copy)
+body.hide_set(False)
+glove = shirt(arm, "Glove")
+arm.pose.bones["lowerarm_l"].rotation_mode = "XYZ"
+arm.pose.bones["lowerarm_l"].rotation_euler.z = 1.2
+bpy.context.view_layer.update()
+rig.update_rig(arm, force=True)
+with bpy.context.temp_override(selected_objects=[glove], active_object=glove):
+    r = bpy.ops.mfb.corrective_sculpt()
+copy = next(o for o in bpy.data.objects if clothing_correctives.PROP_COPY in o)
+run([arm, copy])
+check("nor is a garment's sculpt copy", not [c for c in contacts() if c.kind == H.PROP], lines()[:3])
+for o in (copy, glove):
+    bpy.data.objects.remove(o)
+arm.pose.bones["lowerarm_l"].rotation_euler.z = 0.0
+bpy.context.view_layer.update()
+rig.update_rig(arm, force=True)
 
 # --- the panel lists the contacts; a click goes to the frame and colours the body
 run([arm, cup], use_range=True, frame_start=1, frame_end=25)

@@ -21,6 +21,7 @@ from ..core import hand_correctives as H
 from . import body_ui, rig
 from . import expression_ui as XU
 from . import meshio as MIO
+from . import penetration
 from . import pose_ui as P
 
 PROP_SCULPT_POSE = "mfb_hand_sculpt_pose"      # sculpt mesh: the pose it was made in
@@ -102,13 +103,20 @@ def _body(arm, dna):
 
 
 def _coords(context, obj) -> np.ndarray:
+    """The body's points as it shows, one per vertex, or refused when a modifier adds or removes some."""
     dg = context.evaluated_depsgraph_get()
     ev = obj.evaluated_get(dg)
     me = ev.to_mesh()
     try:
-        return MIO.positions(me, np.float64)
+        co = MIO.positions(me, np.float64)
     finally:
         ev.to_mesh_clear()
+    if len(co) != len(obj.data.vertices):
+        mods = [m.name for m in obj.modifiers if m.show_viewport and m.type not in penetration.DEFORM_ONLY]
+        raise _Refused(f"{obj.name} shows {len(co)} points and has {len(obj.data.vertices)}: turn off "
+                       f"{' and '.join(mods) or 'the modifiers that change its vertices'} in the viewport first "
+                       f"(Modifier Properties, the monitor icon)")
+    return co
 
 
 def _sculpts(context, arm) -> list:

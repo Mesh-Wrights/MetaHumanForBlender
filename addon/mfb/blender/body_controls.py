@@ -25,7 +25,7 @@ from bpy.props import EnumProperty, IntProperty, StringProperty
 from mathutils import Matrix, Vector
 
 from ..core import body_controls as C
-from . import rig
+from . import keying, rig
 from .build import FOLLOW
 from .ctx import set_mode
 
@@ -361,7 +361,7 @@ def problem_bake(arm, scene, start: int, end: int) -> str:
         return f"{arm.name} is linked from another file"
     if scene.objects.get(arm.name) != arm:
         return f"{arm.name} isn't in the scene {scene.name}: bake it from its own scene, whose frames it plays"
-    return ""
+    return keying.action_problem(arm)
 
 
 def _channels(pb, rows: np.ndarray) -> dict:
@@ -393,7 +393,8 @@ def _channels(pb, rows: np.ndarray) -> dict:
 def bake(context, arm, start: int, end: int, report=None) -> int:
     """Key the joints the controls move on every frame from start to end, as they move them, in the character's own
     action, then remove the controls (remove()). The rotation is keyed on every joint; the location and scale where
-    they leave rest. Keys of those joints in the range are replaced; others stay. Returns how many joints were
+    they leave rest, or where the joint has keys or a value of its own for them, which would show again without the
+    controls. Keys of those joints in the range are replaced; others stay. Returns how many joints were
     keyed. report(done, total) is told the frames read."""
     scene = context.scene
     why = problem_bake(arm, scene, start, end)
@@ -417,12 +418,13 @@ def bake(context, arm, start: int, end: int, report=None) -> int:
     names = [pb.name for pb in pbs]
     remove(arm)
     small = SAME * _size(arm)
+    own = rig.animated_paths(arm)
     for k, name in enumerate(names):
         pb = arm.pose.bones[name]
         for path, values in _channels(pb, rows[:, k]).items():
-            if path == "location" and np.abs(values).max() <= small:
-                continue
-            if path == "scale" and np.abs(values - 1.0).max() <= SAME:
+            rest, near = {"location": (0.0, small), "scale": (1.0, SAME)}.get(path, (None, 0.0))
+            if (rest is not None and np.abs(values - rest).max() <= near and pb.path_from_id(path) not in own
+                    and np.abs(np.array(getattr(pb, path)) - rest).max() <= near):
                 continue
             for f, v in zip(frames, values):
                 setattr(pb, path, v.tolist())
@@ -663,7 +665,7 @@ class MFB_PT_body_controls(bpy.types.Panel):
             coll = ctrl.data.collections.get(label)
             if coll is not None:
                 row.prop(coll, "is_visible", text=label, toggle=True)
-        layout.label(text="Body animation doesn't go to Unreal yet", icon="INFO")
+        layout.label(text="Bake before you export to Unreal", icon="INFO")
         col = layout.column(align=True)
         col.operator("mfb.body_controls_bake", icon="KEYINGSET")
         col.operator("mfb.body_controls_remove", icon="X")

@@ -40,6 +40,13 @@ S = X.skinning_linear(w, j, lin)
 posed = rng.normal(0, 1, (P, 3))
 rest = X.corrective_delta(posed, S)
 check("corrective shape undoes skinning", np.allclose(np.einsum("pij,pj->pi", S, rest), posed, atol=1e-6))
+none, no_joint = np.zeros(0, np.float32), np.zeros(0, np.uint16)
+bare = X.corrective_delta(posed[:3], X.skinning_linear([none, np.zeros(2, np.float32), w[2] * 0.5],
+                                                       [no_joint, np.array([1, 2]), j[2]], lin))
+check("a vertex with no weight, or only zeros, gets the movement asked for",
+      np.allclose(bare[:2], posed[:2], atol=1e-6),
+      str(np.abs(bare[:2]).max()))
+check("weights that don't add up to 1 count by their share, as in Blender", np.allclose(bare[2], rest[2], atol=1e-5))
 
 ch = X.channels_for(dna, jaw)[0]
 before = X.target_delta(dna, 0, ch)

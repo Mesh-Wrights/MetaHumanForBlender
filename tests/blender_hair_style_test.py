@@ -240,6 +240,9 @@ try:
 
     ada, ada_head = character("Ada", (0.08, 0.1, 0.12))
     hair, made = grow_hair("Crop", ada_head, 300, 14)
+    for name in ("mfb_closest_guides", "mfb_guide_weights"):     # as Write Guide Weights stores them
+        weights = hair.data.attributes.new(name, "FLOAT_VECTOR", "CURVE")
+        weights.data.foreach_set("vector", np.tile([1.0, 0.0, 0.0], 300).astype(np.float32))
     brows, brow_pts = grow_hair("Brows", ada_head, 40, 5, seed=9, top=0.03, lie=4)
 
     # --- Save: refusals first, nothing written
@@ -264,8 +267,9 @@ try:
     check("the style holds the hair objects as parts, the active one first, with their strands",
           [p.name for p in style.parts] == ["Crop", "Brows"] and style.parts[0].strands == 300
           and style.parts[1].strands == 40 and style.parts[0].points == 300 * 14)
-    check("the style keeps the strand attributes and the material names",
+    check("the style keeps the strand attributes and the material names, not the guide weights",
           {a.name for a in style.parts[0].attributes} >= {"radius", "color"}
+          and not any("guide" in a.name for a in style.parts[0].attributes)
           and style.parts[0].materials == ["Hair_MAT"])
     check("the style says where it was made", style.info.get("head", {}).get("vertices") == len(ada_head.data.vertices)
           and style.info.get("units_per_metre") == 1.0 and "MetaHuman for Blender" in style.info.get("tool", ""))
@@ -359,6 +363,20 @@ try:
     select()
     ok, msg = refused(bpy.ops.mfb.hair_style_add, "Several characters")
     check("two characters, none selected: Add refused, saying to select one", ok, msg)
+    old = HS.read_style(path)                      # as saved before guide weights were left out
+    old.parts[0].attributes += [HS.Attribute(n, "CURVE", "FLOAT_VECTOR", np.zeros((300, 3), np.float32))
+                                for n in ("mfb_closest_guides", "mfb_guide_weights")]
+    objs, _notes = styles.add_style(bpy.context, old, bo, 0.0)
+    crop = next(o for o in objs if o.name.endswith("Crop"))
+    wide = [max(p.radius for p in o.data.points) for o in (crop, hair)]
+    check("in Bo's centimetres the strands are as wide: 100 times in its units", abs(wide[0] / wide[1] - 100) < 0.01,
+          wide)
+    rep = gexport.export_grooms(bpy.context, [gexport.GroomEntry(crop)], str(OUT / "old_style.abc"),
+                                gexport.ExportOptions(scale=1.0))
+    check("a style saved with guide weights before: added without them, and it exports",
+          not any("guide" in a.name for a in crop.data.attributes) and rep.strands == 300)
+    for o in objs:
+        bpy.data.objects.remove(o)
     for fit in (0.0, 20.0):
         select(bo_head)
         names_before = {o.name for o in bpy.data.objects}

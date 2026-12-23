@@ -7,8 +7,9 @@ with Bind to Body to a body assembled with LOD 0 and 1. Make Garment LODs makes 
 share of the triangles, every border and UV-seam vertex where it was, weights only on the joints that level of the body
 DNA keeps, at most its number per vertex, normalized; nothing under that level's body (LOD 1 assembled, LOD 2 and 3
 from the DNA); the copies go into the character's LOD collections, bound to the rig, and follow a pose. Making them
-again replaces them; refusals change nothing. Export to Unreal leaves the LODs out unless LOD Files is on, then writes
-<name>_LOD<n>.fbx with each level's meshes.
+again replaces them; refusals change nothing. A clothing corrective a pose plays isn't in the copies' rest shape or
+weights, and a material linked to the garment's object is on each copy. Export to Unreal leaves the LODs out unless LOD
+Files is on, then writes <name>_LOD<n>.fbx with each level's meshes.
 """
 import re
 import sys
@@ -23,8 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
+from _character import pose_joint  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import bind, export_ue  # noqa: E402
+from mfb.blender import bind, export_ue, rig  # noqa: E402
 from mfb.blender import garment_lod as GL  # noqa: E402
 from mfb.blender import meshio as MIO  # noqa: E402
 from mfb.core import fbx_names  # noqa: E402
@@ -227,6 +229,49 @@ faces = [GL.triangles(o.data) for o in copies]
 near = all(f <= 1.1 * r * g_faces + 8 for f, r in zip(faces, ratios))
 check("... each level comes near its share of the triangles", near,
       f"{faces} for {[round(r * g_faces) for r in ratios]}")
+
+# --- a clothing corrective, which the pose plays, isn't part of the rest shape; nor are the materials all on the mesh
+SHAPE = "upperarm_l_out_85"
+fixed = shirt("Fixed", 0.02)
+run("bind_to_body", [fixed], armature=arm.name)
+fixed.data.materials.clear()
+on_mesh, on_object = bpy.data.materials.new("OnMesh"), bpy.data.materials.new("OnObject")
+fixed.data.materials.append(on_mesh)
+fixed.data.materials.append(None)
+fixed.material_slots[1].link, fixed.material_slots[1].material = "OBJECT", on_object
+fixed.shape_key_add(name="Basis")
+key = fixed.shape_key_add(name=SHAPE)
+moved = MIO.positions(fixed.data, np.float64) + 0.03
+key.data.foreach_set("co", moved.astype(np.float32).ravel())
+fixed[rig.PROP_CORRECTIVES] = [SHAPE]
+fixed.active_shape_key_index = 1
+joint, turned = pose_joint(arm, SHAPE)
+arm.pose.bones[joint].rotation_mode = "QUATERNION"
+made = {}
+for how in ("straight", "bent", "bent, shown alone"):
+    arm.pose.bones[joint].rotation_quaternion = (1, 0, 0, 0) if how == "straight" else turned
+    fixed.show_only_shape_key = "alone" in how
+    rig.update_rig(arm, force=True)
+    bpy.context.view_layer.update()
+    if how == "bent":
+        check("the pose plays the corrective", key.value > 0.9, f"{key.value:.2f}")
+    r = run("make_garment_lods", [fixed], levels=2, ratios=ratios + [0.01] * 4)
+    lods = sorted(GL.copies_of(fixed), key=GL.mesh_lod)
+    made[how] = [(world(o), weights_of(o)) for o in lods]
+for how in ("bent", "bent, shown alone"):
+    same = [a[0].shape == b[0].shape and np.abs(a[0] - b[0]).max() < 1e-6 and a[1] == b[1]
+            for a, b in zip(made["straight"], made[how])]
+    check(f"LODs made with the arm {how} have the points and weights of those made with it straight",
+          len(same) == 2 and all(same), str(same))
+check("each LOD shows the garment's material in each slot, the object's own too",
+      all([(s.link, s.material) for s in o.material_slots] == [("DATA", on_mesh), ("OBJECT", on_object)] for o in lods),
+      str([[s.material and s.material.name for s in o.material_slots] for o in lods]))
+for o in (*lods, fixed):
+    bpy.data.objects.remove(o)
+for pb in arm.pose.bones:
+    pb.matrix_basis = Matrix()
+rig.update_rig(arm, force=True)
+bpy.context.view_layer.update()
 
 # --- Export to Unreal
 def export(directory, **kw):

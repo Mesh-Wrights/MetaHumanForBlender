@@ -332,9 +332,11 @@ def _retarget(obj, src: Side, dst: Side):
     return None
 
 
-def _write(target, plan: Planned, src: Side, dst: Side, scale: float) -> None:
+def _write(context, target, plan: Planned, src: Side, dst: Side, scale: float) -> None:
     """Give `target` (the hair or its copy) the plan's points, and between characters its new place, parent, Surface
-    and widths in To's units."""
+    and widths in To's units, and what the hair tools keep on it for To (Attach Hair, Grow Hair, Eyelash Maker)."""
+    from ..groom import attach, eyelash, grow
+    copied = target != plan.hair
     c = target.data
     c.position_data.foreach_set("vector", plan.points.astype(np.float32).ravel())
     if scale != 1.0:
@@ -351,6 +353,11 @@ def _write(target, plan: Planned, src: Side, dst: Side, scale: float) -> None:
             target.parent = new
             target.matrix_parent_inverse = new.matrix_world.inverted()
         target.matrix_world = world
+    if src.mesh is not None or copied:
+        eyelash.moved(target, src.arm, dst.arm, copied)
+        grow.moved(context, target, dst.mesh)
+    if src.mesh is not None:
+        attach.moved(target, src.mesh, src.arm, dst.mesh, dst.arm)
     path = current_dna(dst.mesh)
     if path:
         target[PROP_FIT_DNA] = path
@@ -420,9 +427,14 @@ def refit_grooms(context, hairs, *, source_kind: str, source: str = "", source_d
         if progress is not None:
             progress((i + 1) / len(hairs))
 
+    def depth(obj) -> int:
+        return 1 + depth(obj.parent) if obj.parent is not None else 0
+
     made, done = [], []
     try:
-        for plan, src, dst, pair in plans:
+        # guides after the hair they are parented to: each takes its place in the world, and a parent that moves later
+        # would take it along
+        for plan, src, dst, pair in sorted(plans, key=lambda p: depth(p[0].hair)):
             target_obj = plan.hair
             if not replace:
                 hair = plan.hair
@@ -433,8 +445,8 @@ def refit_grooms(context, hairs, *, source_kind: str, source: str = "", source_d
                 target_obj.name = target_obj.data.name = f"{hair.name}_{suffix}"
                 for coll in hair.users_collection:
                     coll.objects.link(target_obj)
-            _write(target_obj, plan, src, dst, pair.scale)
-            done.append(target_obj)
+            _write(context, target_obj, plan, src, dst, pair.scale)
+            done.append((plan.hair, target_obj))
     except BaseException:
         for obj in made:                                        # nothing is left made
             data = obj.data
@@ -442,7 +454,14 @@ def refit_grooms(context, hairs, *, source_kind: str, source: str = "", source_d
             if data is not None and not data.users:
                 bpy.data.hair_curves.remove(data)
         raise
-    return done, [p[0] for p in plans], notes, src_label
+    if not replace:
+        from ..groom import guides, ui as gui
+        notes += guides.relink(context, dict(done))
+        for hair, copy in done:
+            gui.list_copy(context, hair, copy)
+    order = {hair: i for i, hair in enumerate(hairs)}
+    done.sort(key=lambda d: order[d[0]])
+    return [d[1] for d in done], [p[0] for p in plans], notes, src_label
 
 
 # ---------------------------------------------------------------- the operator

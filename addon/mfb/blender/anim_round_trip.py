@@ -16,14 +16,17 @@ In both, the curves keyed are replaced from the Start frame on as a whole: their
 """
 from __future__ import annotations
 
+import math
 import os
 
 import bpy
 import numpy as np
 from bpy.props import BoolProperty, IntProperty, StringProperty
 
-from . import rig
-from .export_ue import ue_curve_name
+from . import keying, rig
+from .ctx import set_mode
+from .export_ue import _placements, ue_curve_name
+from .expression_ui import _body_owner
 from ..core import anim_import as A
 
 _LINEAR = None
@@ -117,8 +120,7 @@ def import_face(context, arm, plan: dict, start: int) -> dict:
             root[attr] = 0.0
         _key(fcurves, f'pose.bones["{rig.FACE_ROOT}"]["{attr}"]', 0, start + np.arange(len(samples)), samples,
              rig.FACE_ROOT)
-    rig.drop_seed_keys(arm)
-    arm[rig.PROP_DRIVE] = "RAW"
+    rig.face_to_take(arm)
     return {"curves": len(known), "frames": count, "unknown": plan["unknown"], "fps": plan["fps"], "scene_fps": fps}
 
 
@@ -136,7 +138,8 @@ def _hierarchy(arm) -> list:
 
 
 def _driven(arm) -> set[str]:
-    """Joints the character's rigs write: never keyed."""
+    """Joints the character's rigs write, at any LOD: never keyed. The rig may run at a lower one now (Face Rig LOD,
+    the game LOD preview), where it leaves joints alone that it writes at LOD 0."""
     out = set()
     for kind, on in (("body", arm.get(rig.PROP_BODY_RIG) and arm.get(rig.PROP_BODY_DNA)),
                      ("head", arm.get("mfb_head_dna"))):
@@ -144,15 +147,34 @@ def _driven(arm) -> set[str]:
             rt = rig.runtime(arm, kind)
             names = rt.dna.definition.joint_names
             out |= {names[j] for j in np.nonzero(rt.rig.driven_joints())[0]}
+            out |= {names[j] for g in rt.dna.behavior.joint_groups for j in np.unique(g.output_indices // 9)}
     return out
 
 
-def _import_fbx(path: str) -> tuple[bpy.types.Object, list]:
-    """Import the FBX on the side. Returns its armature (the one with most bones) and what the import made."""
+def _import_fbx(path: str) -> tuple[bpy.types.Object, list, float]:
+    """Import the FBX on the side. Returns its armature (the one with most bones), what the import made and the
+    file's frame rate. Blender's importer sets the scene's rate to the file's, goes to Object Mode and selects what it
+    made: all are put back, as the rest of the scene is animated at its own rate."""
+    render, layer = bpy.context.scene.render, bpy.context.view_layer
+    rate, active = (render.fps, render.fps_base), layer.objects.active
+    mode = active.mode if active is not None else "OBJECT"
+    selected = [o for o in layer.objects if o.select_get()]
+    try:
+        return _import_file(path, render)
+    finally:
+        render.fps, render.fps_base = rate
+        for o in layer.objects:
+            o.select_set(o in selected)
+        layer.objects.active = active
+        if active is not None and active.mode != mode:
+            set_mode(active, mode)
+
+
+def _import_file(path: str, render) -> tuple[bpy.types.Object, list, float]:
     before = {kind: set(getattr(bpy.data, kind)) for kind in ("objects", "armatures", "meshes", "actions",
                                                              "materials", "images", "collections")}
-    try:
-        r = bpy.ops.import_scene.fbx(filepath=path, use_anim=True, ignore_leaf_bones=True,
+    try:                # leaf bones too: on a body without a head's joints, `head` itself is one
+        r = bpy.ops.import_scene.fbx(filepath=path, use_anim=True, ignore_leaf_bones=False,
                                      automatic_bone_orientation=False, use_custom_props=False)
     except RuntimeError as exc:
         r, error = {"CANCELLED"}, str(exc)
@@ -163,7 +185,7 @@ def _import_fbx(path: str) -> tuple[bpy.types.Object, list]:
     if "FINISHED" not in r or not arms:
         _remove(made)
         raise Refused(f"{os.path.basename(path)}: {error or 'no armature in the file'}")
-    return max(arms, key=lambda o: len(o.data.bones)), made
+    return max(arms, key=lambda o: len(o.data.bones)), made, render.fps / render.fps_base
 
 
 def _remove(made) -> None:
@@ -177,8 +199,9 @@ def _remove(made) -> None:
 
 
 def import_body(context, arm, path: str, start: int) -> dict:
-    """Key the rig's bones from an FBX animation, from frame `start`. Returns what to report."""
-    src, made = _import_fbx(path)
+    """Key the rig's bones from an FBX animation, from frame `start`, one key per frame of the scene: a file at
+    another frame rate is read between its frames, so it lasts as long as in Unreal. Returns what to report."""
+    src, made, rate = _import_fbx(path)
     try:
         scene = context.scene
         act = src.animation_data.action if src.animation_data else None
@@ -207,13 +230,15 @@ def import_body(context, arm, path: str, start: int) -> dict:
         rest = {b.name: np.array(b.matrix_local) for b in order}
         keyed = [b.name for b in order if b.name in src_rest and b.name not in skip]
         to_arm = np.linalg.inv(aw)
-        frames = list(range(first, last + 1))
+        fps = scene.render.fps / scene.render.fps_base
+        step = rate / fps                                       # frames of the file per frame of the scene
+        frames = [min(first + i * step, last) for i in range(int(round((last - first) / step)) + 1)]
         loc = {n: np.empty((len(frames), 3)) for n in keyed}
         rot = {n: np.empty((len(frames), 4)) for n in keyed}
         keep = scene.frame_current
         with rig.handlers_paused():
             for i, f in enumerate(frames):
-                scene.frame_set(f)
+                scene.frame_set(int(math.floor(f)), subframe=f - math.floor(f))
                 pose = {}
                 for b in order:
                     n = b.name
@@ -242,10 +267,26 @@ def import_body(context, arm, path: str, start: int) -> dict:
             _key(fcurves, f'pose.bones["{n}"].location', k, at, loc[n][:, k], n)
         for k in range(4):
             _key(fcurves, f'pose.bones["{n}"].rotation_quaternion', k, at, q[:, k], n)
-    return {"bones": len(keyed), "frames": len(frames), "skipped": len([n for n in names if n in skip])}
+    roots = [b.name for b in order if b.parent is None and b.name in loc]
+    walks = any(np.ptp(loc[n], axis=0).max() > 1e-3 * tall for n in roots)
+    twice = walks and len(_placements(arm, start, start + len(frames) - 1)) > 1
+    scene.frame_set(keep)                           # _placements leaves another one
+    return {"bones": len(keyed), "frames": len(frames), "fps": rate, "scene_fps": fps, "twice": twice,
+            "skipped": len([n for n in names if n in skip])}
 
 
 # --------------------------------------------------------------------------- operator
+
+
+def _rigs(arm) -> tuple:
+    """(the armature the face curves go on, the one the body's animation goes on) of a character: the same one, or
+    with separate skeletons the head's and the body's it follows, whichever of the two is given."""
+    body = _body_owner(arm) or arm
+    if arm.get("mfb_head_dna"):
+        return arm, body
+    head = next((o for o in bpy.data.objects if o.type == "ARMATURE" and o != arm and o.get("mfb_head_dna")
+                 and _body_owner(o) == arm), arm)
+    return head, body
 
 
 class MFB_OT_import_animation(bpy.types.Operator):
@@ -289,9 +330,12 @@ class MFB_OT_import_animation(bpy.types.Operator):
         if arm is None or arm.type != "ARMATURE" or not (arm.get("mfb_head_dna") or arm.get(rig.PROP_BODY_DNA)):
             self.report({"ERROR"}, "Pick an assembled character's rig")
             return {"CANCELLED"}
-        if rig.baked(arm):
-            self.report({"ERROR"}, rig.baked_message(arm))
-            return {"CANCELLED"}
+        head_arm, body_arm = _rigs(arm)
+        rigs = ([head_arm] if self.face_path else []) + ([body_arm] if self.body_path else [])
+        for a in rigs or [arm]:
+            if rig.baked(a):
+                self.report({"ERROR"}, rig.baked_message(a))
+                return {"CANCELLED"}
         face, body = bpy.path.abspath(self.face_path), bpy.path.abspath(self.body_path)
         if not self.face_path and not self.body_path:
             self.report({"ERROR"}, "Choose a face curves file, a body FBX, or both")
@@ -300,16 +344,26 @@ class MFB_OT_import_animation(bpy.types.Operator):
             if not os.path.isfile(p):
                 self.report({"ERROR"}, f"{p} doesn't exist")
                 return {"CANCELLED"}
-        lines, frames = [], 0
+        why = (keying.controls_problem(body_arm) if self.body_path else "") or next(
+            filter(None, map(keying.action_problem, rigs)), "")
+        if why:
+            self.report({"ERROR"}, why)
+            return {"CANCELLED"}
+        lines, frames, twice = [], 0, ""
         try:
-            plan = face_plan(arm, face) if self.face_path else None    # checked before anything is keyed
+            plan = face_plan(head_arm, face) if self.face_path else None    # checked before anything is keyed
             if self.body_path:      # first: the FBX import may refuse, and then nothing is keyed
-                b = import_body(context, arm, body, self.start)
+                b = import_body(context, body_arm, body, self.start)
                 frames = max(frames, b["frames"])
                 lines.append(f"{b['bones']} bones over {b['frames']} frames"
+                             + (f" ({b['fps']:g} fps in the file, {b['scene_fps']:g} in the scene)"
+                                if abs(b["fps"] - b["scene_fps"]) > 1e-3 else "")
                              + (f" ({b['skipped']} the rigs drive left out)" if b["skipped"] else ""))
+                if b["twice"]:
+                    twice = (f". {body_arm.name} also moves in Object Mode, and both movements add up: clear the "
+                             f"object's own keys if the file holds them already")
             if self.face_path:
-                f = import_face(context, arm, plan, self.start)
+                f = import_face(context, head_arm, plan, self.start)
                 frames = max(frames, f["frames"])
                 lines.append(f"{f['curves']} face curves over {f['frames']} frames, Raw Attributes"
                              + (f" ({len(f['unknown'])} curves not of this face left out)" if f["unknown"] else ""))
@@ -319,8 +373,11 @@ class MFB_OT_import_animation(bpy.types.Operator):
         if self.fit_range and frames:
             context.scene.frame_start, context.scene.frame_end = self.start, self.start + frames - 1
         context.scene.frame_set(self.start)
-        rig.update_rig(arm, force=True)
-        self.report({"INFO"}, f"{arm.name}: " + "; ".join(lines))
+        for a in dict.fromkeys((body_arm, head_arm)):       # the body first: the head's joints follow it
+            rig.update_rig(a, force=True)
+            context.view_layer.update()
+        self.report({"WARNING"} if twice else {"INFO"},
+                    f"{' and '.join(dict.fromkeys(a.name for a in rigs))}: " + "; ".join(lines) + twice)
         return {"FINISHED"}
 
 

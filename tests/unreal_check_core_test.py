@@ -136,6 +136,13 @@ ln = U.animation("", 10, 5, (0, 20))
 check("End before Start: an error, the export stops", ln.level == U.ERROR and "stops" in ln.text, show(ln))
 ln = U.animation("", 1, 10, (1, 10), baked="Ada_rig: Playing baked animation: Un-bake to edit (Face Rig panel)")
 check("baked: an error, the export stops", ln.level == U.ERROR and "Un-bake" in ln.text, show(ln))
+fine, off = U.animation("", 1, 100, (10, 50)), U.animation("", 50, 100, (0, 20))
+check("Body Animation under controls: an error when asked for, a warning while it may be, nothing when it's off",
+      [U.body_animation(fine, "Bake first", asked).level for asked in (True, None, False)]
+      == [U.ERROR, U.WARNING, U.OK] and U.body_animation(fine, "", True) is fine)
+ln = U.body_animation(off, "Bake first", True)
+check("... kept beside what the line already says, with its Fix", off.text in ln.text and "Bake first" in ln.text
+      and ln.fix == off.fix == "RANGE", ln.text)
 check("no face curves written: fine, with why", U.animation("Face Animation Curves is off", 10, 5, None).level
       == U.OK)
 

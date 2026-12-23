@@ -255,7 +255,7 @@ def build_lashes(name, finder) -> bpy.types.Material:
     _set(nd.bsdf, "Base Color", (*s["color"], 1.0))
     _set(nd.bsdf, "Roughness", s["roughness"])
     _set(nd.bsdf, "Sheen Weight", s["sheen_weight"])
-    img = finder.image("eyelashes_color", color=False)
+    img = finder.image("eyelashes_color")       # only its alpha is used, but the simple material shows its colour
     if img is not None:
         t = nd.tex(img, -400, 0)
         nd.l.new(t.outputs["Alpha"], nd.bsdf.inputs["Alpha"])
@@ -356,6 +356,14 @@ def _slot_record(obj, mat, root, cache):
         slot.material = mat
         put[str(i)] = mat
     obj[PROP_SLOTS] = {"root": root, "put": put, "saved": saved, "added": added}
+
+
+def own_material(obj):
+    """The object's active material, its own when Unreal Look shows a preview in its place."""
+    mat, rec = obj.active_material, obj.get(PROP_SLOTS)
+    if mat is None or rec is None or not mat.get(PROP_KIND):
+        return mat
+    return rec.get("saved", {}).get(str(obj.active_material_index))
 
 
 def turn_on(root, scene) -> dict:
@@ -468,16 +476,37 @@ def _sky_world(name, preset) -> bpy.types.World:
     return world
 
 
+def _our_lights(state) -> list[bpy.types.Object]:
+    """The lights a setup made. One an older version made didn't record them: the first of each of its names."""
+    if state.get("lights") is not None:
+        return [o for o in state["lights"].values() if o is not None]
+    ours = []
+    for p in L.light_placements(state["preset"], (0.0, 0.0, 0.0), 1.0):
+        name = f"MFB Look {p['name']}"
+        ours += sorted((o for o in state["collection"].objects if o.type == "LIGHT"
+                        and (o.name == name or o.name.startswith(f"{name}."))), key=lambda o: o.name)[:1]
+    return ours
+
+
 def _remove_ours(scene, state) -> None:
-    """Remove the setup's lights collection (its lights too) and its world, unless another scene shows that world."""
+    """Remove the setup's lights and their collection, and its world, unless another scene shows that world. What the
+    user put in the collection moves to the scene's."""
     coll = state.get("collection")
     if coll is not None:
-        for obj in list(coll.objects):
+        for obj in _our_lights(state):
             data = obj.data
             bpy.data.objects.remove(obj)
             if data is not None and data.users == 0:
                 bpy.data.lights.remove(data)
+        objects, children = list(coll.objects), list(coll.children)
         bpy.data.collections.remove(coll)
+        root = scene.collection
+        for child in children:
+            if child not in root.children_recursive:
+                root.children.link(child)
+        for obj in objects:
+            if obj not in root.all_objects[:]:
+                root.objects.link(obj)
     world = state.get("world_ours")
     if world is not None and world.get(PROP_KIND) == "world" and not any(
             s.world == world for s in bpy.data.scenes if s != scene):
@@ -511,6 +540,7 @@ def set_lights(scene, preset: str, target, upm: float, film: bool = True) -> str
     spec = L.LIGHTS[preset]
     coll = bpy.data.collections.new(LIGHTS_NAME)
     scene.collection.children.link(coll)
+    lights = {}
     for p in L.light_placements(preset, tuple(target), upm):
         data = bpy.data.lights.new(f"MFB Look {p['name']}", p["kind"])
         data.energy, data.color = p["energy"], p["colour"]
@@ -522,6 +552,7 @@ def set_lights(scene, preset: str, target, upm: float, film: bool = True) -> str
         obj.location = p["location"]
         obj.rotation_euler = Vector(p["aim"]).to_track_quat("-Z", "Y").to_euler()
         coll.objects.link(obj)
+        lights[str(len(lights))] = obj
     world = _sky_world(f"MFB Unreal Look {spec['label']}", preset)
     scene.world = world
     view = None
@@ -529,7 +560,7 @@ def set_lights(scene, preset: str, target, upm: float, film: bool = True) -> str
         view = _view_transform(scene)
         scene.view_settings.look = "None"
         scene.view_settings.exposure, scene.view_settings.gamma = 0.0, 1.0
-    state.update(preset=preset, collection=coll, world_ours=world)
+    state.update(preset=preset, collection=coll, world_ours=world, lights=lights)
     scene[PROP_SCENE] = state
     return view
 
@@ -549,8 +580,10 @@ def clear_lights(scene) -> bool:
     except TypeError:                                   # a view the file's colour management doesn't have now
         pass
     vs.exposure, vs.gamma = state.get("exposure", 0.0), state.get("gamma", 1.0)
+    if state.get("lights") is not None:
+        state["lights"] = dict(state["lights"])         # the record goes before what it names
     del scene[PROP_SCENE]
-    _remove_ours(scene, {"collection": state.get("collection"), "world_ours": ours})
+    _remove_ours(scene, {**state, "world_ours": ours})
     return True
 
 

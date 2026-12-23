@@ -4,6 +4,8 @@ blender -b --factory-startup --python tests/blender_unreal_check_test.py -- <arc
 A character fresh from the Character Assembler passes every check; each problem then makes its own line an error or
 a warning, Select and Fix do what they say, and Export to Unreal runs the check without stopping for it.
 """
+import json
+import shutil
 import sys
 import traceback
 from pathlib import Path
@@ -95,6 +97,9 @@ class Layout:
     row = column = lambda self, align=False: Layout(self.calls)
 
 
+EXPORT_OPS = ("mfb.export_unreal", "mfb.import_animation", "mfb.save_unreal_scripts")   # the panel's own, over Check
+
+
 def draw_panel():
     rec = Layout()
     export_ue.MFB_PT_export.draw(NS(layout=rec), bpy.context)
@@ -112,7 +117,7 @@ try:
     # --- a character fresh from the assembler: every line fine (the negative case of each check)
     calls = draw_panel()
     check("the panel: Character, Export to Unreal (the rig as the export finds it), Check, no result yet",
-          [c[1] for c in calls if c[0] in ("prop", "op")] == ["armature", "mfb.export_unreal", "mfb.unreal_check"]
+          [c[1] for c in calls if c[0] in ("prop", "op")] == ["armature", *EXPORT_OPS, "mfb.unreal_check"]
           and next(c[3] for c in calls if c[0] == "op" and c[1] == "mfb.export_unreal").armature == "",
           str([c[:2] for c in calls]))
     before = (sc.frame_current, sc.frame_start, sc.frame_end, bpy.context.mode, len(bpy.data.objects),
@@ -133,8 +138,7 @@ try:
           and "Game LOD 0" in line(lines, "LOD").text, "; ".join(ln.text for ln in lines))
     calls = draw_panel()
     check("the panel draws the result: no Select or Fix on fine lines", sum(c[0] == "label" and c[2] == "CHECKMARK"
-          for c in calls) == 7 and not any(c[0] == "op" and c[1] != "mfb.export_unreal" and c[1] != "mfb.unreal_check"
-                                           for c in calls))
+          for c in calls) == 7 and not any(c[0] == "op" and c[1] not in (*EXPORT_OPS, "mfb.unreal_check") for c in calls))
 
     # --- Characters: a second one, first by name
     other = bpy.data.objects.new("AAA_rig", bpy.data.armatures.new("AAA_rig"))
@@ -420,6 +424,59 @@ try:
     board.animation_data_clear()
     arm.animation_data_clear()
     check("no face keys: fine", "No face keys" in line(panel_check(), "ANIMATION").text)
+    sc.frame_start, sc.frame_end = 1, 250
+
+    # ... a head pose being edited holds the face still: the face curves would be one face on every frame
+    sc.frame_start, sc.frame_end = 1, 10
+    for f, down in ((1, 0.0), (10, 1.0)):
+        jaw.location[1] = down * board["mfb_board_unit"]
+        jaw.keyframe_insert("location", index=1, frame=f)
+    ps = sc.mfb_pose
+    ps.armature, ps.kind = arm, "head"
+    bpy.ops.mfb.pose_unpack()
+    r = bpy.ops.mfb.pose_edit()
+    check("the Pose Editor edits a head pose", r == {"FINISHED"} and arm.get(rig.PROP_EDITING) == "head", str(r))
+    ln = line(panel_check(), "ANIMATION")
+    check("... an error (the export stops there), naming Finish editing", ln.level == U.ERROR
+          and "Finish editing the pose in the Pose Editor first" in ln.text and "the export stops" in ln.text, show(ln))
+    exp = out / "export_editing"
+    shutil.rmtree(exp, ignore_errors=True)
+    try:
+        r = bpy.ops.mfb.export_unreal(directory=str(exp), armature=arm.name, character=False, dna=False)
+    except RuntimeError as exc:
+        r = str(exc)
+    check("... the export refuses, and writes nothing", "Finish editing the pose in the Pose Editor first" in str(r)
+          and not exp.exists(), str(r))
+    ln = line(unreal_check.run(bpy.context, arm, unreal_check.Options(animation=False, chosen=True)), "ANIMATION")
+    check("... without the face curves: fine", ln.level == U.OK, show(ln))
+    bpy.ops.mfb.pose_finish()
+    r = bpy.ops.mfb.export_unreal(directory=str(exp), armature=arm.name, character=False, dna=False)
+    values = json.loads((exp / "UE_face_curves.json").read_text(encoding="utf-8"))["curves"]["CTRL_expressions_jawOpen"]
+    check("after Finish Editing the curve follows the keys", r == {"FINISHED"} and values[0] < 0.01 and values[-1] > 0.9
+          and len({round(v, 3) for v in values}) > 5 and line(panel_check(), "ANIMATION").level == U.OK, str(values))
+    board.animation_data_clear()
+    arm.animation_data_clear()
+    jaw.location[1] = 0.0
+
+    # ... controls that move the joints over their keys: Body Animation would write what is under them
+    layer.objects.active = arm
+    for add, remove, says in ((bpy.ops.mfb.fingers_add, bpy.ops.mfb.fingers_remove, "Bake to Bones"),
+                              (bpy.ops.mfb.body_controls_add, bpy.ops.mfb.body_controls_remove,
+                               "Bake and Remove Controls")):
+        layer.objects.active = arm
+        add()
+        ln = line(panel_check(), "ANIMATION")
+        check(f"controls on the body: a warning before an export with Body Animation, naming {says}",
+              ln.level == U.WARNING and says in ln.text and "Body Animation on" in ln.text, show(ln))
+        for asked, level in ((True, U.ERROR), (False, U.OK)):
+            ln = line(unreal_check.run(bpy.context, arm, unreal_check.Options(body_animation=asked, chosen=True)),
+                      "ANIMATION")
+            check(f"... {'an error with' if asked else 'fine without'} Body Animation", ln.level == level
+                  and (says in ln.text) == asked, show(ln))
+        layer.objects.active = arm
+        remove()
+        check("... gone with the controls", line(panel_check(), "ANIMATION").level == U.OK)
+    set_mode(arm, "OBJECT")
     sc.frame_start, sc.frame_end = 1, 250
 
     # --- Level of detail, on a head with its blend shapes (the template)

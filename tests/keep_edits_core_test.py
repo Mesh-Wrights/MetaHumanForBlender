@@ -1,6 +1,8 @@
 """Keep My Edits (core/keep_edits.py), in plain Python:
 python tests/keep_edits_core_test.py <template.dna> [<out>] [<body .dna with RBF poses>]
 
+With a SKM_Face.dna next to the body DNA, a neutral edit across the neck seam is tested too.
+
 The template stands for the DNA a character was assembled from; a copy with edits for its working copy, and another
 copy with changes of its own for a newer export from MetaHuman Creator. Each edit is found, carried onto the newer
 export as a difference (its own changes stay), and only the edits chosen.
@@ -18,6 +20,8 @@ import _plainpath  # noqa: E402,F401  (mfb.core without Blender)
 from mfb.core import dna_edit as E  # noqa: E402
 from mfb.core import expression as X  # noqa: E402
 from mfb.core import keep_edits as K  # noqa: E402
+from mfb.core import normals as Nrm  # noqa: E402
+from mfb.core.space import Space  # noqa: E402
 from mfb.dna.reader import read_dna  # noqa: E402
 from mfb.dna.writer import write_dna  # noqa: E402
 
@@ -216,6 +220,10 @@ if len(args) > 2:
         return all(n in b and a[n].keys() == b[n].keys() and all(np.allclose(a[n][j], b[n][j]) for j in a[n])
                    for n in a if n not in skip)
 
+    def renamed_poses(a, b):
+        return {b.rbf.poses[i].name: a.rbf.poses[j].name for i, j in K._match(a, b)[1].items()
+                if b.rbf.poses[i].name != a.rbf.poses[j].name}
+
     last = len(body.rbf.poses) - 1
     mpi = next(i for i, p in enumerate(body.rbf_ext.poses) if i < last - 1
                and any(E.joint_column(body, int(c)) for c in p.output_control_indices))
@@ -230,7 +238,7 @@ if len(args) > 2:
     E.add_pose(mirrored, si, name, target,
                {j: v + (0.25 if j == j0 else 0.0) for j, v in col.items()})
     check("Mirror over a pose that isn't the last: no pose taken for a renamed one",
-          K._renamed_poses(body, mirrored) == {}, str(K._renamed_poses(body, mirrored)))
+          renamed_poses(body, mirrored) == {}, str(renamed_poses(body, mirrored)))
     edits, notes = K.find_edits(body, mirrored, bnew)
     check("... only the mirrored pose is an edit, the poses after it in the list aren't",
           [e.label for e in edits if e.kind == K.EXPRESSION] == [f"Pose: {name}"], str([e.label for e in edits]))
@@ -246,12 +254,240 @@ if len(args) > 2:
     E.add_pose(gone, si, "my_new_pose", other_target, {j0: np.full(E.ATTRS, 0.5)})
     edits, notes = K.find_edits(body, gone, bnew)
     check("a pose removed and another made: no rename, both named as not carried",
-          K._renamed_poses(body, gone) == {} and not any(e.kind == K.EXPRESSION for e in edits)
+          renamed_poses(body, gone) == {} and not any(e.kind == K.EXPRESSION for e in edits)
           and any("removed" in n and name in n for n in notes) and any("my_new_pose" in n for n in notes),
           str([e.label for e in edits]) + str(notes))
     res, _ = K.reapply(body, gone, bnew, [e.id for e in edits])
     check("... and Reapply leaves every pose's joints as the new export has them",
           same_columns(columns(res), columns(bnew)))
+
+    # a pose renamed to a name another pose has: neither takes the other's joints
+    def control_of(dna, i):
+        return E.pose_control(dna, i, create=False)
+
+    def edit_joints(dna, i, by=0.25):
+        col = E.joint_column(dna, control_of(dna, i))
+        j = next(iter(col))
+        col[j] = col[j] + np.float32(by)
+        E.set_joint_column(dna, control_of(dna, i), col)
+        return j
+
+    driven = [i for i in range(len(body.rbf.poses)) if E.joint_column(body, control_of(body, i))]
+    p1, p2 = driven[0], driven[3]
+    n1, n2 = body.rbf.poses[p1].name, body.rbf.poses[p2].name
+    twice = E.clone(body)
+    E.rename_pose(twice, p1, n2)
+    edits, notes = K.find_edits(body, twice, bnew)
+    res, _ = K.reapply(body, twice, bnew, [e.id for e in edits])
+    check("a pose renamed to a name another one has: no edit, the name in the notes, every pose's joints as they were",
+          not any(e.kind == K.EXPRESSION for e in edits) and any(n1 in n and "pose names" in n for n in notes)
+          and same_columns(columns(res), columns(body)), str([e.label for e in edits]) + str(notes))
+    j = edit_joints(twice, p1)
+    edits, _ = K.find_edits(body, twice, bnew)
+    got = columns(K.reapply(body, twice, bnew, [e.id for e in edits])[0])
+    check("... and its joints edited too: that pose only", [e.label for e in edits] == [f"Pose: {n1}"]
+          and np.allclose(got[n1][j], columns(body)[n1][j] + 0.25) and same_columns(got, columns(body), skip=(n1,)),
+          str([e.label for e in edits]))
+    swapped = E.clone(body)
+    for i, n in ((p1, "tmp"), (p2, n1), (p1, n2)):
+        E.rename_pose(swapped, i, n)
+    edits, _ = K.find_edits(body, swapped, bnew)
+    check("two poses that swapped names: no edit", not any(e.kind == K.EXPRESSION for e in edits),
+          str([e.label for e in edits]))
+    reused = E.clone(body)                     # renamed, and a new pose under its old name: or the other way round
+    E.rename_pose(reused, mpi, "my_pose_name")
+    E.add_pose(reused, si, name, other_target, {j0: np.full(E.ATTRS, 0.5)})
+    edits, notes = K.find_edits(body, reused, bnew)
+    res, _ = K.reapply(body, reused, bnew, [e.id for e in edits])
+    check("a pose renamed and its name given to a new one: neither carried, both in the notes",
+          same_columns(columns(res), columns(body)) and any("my_pose_name" in n and name in n for n in notes),
+          str(notes))
+
+    # Replace Names renames solvers and poses together
+    replaced = E.clone(body)
+    E.find_replace(replaced, "calf_l", "shin_left")
+    E.find_replace(replaced, "UERBFSolver", "Solver")
+    i = next(i for i in driven if replaced.rbf.poses[i].name.startswith("shin_left"))
+    was = body.rbf.poses[i].name
+    j = edit_joints(replaced, i)
+    edits, notes = K.find_edits(body, replaced, bnew)
+    got = columns(K.reapply(body, replaced, bnew, [e.id for e in edits])[0])
+    check("Replace Names on solvers and poses: the edited pose is carried, under its old name",
+          [e.label for e in edits] == [f"Pose: {was}"] and np.allclose(got[was][j], columns(body)[was][j] + 0.25)
+          and same_columns(got, columns(body), skip=(was,)), str([e.label for e in edits]))
+    check("... and the notes name the solvers renamed", any("solver names" in n and "more" in n for n in notes)
+          and not any("removed" in n or "doesn't have" in n for n in notes), str(notes))
+    solvers = E.clone(body)
+    lost = solvers.rbf.solvers[0].name
+    E.remove_solver(solvers, 0)
+    E.add_solver(solvers, "my_solver", ["head"])
+    _, notes = K.find_edits(body, solvers, bnew)
+    check("a solver removed and one added: both in the notes",
+          any("solvers you removed" in n and lost in n for n in notes)
+          and any("solvers the original doesn't have" in n and "my_solver" in n for n in notes), str(notes))
+
+    # a file without the RBF extension: pose i has control i after the others, as the Pose Editor writes it
+    bare = E.clone(body)
+    bare.rbf_ext = None
+    worked = E.clone(bare)
+    E.ensure_rbf_layers(worked)
+    j = edit_joints(worked, p1)
+    edits, notes = K.find_edits(bare, worked, E.clone(bare))
+    res, _ = K.reapply(bare, worked, E.clone(bare), [e.id for e in edits])
+    check("a DNA without the RBF extension: a pose's joints are found and carried", [e.label for e in edits]
+          == [f"Pose: {n1}"] and not notes and np.allclose(E.joint_column(res, control_of(body, p1))[j],
+                                                           E.joint_column(body, control_of(body, p1))[j] + 0.25),
+          str([e.label for e in edits]) + str(notes))
+
+# a head's neck poses share their controls: each control has a key of its own
+shared = {c: k for c, k in keys.items() if k.startswith(K.SHARED)}
+check("every control has a key of its own, those that poses share too", len(set(keys.values())) == len(keys)
+      and len(shared) > 1, f"{len(keys)} controls, {len(shared)} shared")
+c1 = next(c for c in shared if E.joint_column(original, c))
+
+
+def same_joints(a, b, controls=None):
+    """Whether two DNAs give every control (or `controls`) the same joint deltas."""
+    x, y = K._joint_deltas(a), K._joint_deltas(b)
+    return not any(K._differs(x.get(c, {}), y.get(c, {}), 1e-5) for c in (x.keys() | y.keys() if controls is None
+                                                                          else controls))
+
+
+necked = E.clone(original)
+col = E.joint_column(necked, c1)
+j1 = next(iter(col))
+col[j1] = col[j1] + np.float32(0.5)
+E.set_joint_column(necked, c1, col)
+edits, notes = K.find_edits(original, necked, E.clone(original))
+res, _ = K.reapply(original, necked, E.clone(original), [e.id for e in edits])
+check("one control of a head's neck pose edited: that one listed, and Reapply on the same export gives the edited DNA",
+      [e.key for e in edits] == [keys[c1]] and not notes and same_joints(res, necked) and not same_joints(res, original),
+      str([e.label for e in edits]) + str(notes))
+for what, said, change in (
+        ("renamed", "my_1 is", lambda x: [E.rename_pose(x, i, f"my_{i}") for i in (1, len(x.rbf.poses) - 1)]),
+        ("removed", f"removed: Pose: {original.rbf.poses[3].name}", lambda x: E.remove_pose(x, 3)),
+        ("added", "doesn't have: Pose: mine", lambda x: E.add_pose(x, 0, "mine", np.full(
+            len(x.rbf.solvers[0].raw_control_indices), 0.5, np.float32), {j1: np.full(9, 0.5)}))):
+    x = E.clone(necked)
+    change(x)
+    edits, notes = K.find_edits(original, x, E.clone(original))
+    res, _ = K.reapply(original, x, E.clone(original), [e.id for e in edits])
+    check(f"... with a pose {what} too: still that one only, the pose in the notes",
+          [e.key for e in edits] == [keys[c1]] and same_joints(res, necked) and any(said in n for n in notes),
+          str([e.label for e in edits]) + str(notes))
+old = E.clone(necked)                          # as the Pose Editor of 1.2.0 removed and added a head's poses
+del old.rbf_ext.pose_control_names[3]
+old.rbf_ext.pose_control_names.append("mine")
+edits, notes = K.find_edits(original, old, E.clone(original))
+res, _ = K.reapply(original, old, E.clone(original), [e.id for e in edits])
+check("a working copy whose controls took each other's names: none of their joints carried, said in the notes",
+      same_joints(res, original) and any("another one now" in n for n in notes), str(notes))
+double = E.clone(original)
+double.rbf_ext.pose_control_names[1] = double.rbf_ext.pose_control_names[0]
+x = E.clone(double)
+E.set_joint_column(x, c1, col)
+base = E.rbf_base(x)
+E.set_joint_column(x, base, {j1: np.full(9, 0.5)})
+edits, notes = K.find_edits(double, x, E.clone(double))
+res, _ = K.reapply(double, x, E.clone(double), [e.id for e in edits])
+check("two controls under one name: not merged, not carried, and said in the notes",
+      same_joints(res, double, (base, base + 1)) and any("share a name" in n for n in notes), str(notes))
+
+# a sculpt on an expression that had no blend shape: its channel is made in the new export
+driven_shapes = {int(i) for i in b.blend_shape_inputs}
+bare = next(i for i, n in enumerate(d.raw_control_names) if n.startswith(K.PREFIX) and i not in driven_shapes)
+sculpt = E.clone(original)
+dense = np.zeros((size, 3), np.float32)
+dense[40:60, 1] = 0.25
+made = X.ensure_channel(sculpt, bare, d.raw_control_names[bare].removeprefix(K.PREFIX))
+X.set_target_delta(sculpt, mi, made, dense)
+edits, notes = K.find_edits(original, sculpt, new)
+res, rnotes = K.reapply(original, sculpt, new, [e.id for e in edits])
+write_dna(res, out / "sculpt.dna")
+res = read_dna(out / "sculpt.dna")
+check("a sculpt on an expression without a blend shape: listed under it, and carried with its channel",
+      [(e.key, e.detail) for e in edits] == [(keys[bare], "1 shape (20 vertices)")] and not notes and not rnotes
+      and len(X.channels_for(res, bare)) == 1
+      and np.allclose(X.target_delta(res, mi, X.channels_for(res, bare)[0]), dense),
+      str([(e.label, e.detail) for e in edits]) + str(notes + rnotes))
+X.set_target_delta(sculpt, mi, made, dense * 0)
+check("... and one emptied again is no edit", K.find_edits(original, sculpt, new) == ([], []))
+
+# a DNA in metres gets the same shape as one in centimetres, small moves and all
+shapes = {}
+for unit, scale in ((0, 1.0), (1, 0.01)):
+    o_u = E.clone(original)
+    o_u.descriptor = dataclasses.replace(o_u.descriptor, translation_unit_id=unit)
+    for m in o_u.meshes:
+        m.positions = (m.positions * scale).astype(np.float32)
+        for t in m.blend_shapes:
+            t.deltas = (t.deltas * scale).astype(np.float32)
+    e_u = E.clone(o_u)
+    x = X.target_delta(e_u, mi, ch).astype(np.float64)
+    x[:40] += np.linspace(2e-5, 2e-3, 40)[:, None] * scale          # from a five-thousandth of a millimetre up
+    X.set_target_delta(e_u, mi, ch, x)
+    edits, _ = K.find_edits(o_u, e_u, o_u)
+    res, _ = K.reapply(o_u, e_u, o_u, [e.id for e in edits])
+    shapes[unit] = X.target_delta(res, mi, ch) / scale
+    check(f"a shape of the new export in {'metres' if unit else 'centimetres'} keeps its small moves",
+          np.abs(shapes[unit] - x / scale).max() < 1.1e-5, f"{np.abs(shapes[unit] - x / scale).max():.1e} cm off")
+check("the same edit in centimetres and in metres: the same shape", np.abs(shapes[0] - shapes[1]).max() < 1.1e-5,
+      f"{np.abs(shapes[0] - shapes[1]).max():.1e} cm apart")
+
+# a neutral edit across the neck: the head and the body keep one normal along the seam
+face = Path(args[2]).with_name("SKM_Face.dna") if len(args) > 2 else None
+if face is not None and face.is_file():
+    pair = {"head": read_dna(face, blend_shapes=False), "body": E.clone(body)}
+    spaces = {k: Space.for_dna(x) for k, x in pair.items()}
+    hk = pair["head"].definition.mesh_names.index("head_lod0_mesh")
+    bk = max((k for k, m in enumerate(body.meshes) if m is not None), key=lambda k: len(body.meshes[k].positions))
+    hp, bp = (spaces[k].points(pair[k].meshes[i].positions) for k, i in (("head", hk), ("body", bk)))
+    loops = K.X.boundary_loops(pair["head"].meshes[hk].faces, pair["head"].meshes[hk].layout_positions)
+    seam, _, partners = X.neck_seam(hp, loops, [(bp, X.boundary_loops(body.meshes[bk].faces,
+                                                                      body.meshes[bk].layout_positions))], K.SEAM_PAIR_M)
+    centre = hp[seam[0]]
+    # MetaHuman Creator's exports give both one normal along the seam, the archetype doesn't: 7 degrees apart
+    i, j = Nrm.one_normal(pair["head"].meshes[hk], seam), Nrm.one_normal(pair["body"].meshes[bk], partners)
+    pair["head"].meshes[hk].normals[i] = pair["body"].meshes[bk].normals[j] @ spaces["body"].C.T @ spaces["head"].C
+
+    def bulge(dna, space):
+        """A lump of 1 cm on the seam, each mesh's normals following its own half."""
+        x = E.clone(dna)
+        for k, m in enumerate(x.meshes):
+            if m is not None and len(m.positions):
+                p = space.points(m.positions)
+                lift = 0.01 * np.exp(-((p - centre) ** 2).sum(axis=1) / (2 * 0.012 ** 2))
+                out_ = centre - hp[seam].mean(axis=0)
+                move = lift[:, None] * (out_ / np.linalg.norm(out_))[None] / space.s @ space.C
+                Nrm.follow_mesh(m, m.positions + np.where(lift[:, None] > 1e-6, move, 0.0),
+                                skin=Nrm.head_skin(x.definition.mesh_names[k]))
+        return x
+
+    def apart(head, body_):
+        i, j = Nrm.one_normal(head.meshes[hk], seam), Nrm.one_normal(body_.meshes[bk], partners)
+        return float(Nrm.angles(head.meshes[hk].normals[i] @ spaces["head"].C.T,
+                                body_.meshes[bk].normals[j] @ spaces["body"].C.T).max())
+
+    carried = {}
+    for k, x in pair.items():
+        edits, _ = K.find_edits(x, bulge(x, spaces[k]), x)
+        carried[k] = K.reapply(x, bulge(x, spaces[k]), x, [e.id for e in edits])[0]
+    before = apart(carried["head"], carried["body"])
+    K.join_seam(pair["head"], pair["body"], carried["head"], carried["body"])
+    after = apart(carried["head"], carried["body"])
+    check("a neutral edit across the neck: one normal along the seam again", before > Nrm.SPLIT_DEGREES
+          and after <= Nrm.SPLIT_DEGREES, f"{before:.1f} degrees apart, {after:.2f} joined")
+    # only one part written: the other is the new export's own, and is left alone
+    tilted = E.clone(pair["head"])
+    i = Nrm.one_normal(tilted.meshes[hk], seam)
+    tilted.meshes[hk].normals[i] = Nrm._unit(tilted.meshes[hk].normals[i] + 0.2)
+    K.join_seam(pair["head"], pair["body"], tilted, pair["body"])
+    check("... with the head written alone, it takes the body's", apart(tilted, pair["body"]) <= Nrm.SPLIT_DEGREES)
+    tilted = E.clone(pair["body"])
+    j = Nrm.one_normal(tilted.meshes[bk], partners)
+    tilted.meshes[bk].normals[j] = Nrm._unit(tilted.meshes[bk].normals[j] + 0.2)
+    K.join_seam(pair["head"], pair["body"], pair["head"], tilted)
+    check("... with the body written alone, it takes the head's", apart(pair["head"], tilted) <= Nrm.SPLIT_DEGREES)
 
 # a twist/swing setup made in the Pose Editor: named as not carried, not dropped without a word
 twisted = E.clone(original)

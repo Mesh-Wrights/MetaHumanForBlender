@@ -90,7 +90,9 @@ def imported(path):
     meshes = {o.name: ([k.name for k in o.data.shape_keys.key_blocks] if o.data.shape_keys else [],
                        MIO.basis_positions(o.data).copy(),
                        MIO.key_positions(o.data.shape_keys.key_blocks["jawOpen"]).copy()
-                       if o.data.shape_keys and "jawOpen" in o.data.shape_keys.key_blocks else None)
+                       if o.data.shape_keys and "jawOpen" in o.data.shape_keys.key_blocks else None,
+                       {k.name: k.value for k in (o.data.shape_keys.key_blocks[1:] if o.data.shape_keys else ())
+                        if k.value})
               for o in new if o.type == "MESH"}
     bones = {o.name: [b.name for b in o.data.bones] for o in new if o.type == "ARMATURE"}
     for o in new:
@@ -179,10 +181,16 @@ try:
     fbx = out / "T_arkit.fbx"
     fbx.unlink(missing_ok=True)
     names_before = sorted(o.name for o in bpy.data.objects)
+    slider = copy["head"].data.shape_keys.key_blocks["jawOpen"]
+    slider.value = 1.0                              # left on after checking the shape: not in the file
     done = bpy.ops.mfb.arkit_export(filepath=str(fbx), with_body=True)
     check("Export ARKit FBX writes the file", done == {"FINISHED"} and fbx.is_file())
     check("the export leaves the scene as it was", sorted(o.name for o in bpy.data.objects) == names_before)
     meshes, bones = imported(fbx)
+    on = {n: v[3] for n, v in meshes.items() if v[3]}
+    check("a shape left on in Blender is off in the FBX, and still on in Blender", not on and slider.value == 1.0,
+          f"{on}, {slider.value}")
+    slider.value = 0.0
     head_fbx = [v for n, v in meshes.items() if "arkit_head" in n]
     check("the FBX holds the five copies, each with Basis and the 52 shapes",
           len(meshes) == 5 and all(v[0][1:] == list(A.NAMES) for v in meshes.values()), str(sorted(meshes)))

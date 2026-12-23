@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import hashlib
+import json
 import math
 import os
 import shutil
@@ -36,6 +37,9 @@ ORIGINAL_PROP = "mfb_{kind}_dna_original"
 # what the DNA it started from held when it was recorded (fingerprint()), so Keep My Edits can tell when that file
 # was written over since, by a new export into the same folder say
 ORIGINAL_PRINT_PROP = "mfb_{kind}_dna_original_print"
+# JSON [the DNA file the kind was assembled from, its fingerprint then]: what record_original records with the first
+# edit, which can come long after an export was written over that file
+ASSEMBLED_PROP = "mfb_{kind}_dna_assembled"
 # what an object names a DNA file with: the one in use, the one it was assembled from (_original, mfb_dna_path)
 DNA_PROPS = (*KIND_PROP.values(), *(ORIGINAL_PROP.format(kind=k) for k in KIND_PROP), "mfb_dna_path")
 # (armature, kind) -> (path read, working DNA). Keyed by rig.owner_key, never by name.
@@ -148,9 +152,25 @@ def fingerprint(path) -> str:
         return ""
 
 
+def record_assembled(arm, kind, path, stamp: str) -> None:
+    """Record the DNA file the `kind` of `arm` is assembled from, with the fingerprint it had when it was read."""
+    arm[ASSEMBLED_PROP.format(kind=kind)] = json.dumps([str(path), stamp])
+
+
+def _assembled_print(arm, kind, path) -> str | None:
+    """The fingerprint `path` had when `arm` was assembled from it. None: it wasn't, or by an earlier version."""
+    try:
+        file, stamp = json.loads(arm.get(ASSEMBLED_PROP.format(kind=kind)) or "null")
+    except (TypeError, ValueError):
+        return None
+    return str(stamp) if _key(file) == _key(path) else None
+
+
 def record_original(arm, kind, path, stamp: str | None = None) -> None:
-    """Record `path` as the DNA the `kind` of `arm` started from, with its fingerprint: `stamp`, else the file's
-    now ("" if it can't be read)."""
+    """Record `path` as the DNA the `kind` of `arm` started from, with its fingerprint: `stamp`, else the one it had
+    when the character was assembled from it, else the file's now ("" if it can't be read)."""
+    if stamp is None:
+        stamp = _assembled_print(arm, kind, path)
     arm[ORIGINAL_PROP.format(kind=kind)] = str(path)
     arm[ORIGINAL_PRINT_PROP.format(kind=kind)] = fingerprint(path) if stamp is None else stamp
 
@@ -250,7 +270,7 @@ def copy_working_copies(items) -> list[Path]:
         for arm, kind, src in items:
             original_key = ORIGINAL_PROP.format(kind=kind)
             if original_key not in arm:
-                arm[original_key] = arm[KIND_PROP[kind]]
+                record_original(arm, kind, arm[KIND_PROP[kind]])
             paths.append(_new_working_copy(arm, kind))
             parts.append(_temporary(paths[-1], ".part"))
             shutil.copyfile(src, parts[-1])
@@ -366,8 +386,7 @@ def set_drivers_to_target(arm, dna, si, target) -> None:
         x, y, z, w = target[qi * 4:qi * 4 + 4]
         pb = arm.pose.bones.get(joint)
         if pb:
-            pb.rotation_mode = "QUATERNION"
-            pb.rotation_quaternion = Quaternion((w, x, y, z))
+            rig.set_rotation(pb, Quaternion((w, x, y, z)))
 
 
 def driver_target_now(arm, dna, si) -> np.ndarray:
@@ -653,15 +672,17 @@ class MFB_OT_pose_rename(_PoseOp):
 
 
 class MFB_OT_pose_delete(_PoseOp):
-    """Delete the selected pose and its correction"""
+    """Delete the selected pose and its correction. A pose other solvers use too stays with them"""
     bl_idname = "mfb.pose_delete"
     bl_label = "Delete Pose"
 
     def execute(self, context):
         st, arm, dna = self.ctx(context)
         pose = st.poses[st.pose_index]
-        E.remove_pose(dna, pose.index)
-        commit(context, f"Deleted pose {pose.name}")
+        others = [i for i in E.pose_solvers(dna, pose.index) if i != st.solver_index]
+        E.remove_pose(dna, pose.index, st.solver_index)
+        commit(context, f"Took pose {pose.name} out of this solver: {len(others)} others keep it" if others
+               else f"Deleted pose {pose.name}")
         return {"FINISHED"}
 
 
@@ -735,10 +756,11 @@ class MFB_OT_pose_mirror(_PoseOp):
             if other in names:
                 deltas[names.index(other)] = E.mirror_delta(d, rot_axis, trans_axis)
         existing = [p.name for p in dna.rbf.poses]
+        scale = dna.rbf.poses[pose.index].scale         # read first: removing a pose before it moves its index
         if mirror_pose in existing:
-            E.remove_pose(dna, existing.index(mirror_pose))
+            E.remove_pose(dna, existing.index(mirror_pose), msi)
             msi = E.solver_index(dna, mirror_solver)
-        E.add_pose(dna, msi, mirror_pose, target, deltas, scale=dna.rbf.poses[pose.index].scale)
+        E.add_pose(dna, msi, mirror_pose, target, deltas, scale=scale)
         commit(context, f"Mirrored {pose.name} to {mirror_pose} on {mirror_solver}")
         return {"FINISHED"}
 

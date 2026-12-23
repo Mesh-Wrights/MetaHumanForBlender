@@ -14,7 +14,7 @@ head vertex 1 cm up and 3 % wider, then Apply Neutral:
 - N: with nothing sculpted on the files as assembled, Apply Neutral only closes the gap they have at the neck, if any,
   and says so; it also gives the head's seam the body's normals again where an edit turned them (1.0.9 did), on Keep
   Seam and on Body Follows. What a lower LOD has in Blender only stays. Once more changes nothing.
-- C (head alone): its joints not named FACIAL_ don't move; nothing about a seam.
+- C (head alone): its joints not named FACIAL_ don't move; a warning says the neck edge moved with no body to hold it.
 - D (split skeletons): as A, with the body DNA found through the head bones that follow the body's.
 - E (bodies assembled without their body rig, one skeleton and split): the seam is still kept.
 - F: a seam that can't be found refuses Apply Neutral on Keep Seam, and applies with a warning on Free.
@@ -498,7 +498,12 @@ try:
           {n for n, f in zip(names, face) if f} == shared, f"{int(face.sum())} kept")
     joints0 = joint_world(XU._dna(c))
     edit_head(c)
-    err = run(bpy.ops.mfb.expr_apply_neutral)
+    op = Op()
+    err = run(lambda: XU._apply_neutral(op, ctx))
+    said = op.reports
+    warned = [t for k, t in said if k == {"WARNING"}]
+    check("C: a warning says that nothing holds the neck edge, and how far it moved", len(warned) == 1
+          and "no body" in warned[0] and "neck edge moved" in warned[0], str(said))
     joints1 = joint_world(XU._dna(c))
     check("C: Apply Neutral moves none of them, and says nothing of a seam", err is None
           and max(float(np.linalg.norm(joints1[n] - joints0[n])) for n in shared) < 1e-8

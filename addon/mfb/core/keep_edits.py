@@ -20,17 +20,22 @@ What counts as an edit, and how it is put back:
 - SKIN: the skin weights, vertex by vertex: a vertex whose weights you changed takes yours, joints matched by name.
 
 Everything is matched by name, never by index: meshes, joints, blend shape channels, and controls (raw controls by
-name, correctives by the controls they multiply, ML controls by name, RBF poses by the pose's name; a pose renamed in
-Blender by its old name, _renamed_poses). A mesh must have the same vertex count in all three files.
+name, correctives by the controls they multiply, ML controls by name, the control of an RBF pose by the pose's name,
+one that poses share by its own; a pose renamed in Blender by its old name, _match). Two controls are never taken for
+one: where a name stands for several, their joints aren't carried. A mesh must have the same vertex count in all
+three files.
 
 The tolerance is a micrometre and a ten-thousandth of a degree, in the DNA's own units (centimetres or metres,
 degrees or radians), so a small edit counts the same in either.
 
-Not carried, and named in the notes instead: what the original doesn't have (a channel, a joint, a control or a pose
-you added, or removed), twist/swing setups you added, removed or changed, and the Pose Editor's solver and pose
-settings. problems() says when the new export can't take the edits: other joints, hierarchy, meshes, LODs or vertex
-counts (the MetaHuman Creator checks of Validate), or other axes or units. That is a check of the structure only:
-another character with the same rig passes it.
+A shape sculpted on an expression that had none is carried too: its channel is made in the new export. join_seam gives
+the head and the body one normal along the neck again, once both have their edits.
+
+Not carried, and named in the notes instead: what the original doesn't have (a joint, a control, a solver or a pose
+you added, or removed), the names of poses and solvers, twist/swing setups you added, removed or changed, and the Pose
+Editor's solver and pose settings. problems() says when the new export can't take the edits: other joints, hierarchy,
+meshes, LODs or vertex counts (the MetaHuman Creator checks of Validate), or other axes or units. That is a check of
+the structure only: another character with the same rig passes it.
 """
 from __future__ import annotations
 
@@ -42,10 +47,13 @@ from ..dna.reader import DNA
 from . import dna_edit as E
 from . import expression as X
 from . import normals as Nrm
+from .space import Space
 
 TOLERANCE = 1e-4                    # 1e-4 cm (a micrometre) for translations, 1e-4 degrees for rotations
 NEUTRAL, EXPRESSION, SKIN = "NEUTRAL", "EXPRESSION", "SKIN"
 PREFIX = "CTRL_expressions."
+POSE, SHARED = "pose ", "pose control "     # the keys of an RBF pose's own control, and of one poses share
+SEAM_PAIR_M = 1e-3                  # a vertex of the head's neck edge this close to the body's meets it
 
 
 @dataclass
@@ -66,56 +74,183 @@ class Edit:
 # --------------------------------------------------------------------------- names
 
 
-def control_keys(dna: DNA, renamed: dict[str, str] | None = None) -> dict[int, str]:
+def control_keys(dna: DNA, pose_keys: dict[int, str] | None = None) -> dict[int, str]:
     """{control index: a name that means the same control in another export of the character}: a raw control's
-    name, a corrective's inputs joined by '+', an ML control's name, 'pose <name>' for an RBF pose's control.
-    `renamed` {pose name: the name to use} (_renamed_poses)."""
-    renamed = renamed or {}
+    name, a corrective's inputs joined by '+', an ML control's name, 'pose <name>' for the control of an RBF pose, and
+    'pose control <name>' for one that poses share, or that is one of a pose's several (a MetaHuman head's neck
+    poses). `pose_keys`: those of the RBF controls, when they aren't the file's own (_edited_keys). Two controls can
+    still have one key (_repeated)."""
     d, b = dna.definition, dna.behavior
     keys = {i: n for i, n in enumerate(d.raw_control_names)}
     if dna.ml:
         keys.update({E.ml_base(dna) + k: n for k, n in enumerate(dna.ml.control_names)})
-    if dna.rbf and dna.rbf_ext:
-        for i, p in enumerate(dna.rbf_ext.poses):
-            if i < len(dna.rbf.poses):
-                name = renamed.get(dna.rbf.poses[i].name, dna.rbf.poses[i].name)
-                keys.update({int(c): f"pose {name}" for c in p.output_control_indices})
+    keys.update(_pose_keys(dna) if pose_keys is None else pose_keys)
     rows, cols = b.psd_rows.astype(int), b.psd_columns.astype(int)
     for r in np.unique(rows):
         keys[int(r)] = "+".join(sorted(keys.get(int(c), f"#{int(c)}") for c in cols[rows == r]))
     return keys
 
 
-def _pose_ids(dna: DNA) -> dict[str, tuple]:
-    """{pose name: (its solver's name, its driver target)} of the RBF poses whose name is used once. A rename keeps
-    both (dna_edit.rename_pose); a pose made anew, by Mirror or by hand, has a target of its own."""
+def _pose_links(dna: DNA) -> dict[int, dict[int, float]]:
+    """{RBF control: {the index of a pose that drives it: how much}}. A file without the RBF extension has a control
+    per pose, in their order (as dna_edit.ensure_rbf_layers writes it)."""
     if not dna.rbf:
         return {}
-    out, seen = {}, {}
-    for si, s in enumerate(dna.rbf.solvers):
-        targets = E.solver_targets(dna, si)
-        for row, pi in enumerate(int(p) for p in s.pose_indices):
-            if pi < len(dna.rbf.poses) and row < len(targets):
-                name = dna.rbf.poses[pi].name
-                seen[name] = seen.get(name, 0) + 1
-                out[name] = (s.name, tuple(np.round(np.asarray(targets[row], np.float64), 4).tolist()))
-    return {n: i for n, i in out.items() if seen[n] == 1}
-
-
-def _renamed_poses(original: DNA, edited: DNA) -> dict[str, str]:
-    """{edited name: original name} of the RBF poses renamed in Blender. Poses are matched by name first: a pose
-    whose name both have is that pose, wherever a removal or a Mirror moved it in the list. Of the rest, a pose is
-    taken for a renamed one only when one pose of each has its solver and driver target, so a pose removed and
-    another made never pass for one (_pose_ids)."""
-    o, e = _pose_ids(original), _pose_ids(edited)
-    gone = {n: i for n, i in o.items() if n not in e}
-    made = {n: i for n, i in e.items() if n not in o}
-    out = {}
-    for en, ident in made.items():
-        match = [on for on, oi in gone.items() if oi == ident]
-        if len(match) == 1 and sum(ei == ident for ei in made.values()) == 1:
-            out[en] = match[0]
+    base, count = E.rbf_base(dna), len(dna.rbf.poses)
+    if dna.rbf_ext is None or not dna.rbf_ext.poses:
+        return {base + i: {i: 1.0} for i in range(count)}
+    out: dict[int, dict[int, float]] = {}
+    for i, p in enumerate(dna.rbf_ext.poses[:count]):
+        for c, w in zip(p.output_control_indices, p.output_control_weights):
+            out.setdefault(int(c), {})[i] = float(w)
     return out
+
+
+def _pose_keys(dna: DNA, renamed: dict[int, str] | None = None) -> dict[int, str]:
+    """The keys of the RBF controls (control_keys). `renamed` {pose index: the name to use}."""
+    renamed = renamed or {}
+    links = _pose_links(dna)
+    outputs: dict[int, int] = {}
+    for poses in links.values():
+        for i in poses:
+            outputs[i] = outputs.get(i, 0) + 1
+    base, names = E.rbf_base(dna), dna.rbf_ext.pose_control_names if dna.rbf_ext and dna.rbf_ext.poses else []
+    keys = {}
+    for c, poses in links.items():
+        i, own = next(iter(poses)), names[c - base] if c - base < len(names) else None
+        pose = dna.rbf.poses[i].name
+        if len(poses) == 1 and outputs[i] == 1 and own in (None, pose):
+            keys[c] = POSE + renamed.get(i, pose)
+        else:
+            keys[c] = SHARED + (own if own is not None else f"#{c - base}")
+    return keys
+
+
+def _repeated(keys: dict[int, str]) -> set[str]:
+    """The keys several controls have: which of them is which can't be told."""
+    seen: set[str] = set()
+    return {k for k in keys.values() if k in seen or seen.add(k)}
+
+
+# --------------------------------------------------------------------------- which pose is which
+
+
+def _rounded(values) -> tuple:
+    return tuple((np.round(np.asarray(values, np.float64), 4) + 0.0).tolist())
+
+
+def _targets_of(dna: DNA, si: int) -> list[tuple]:
+    """The driver target of each pose of a solver."""
+    return [_rounded(t) for t in E.solver_targets(dna, si)] if len(dna.rbf.solvers[si].raw_control_indices) else []
+
+
+def _pairs(left_o: dict, left_e: dict) -> dict[int, int]:
+    """{edited index: original index} of the {index: what it is known by} that one of each has."""
+    def once(d):
+        seen: dict = {}
+        for i, k in d.items():
+            seen.setdefault(k, []).append(i)
+        return {k: v[0] for k, v in seen.items() if len(v) == 1 and k is not None}
+    o, e = once(left_o), once(left_e)
+    return {i: o[k] for k, i in e.items() if k in o}
+
+
+def _match_solvers(original: DNA, edited: DNA) -> dict[int, int]:
+    """{edited solver index: the original's}. A solver is told by its name and its driver joints. One that Replace
+    Names gave another name is told by its driver controls and its poses' targets: all of them, or, with poses added
+    or changed since, some besides the rest pose, which a new solver on the same joints has too."""
+    def known(dna):
+        raw = dna.definition.raw_control_names
+        out = {}
+        for i, s in enumerate(dna.rbf.solvers):
+            drivers = tuple(raw[int(c)] for c in s.raw_control_indices if int(c) < len(raw))
+            out[i] = (s.name, drivers, tuple(sorted(_targets_of(dna, i))))
+        return out
+
+    def rest(target):
+        return all(target[k:k + 4] == (0.0, 0.0, 0.0, 1.0) for k in range(0, len(target), 4))
+
+    o, e = known(original), known(edited)
+    out: dict[int, int] = {}
+    for by in ((0, 1, 2), (1, 2), (0, 1), (1,), (0,)):
+        found = _pairs({i: tuple(k[n] for n in by) for i, k in o.items() if i not in out.values()},
+                       {i: tuple(k[n] for n in by) for i, k in e.items() if i not in out})
+        if 0 not in by:
+            found = {i: j for i, j in found.items() if any(not rest(t) for t in set(e[i][2]) & set(o[j][2]))}
+        out.update(found)
+    return out
+
+
+def _match_poses(original: DNA, edited: DNA, solvers: dict[int, int]) -> dict[int, int]:
+    """{edited RBF pose index: the original's}. What a pose is: its solver and its driver target, which a rename
+    keeps (dna_edit.rename_pose). One whose target changed (Set Driver Target, Mirror over it) is told by its name.
+    Where the two disagree, and it can't be told whether a pose was renamed or its name given to another one, neither
+    is matched, so no pose ever takes another's joints."""
+    def places(dna, solver_of):
+        out: dict[int, list] = {}
+        for si, s in enumerate(dna.rbf.solvers):
+            for pi, target in zip((int(p) for p in s.pose_indices), _targets_of(dna, si)):
+                out.setdefault(pi, []).append((solver_of(si), target))
+        return {i: tuple(sorted(out[i])) if i in out else None for i in range(len(dna.rbf.poses))}
+
+    at_o = places(original, lambda si: si)
+    at_e = places(edited, lambda si: solvers.get(si, -1 - si))          # an added solver: no place of the original's
+    name_o, name_e = ({i: p.name for i, p in enumerate(d.rbf.poses)} for d in (original, edited))
+    out = _pairs({i: (n, at_o[i]) for i, n in name_o.items() if at_o[i] is not None},
+                 {i: (n, at_e[i]) for i, n in name_e.items() if at_e[i] is not None})
+
+    def left():
+        return ({i: n for i, n in name_o.items() if i not in out.values()},
+                {i: n for i, n in name_e.items() if i not in out})
+
+    lo, le = left()
+    placed = _pairs({i: at_o[i] for i in lo}, {i: at_e[i] for i in le})
+    named, unsure_o, unsure_e = _pairs(lo, le), set(), set()
+    for i, j in placed.items():
+        k = named.get(i)
+        if k is not None and k != j and k not in placed.values():       # its own pose, put where another one was
+            continue
+        others = [m for m, n in le.items() if n == name_o[j] and m != i and m not in placed]
+        if others:                              # renamed, and its name used again, or a new pose where it was
+            unsure_o.add(j)
+            unsure_e.update((i, *others))
+            continue
+        out[i] = j
+    lo, le = left()
+    out.update(_pairs({i: n for i, n in lo.items() if i not in unsure_o},
+                      {i: n for i, n in le.items() if i not in unsure_e}))
+    return out
+
+
+def _match(original: DNA, edited: DNA) -> tuple[dict[int, int], dict[int, int]]:
+    """({edited solver index: the original's}, {edited pose index: the original's}): which RBF solver and pose of the
+    working copy is which of the original, whatever was renamed, added, removed or moved in the lists."""
+    if not original.rbf or not edited.rbf:
+        return {}, {}
+    solvers = _match_solvers(original, edited)
+    return solvers, _match_poses(original, edited, solvers)
+
+
+def _edited_names(original: DNA, edited: DNA, poses: dict[int, int]) -> dict[int, str]:
+    """{RBF pose index of the working copy: its name in the original}, or one the original doesn't use."""
+    if not edited.rbf:
+        return {}
+    taken = {p.name for p in original.rbf.poses} if original.rbf else set()
+    return {i: original.rbf.poses[poses[i]].name if i in poses else
+            f"{p.name} (made in Blender)" if p.name in taken else p.name for i, p in enumerate(edited.rbf.poses)}
+
+
+def _edited_keys(original: DNA, edited: DNA, poses: dict[int, int]) -> dict[int, str]:
+    """control_keys of the working copy, in the original's names. A pose the original doesn't have never gets a key of
+    one it has. Nor do the controls poses share, when their names moved along (the Pose Editor of 1.2.0 and before
+    took a pose's place in the list for its control's when a head's pose was removed): they drive other poses then."""
+    first, keys = _pose_keys(original), _pose_keys(edited, _edited_names(original, edited, poses))
+    known = {k: c for c, k in first.items() if k.startswith(SHARED) and k not in _repeated(first) | _repeated(keys)}
+    now, was = _pose_links(edited), _pose_links(original)
+    if any(i in poses and abs(was[known[k]].get(poses[i], np.inf) - w) > 1e-5
+           for c, k in keys.items() if k in known for i, w in now[c].items()):
+        keys = {c: f"{k} (another one now)" if k.startswith(SHARED) else k for c, k in keys.items()}
+    return control_keys(edited, keys)
 
 
 def _twists(dna: DNA) -> dict[tuple, str]:
@@ -150,9 +285,10 @@ def _attr_tolerance(dna: DNA, tolerance: float) -> np.ndarray:
 
 
 def label(key: str) -> str:
-    """What the list shows for a control: 'jawOpen', 'jawOpen+mouthLeft', 'Pose: <name>'."""
-    if key.startswith("pose "):
-        return f"Pose: {key[5:]}"
+    """What the list shows for a control: 'jawOpen', 'jawOpen+mouthLeft', 'Pose: <name>', 'Pose control: <name>'."""
+    for start, name in ((SHARED, "Pose control: "), (POSE, "Pose: ")):
+        if key.startswith(start):
+            return name + key[len(start):]
     return "+".join(p.removeprefix(PREFIX) for p in key.split("+"))
 
 
@@ -191,21 +327,29 @@ def _same(a, b) -> bool:
     return np.array_equal(a.vertex_indices, b.vertex_indices) and np.array_equal(a.deltas, b.deltas)
 
 
-def _joint_deltas(dna: DNA, keys: dict[int, str]) -> dict[str, dict[str, np.ndarray]]:
-    """{control key: {joint name: its 9 deltas at the control's value 1}}, every control that moves a joint."""
+def _joint_deltas(dna: DNA) -> dict[int, dict[str, np.ndarray]]:
+    """{control: {joint name: its 9 deltas at the control's value 1}}, every control that moves a joint."""
     names = dna.definition.joint_names
-    out: dict[str, dict[str, np.ndarray]] = {}
+    out: dict[int, dict[str, np.ndarray]] = {}
     for g in dna.behavior.joint_groups:
         for col, c in enumerate(g.input_indices):
-            key = keys.get(int(c))
-            if key is None:
-                continue
-            per = out.setdefault(key, {})
+            per = out.setdefault(int(c), {})
             for row, attr in enumerate(g.output_indices):
                 j, k = divmod(int(attr), E.ATTRS)
                 if g.values[row, col] != 0 and j < len(names):
                     per.setdefault(names[j], np.zeros(E.ATTRS, np.float64))[k] = g.values[row, col]
     return out
+
+
+def _by_key(deltas: dict[int, dict], keys: dict[int, str], leave) -> dict[str, dict[str, np.ndarray]]:
+    """_joint_deltas under each control's key, without the keys of `leave`."""
+    return {keys[c]: d for c, d in deltas.items() if c in keys and keys[c] not in leave}
+
+
+def _some(names, count: int = 5) -> str:
+    """The first names of a list, and how many more there are."""
+    names = list(names)
+    return ", ".join(names[:count]) + (f" and {len(names) - count} more" if len(names) > count else "")
 
 
 def _differs(a: dict, b: dict, tol) -> list[str]:
@@ -316,30 +460,57 @@ def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
                 if new is not None and ch_name in cn:
                     nd = np.abs(_dense(tn.get(cn[ch_name]), size) - _dense(b, size)).max(axis=1) > tt
                     shared[ch_name] = shared.get(ch_name, 0) + int((d & nd).sum())
-    added = [n for n in ed.blend_shape_channel_names if n not in co]
-    if added:
-        notes.append(f"Not carried, shape channels the original doesn't have: {', '.join(added[:5])}"
-                     + (f" and {len(added) - 5} more" if len(added) > 5 else ""))
     if new is not None:
         missing = sorted(n for n in changed if n not in cn)
         if missing:
             notes.append(f"Not carried, shape channels the new export doesn't have: {', '.join(missing)}")
 
-    renamed = _renamed_poses(original, edited)
-    ko, ke = control_keys(original), control_keys(edited, renamed)
-    if renamed:
-        notes.append("Not carried, pose names: " + ", ".join(f"{e} is {o} in the new export"
-                                                               for e, o in sorted(renamed.items())))
+    solvers, poses = _match(original, edited)
+    ko, ke = control_keys(original), _edited_keys(original, edited, poses)
+    kn = control_keys(new) if new is not None else {}
+    several = _repeated(ko) | _repeated(ke) | _repeated(kn)
+    if original.rbf and edited.rbf:
+        for what, pairs, was, now in (("solver", solvers, original.rbf.solvers, edited.rbf.solvers),
+                                      ("pose", poses, original.rbf.poses, edited.rbf.poses)):
+            renamed = sorted((now[i].name, was[j].name) for i, j in pairs.items() if now[i].name != was[j].name)
+            if renamed:
+                notes.append(f"Not carried, {what} names: {_some(f'{e} is {o} in the new export' for e, o in renamed)}")
+        for why, names in (("you removed", [s.name for j, s in enumerate(original.rbf.solvers)
+                                            if j not in solvers.values()]),
+                           ("the original doesn't have", [s.name for i, s in enumerate(edited.rbf.solvers)
+                                                          if i not in solvers])):
+            if names:
+                notes.append(f"Not carried, solvers {why}: {_some(names)}")
     by_key: dict[str, list[str]] = {}
     b = edited.behavior
     drives = {}
     for i, o in zip(b.blend_shape_inputs, b.blend_shape_outputs):
         drives.setdefault(ed.blend_shape_channel_names[int(o)], []).append(ke.get(int(i), f"#{int(i)}"))
+    # a shape on an expression that had none (expression.ensure_channel): its channel can be made where its control is
+    sculpted: dict[str, int] = {}
+    for name, idx in meshes.items():
+        for c, t in _targets(edited.meshes[idx[1]]).items():
+            ch_name = ed.blend_shape_channel_names[c]
+            if ch_name not in co and len(t.vertex_indices):
+                sculpted[ch_name] = sculpted.get(ch_name, 0) + int((np.abs(t.deltas).max(axis=1) > tt).sum())
+    lost = []
+    for ch_name in (n for n in ed.blend_shape_channel_names if n not in co):
+        keys = drives.get(ch_name, [])
+        if keys and not sculpted.get(ch_name):
+            continue                            # emptied again: nothing to carry
+        if len(keys) == 1 and keys[0] in ko.values() and keys[0] not in several \
+                and (new is None or keys[0] in kn.values()):
+            changed[ch_name] = sculpted[ch_name]
+        else:
+            lost.append(ch_name)
+    if lost:
+        notes.append(f"Not carried, shape channels the original doesn't have: {_some(lost)}")
     for ch_name in changed:
         for key in drives.get(ch_name, [f"channel {ch_name}"]):
             by_key.setdefault(key, []).append(ch_name)
-    jd_o, jd_e = _joint_deltas(original, ko), _joint_deltas(edited, ke)
-    jd_n = _joint_deltas(new, control_keys(new)) if new is not None else {}
+    all_o, all_e = _joint_deltas(original), _joint_deltas(edited)
+    jd_o, jd_e = _by_key(all_o, ko, several), _by_key(all_e, ke, several)
+    jd_n = _by_key(_joint_deltas(new), kn, several) if new is not None else {}
     known, kept = set(ko.values()), set(ke.values())
     moving, removed = {}, []
     for key in jd_e.keys() | jd_o.keys():
@@ -351,14 +522,23 @@ def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
         diff = _differs(jd_e.get(key, {}), jd_o.get(key, {}), ta)
         if diff:
             moving[key] = diff
+    if original.rbf and edited.rbf:             # those that share their controls (a head's) are no control by name
+        removed += {POSE + p.name for j, p in enumerate(original.rbf.poses) if j not in poses.values()} - {*removed}
     if removed:
-        notes.append(f"Not carried, controls or poses you removed: {', '.join(label(k) for k in sorted(removed)[:5])}"
-                     + (f" and {len(removed) - 5} more" if len(removed) > 5 else ""))
-    new_controls = sorted({k for k in ke.values() if k not in known})
+        notes.append(f"Not carried, controls or poses you removed: {_some(label(k) for k in sorted(removed))}")
+    new_controls = sorted({k for k in ke.values() if k not in known}
+                          | {POSE + n for i, n in _edited_names(original, edited, poses).items() if i not in poses})
     if new_controls:
         notes.append(f"Not carried, controls or poses the original doesn't have: "
-                     f"{', '.join(label(k) for k in new_controls[:5])}"
-                     + (f" and {len(new_controls) - 5} more" if len(new_controls) > 5 else ""))
+                     f"{_some(label(k) for k in new_controls)}")
+    unclear = []
+    for key in sorted(several & known & kept):
+        was, now = ([deltas.get(c, {}) for c in sorted(keys) if keys[c] == key]
+                    for deltas, keys in ((all_o, ko), (all_e, ke)))
+        if len(was) != len(now) or any(_differs(x, y, ta) for x, y in zip(now, was)):
+            unclear.append(key)
+    if unclear:
+        notes.append(f"Not carried, the joints of controls that share a name: {_some(label(k) for k in unclear)}")
     for key in sorted(by_key.keys() | moving.keys(), key=lambda k: label(k).lower()):
         chans = sorted(set(by_key.get(key, [])))
         parts = [f"{len(chans)} shape{'s' if len(chans) != 1 else ''} ({sum(changed[c] for c in chans)} vertices)"] \
@@ -393,22 +573,20 @@ def find_edits(original: DNA, edited: DNA, new: DNA | None = None,
 
     # the Pose Editor's settings
     if original.rbf and edited.rbf:
-        so = {s.name: s for s in original.rbf.solvers}
-        tuned = [s.name for s in edited.rbf.solvers if s.name in so and _solver(s) != _solver(so[s.name])]
-        po = {p.name: p.scale for p in original.rbf.poses}
-        tuned += [f"pose {p.name}" for p in edited.rbf.poses if p.name in po and abs(p.scale - po[p.name]) > 1e-6]
+        rs, rp = edited.rbf.solvers, edited.rbf.poses
+        tuned = [rs[i].name for i, j in sorted(solvers.items()) if _solver(rs[i]) != _solver(original.rbf.solvers[j])]
+        tuned += [f"pose {rp[i].name}" for i, j in sorted(poses.items())
+                  if abs(rp[i].scale - original.rbf.poses[j].scale) > 1e-6]
         if tuned:
-            notes.append(f"Not carried, Pose Editor settings: {', '.join(tuned[:5])}"
-                         + (f" and {len(tuned) - 5} more" if len(tuned) > 5 else "") + ". Set them again")
+            notes.append(f"Not carried, Pose Editor settings: {_some(tuned)}. Set them again")
     tw_o, tw_e = _twists(original), _twists(edited)
     twists = [f"{tw_e[k]} (added or changed)" for k in tw_e if k not in tw_o] + \
              [f"{tw_o[k]} (removed or changed)" for k in tw_o if k not in tw_e]
     if twists:
-        notes.append(f"Not carried, twist/swing setups: {', '.join(twists[:5])}"
-                     + (f" and {len(twists) - 5} more" if len(twists) > 5 else "") + ". Make them again")
+        notes.append(f"Not carried, twist/swing setups: {_some(twists)}. Make them again")
     added_joints = [n for n in ed.joint_names if n not in jo]
     if added_joints:
-        notes.append(f"Not carried, joints the original doesn't have: {', '.join(added_joints[:5])}")
+        notes.append(f"Not carried, joints the original doesn't have: {_some(added_joints)}")
     return edits, notes
 
 
@@ -448,23 +626,26 @@ def reapply(original: DNA, edited: DNA, new: DNA, chosen, tolerance: float = TOL
 
     co, ce, cn = (_index(d.blend_shape_channel_names) for d in (od, ed, nd))
     done: set[str] = set()                    # a channel two controls drive is carried once
-    ko, ke, kn = control_keys(original), control_keys(edited, _renamed_poses(original, edited)), control_keys(out)
-    kn_index = {k: i for i, k in kn.items()}
-    jd_o, jd_e, jd_n = _joint_deltas(original, ko), _joint_deltas(edited, ke), _joint_deltas(new, control_keys(new))
+    ko, ke, kn = control_keys(original), _edited_keys(original, edited, _match(original, edited)[1]), control_keys(new)
+    several = _repeated(ko) | _repeated(ke) | _repeated(kn)
+    kn_index = {k: i for i, k in kn.items() if k not in several}
+    jd_o, jd_e, jd_n = (_by_key(_joint_deltas(d), k, several) for d, k in ((original, ko), (edited, ke), (new, kn)))
+    smallest = tolerances(original, 1e-6)[0]            # what set_joint_column drops, in the DNA's units
     jn = _index(nd.joint_names)
     for e in (e for e in picked if e.kind == EXPRESSION):
         for ch in e.channels:
-            if ch in done or ch not in cn or ch not in co:
+            if ch in done or (ch in co and ch not in cn):
                 continue
             done.add(ch)
+            at = cn[ch] if ch in co else X.ensure_channel(out, kn_index[e.key], ch)     # it had no shape: make one
             for name, (io, ie, i_n) in meshes.items():
                 size = len(new.meshes[i_n].positions)
                 d = _dense(_targets(edited.meshes[ie]).get(ce[ch]), size) - \
-                    _dense(_targets(original.meshes[io]).get(co[ch]), size)
+                    _dense(_targets(original.meshes[io]).get(co.get(ch)), size)
                 if np.abs(d).max(initial=0.0) <= tt:
                     continue
-                X.set_target_delta(out, i_n, cn[ch], _dense(_targets(new.meshes[i_n]).get(cn[ch]), size) + d)
-            if not any(int(c) == cn[ch] for c in out.behavior.blend_shape_outputs):
+                X.set_target_delta(out, i_n, at, _dense(_targets(new.meshes[i_n]).get(at), size) + d)
+            if not any(int(c) == at for c in out.behavior.blend_shape_outputs):
                 notes.append(f"{ch}: no control drives it in the new export, so its shape won't show")
         if e.joints:
             if e.key not in kn_index:
@@ -474,7 +655,7 @@ def reapply(original: DNA, edited: DNA, new: DNA, chosen, tolerance: float = TOL
             zero = np.zeros(E.ATTRS)
             result = {jn[j]: c.get(j, zero) + a.get(j, zero) - b.get(j, zero)
                       for j in a.keys() | b.keys() | c.keys() if j in jn}
-            E.set_joint_column(out, kn_index[e.key], result)
+            E.set_joint_column(out, kn_index[e.key], result, smallest)
 
     if any(e.kind == SKIN for e in picked):
         jn = _index(nd.joint_names)
@@ -494,3 +675,37 @@ def reapply(original: DNA, edited: DNA, new: DNA, chosen, tolerance: float = TOL
         if lost:
             notes.append(f"Skin weights: {lost} vertices left as the new export has them, their joints aren't in it")
     return out, notes
+
+
+def join_seam(new_head: DNA, new_body: DNA, head: DNA, body: DNA) -> None:
+    """Give the head and the body one normal at each vertex of the neck seam again, after a neutral edit was carried
+    onto one or both: each mesh's normals followed its own half of the surface, which would show as a line. As Apply
+    Neutral joins them (normals.join), where the new export (`new_head`, `new_body`) gives both one normal and the
+    two still meet. `head`, `body`: what reapply made of them; the new export's own DNA for a part that isn't
+    written, which is left alone."""
+    hs, bs = Space.for_dna(new_head), Space.for_dna(new_body)
+    parts = [b for b, m in enumerate(new_body.meshes) if m is not None]
+    bodies = [(bs.points(new_body.meshes[b].positions),
+               X.boundary_loops(new_body.meshes[b].faces, new_body.meshes[b].layout_positions)) for b in parts]
+    met: dict[int, list] = {}
+    for k, name in enumerate(new_head.definition.mesh_names):
+        m = new_head.meshes[k] if k < len(new_head.meshes) else None
+        if m is None or not Nrm.head_skin(name):
+            continue
+        try:
+            verts, which, partners = X.neck_seam(hs.points(m.positions), X.boundary_loops(m.faces, m.layout_positions),
+                                                 bodies, SEAM_PAIR_M)
+        except ValueError:                  # this LOD doesn't meet the body in the export either
+            continue
+        b = parts[which]
+        gap = np.linalg.norm(hs.points(head.meshes[k].positions[verts])
+                             - bs.points(body.meshes[b].positions[partners]), axis=1)
+        rows = Nrm.agree(m, verts, hs.C, new_body.meshes[b], partners, bs.C) & (gap <= SEAM_PAIR_M)
+        met.setdefault(b, []).append((k, verts, partners, rows))
+    for b, seams in met.items():
+        if head is new_head:                # only the body is written: it takes the head's
+            k, verts, partners, rows = seams[0]
+            Nrm.join(head.meshes[k], head.meshes[k], hs.C, [(body.meshes[b], partners, verts, bs.C, rows)])
+        else:
+            Nrm.join(new_body.meshes[b], body.meshes[b], bs.C,
+                     [(head.meshes[k], verts, partners, hs.C, rows) for k, verts, partners, rows in seams])

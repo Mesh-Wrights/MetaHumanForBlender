@@ -24,6 +24,7 @@ from mathutils.bvhtree import BVHTree
 
 from ..core import hair_cards as HC
 from ..groom import export as gexport
+from . import meshio as MIO
 from .ctx import window_override
 
 PROP_HAIR = "mfb_cards_hair"        # card object: the hair object it was made from
@@ -110,13 +111,16 @@ def _remove_cards(hair) -> None:
 # --------------------------------------------------------------------------- reading the hair
 
 
-def _root_normals(obj, roots: np.ndarray, depsgraph) -> np.ndarray | None:
-    """The normal of the hair's surface mesh nearest each root (world space), or None without a surface."""
+def _root_normals(obj, roots: np.ndarray, depsgraph, rest: bool) -> np.ndarray | None:
+    """The normal of the hair's surface mesh nearest each root (world space), or None without a surface. `rest`: of
+    the surface as it was made, where hair that moves with it was read."""
     surf = obj.data.surface
     if surf is None or surf.type != "MESH":
         return None
     ev = surf.evaluated_get(depsgraph)
-    tree = BVHTree.FromObject(ev, depsgraph)
+    tree = BVHTree.FromPolygons(MIO.basis_positions(surf.data).tolist(),
+                                [tuple(p.vertices) for p in surf.data.polygons]) if rest else \
+        BVHTree.FromObject(ev, depsgraph)
     if tree is None:
         return None
     to_local = ev.matrix_world.inverted()
@@ -129,8 +133,9 @@ def _root_normals(obj, roots: np.ndarray, depsgraph) -> np.ndarray | None:
     return out if np.abs(out).sum() > 0 else None
 
 
-def read_strands(obj, depsgraph, clump_attribute: str = "") -> tuple[HC.HairStrands, list[str]]:
-    """The hair as core.hair_cards takes it, and notes for the user."""
+def read_strands(obj, depsgraph, clump_attribute: str = "", rest: bool = False) -> tuple[HC.HairStrands, list[str]]:
+    """The hair as core.hair_cards takes it, in metres, and notes for the user. `rest`: it moves with its surface and
+    is read as it was made (make_cards)."""
     if obj is None or obj.type != "CURVES":
         raise Refused("Select a hair Curves object first")
     rep = gexport.ExportReport("")
@@ -147,10 +152,12 @@ def read_strands(obj, depsgraph, clump_attribute: str = "") -> tuple[HC.HairStra
             raise Refused(f"{obj.name} has no per-strand (Curve domain) number attribute named "
                           f"'{clump_attribute}': clear Clump Attribute to group the strands by shape")
         clumps = np.round(gexport._read(a, 1)).astype(np.int64)
-    normals = _root_normals(obj, hair.positions[starts], depsgraph)
+    normals = _root_normals(obj, hair.positions[starts], depsgraph, rest)
     if normals is None:
         notes.append(f"{obj.name} has no surface mesh: cards face away from the middle of the roots")
-    return HC.HairStrands(hair.sizes, hair.positions, hair.radius, color, hair.root_uv, normals, clumps), notes
+    metres = gexport.metres_per_unit()
+    return HC.HairStrands(hair.sizes, hair.positions * metres, hair.radius * metres, color, hair.root_uv, normals,
+                          clumps), notes
 
 
 # --------------------------------------------------------------------------- building the cards
@@ -207,7 +214,7 @@ def _material(name: str, images: dict, card) -> bpy.types.Material:
 
 def _card_object(name: str, lod: HC.CardLOD, collection) -> bpy.types.Object:
     me = bpy.data.meshes.new(name)
-    me.from_pydata(lod.vertices.tolist(), [], lod.faces.tolist())
+    me.from_pydata((lod.vertices / gexport.metres_per_unit()).tolist(), [], lod.faces.tolist())
     uv = me.uv_layers.new(name="UVMap")
     loop_v = np.zeros(len(me.loops), np.int64)
     me.loops.foreach_get("vertex_index", loop_v)
@@ -224,8 +231,9 @@ def _card_object(name: str, lod: HC.CardLOD, collection) -> bpy.types.Object:
 
 def make_cards(context, hair, opts: HC.CardOptions, clump_attribute: str = "", progress=None) -> tuple[list, list]:
     """Build the cards of `hair`, replacing any it had. Returns (card objects, notes). Nothing changes on refusal."""
-    depsgraph = context.evaluated_depsgraph_get()
-    strands, notes = read_strands(hair, depsgraph, clump_attribute)
+    rest = gexport.follows_skin([hair])
+    with gexport.as_made([hair]):           # every strand, at rest, as Export Groom writes the hair
+        strands, notes = read_strands(hair, context.evaluated_depsgraph_get(), clump_attribute, rest)
     try:
         lods, warns = HC.make_cards(strands, opts, progress)
     except HC.CardsError as e:
@@ -269,7 +277,7 @@ def _write_fbx(path: Path, card) -> None:
     """The card mesh as it is, in centimetres, as Export to Unreal writes the character's meshes."""
     scene = bpy.context.scene
     me = card.data.copy()
-    me.transform(Matrix.Scale(100.0, 4) @ card.matrix_world)
+    me.transform(Matrix.Scale(100.0 * gexport.metres_per_unit(), 4) @ card.matrix_world)
     tmp = bpy.data.objects.new(card.name, me)
     coll = bpy.data.collections.new("_mfb_cards_export")
     scene.collection.children.link(coll)
@@ -454,7 +462,7 @@ class MFB_PT_hair_cards(bpy.types.Panel):
         layout.prop(s, "texture_size")
         layout.prop(s, "clump_attribute")
         layout.prop(s, "seed")
-        layout.operator(MFB_OT_hair_cards_make.bl_idname, icon="OUTLINER_OB_HAIR")
+        layout.operator(MFB_OT_hair_cards_make.bl_idname, icon="OUTLINER_OB_CURVES")
         cards = cards_of(hair) if hair else []
         if cards:
             box = layout.box()

@@ -13,6 +13,7 @@ import numpy as np
 from mathutils import Euler, Matrix, Quaternion, Vector
 
 from . import meshio as MIO
+from .build import FOLLOW
 from ..core import eye_life as EL
 from ..core.riglogic import RigLogic
 from ..core.skeleton import euler_to_matrix
@@ -519,8 +520,9 @@ TURN_PREFIX = "MFB Finger "        # name of the Transformation constraints Fing
 
 def local_matrix(arm, pb) -> Matrix:
     """A bone's pose in its rest frame, as the rigs read it: its channels, or, for a joint that follows the Body
-    Animation Controls (body_controls.py), the pose its constraint gives it, as the depsgraph last evaluated it."""
-    if not controlled(pb):
+    Animation Controls (body_controls.py) or the body's armature (split skeletons), the pose its constraint gives it,
+    as the depsgraph last evaluated it."""
+    if not (controlled(pb) or follows_body(pb)):
         return pb.matrix_basis
     return arm.convert_space(pose_bone=pb, matrix=pb.matrix, from_space="POSE", to_space="LOCAL")
 
@@ -528,6 +530,12 @@ def local_matrix(arm, pb) -> Matrix:
 def controlled(pb) -> bool:
     """Whether a joint follows the Body Animation Controls now: its CONTROLLED constraint is on, with a target."""
     con = pb.constraints.get(CONTROLLED)
+    return not (con is None or con.mute or con.influence <= 0.0 or con.target is None)
+
+
+def follows_body(pb) -> bool:
+    """Whether a joint of the head's armature takes its pose from the body's (split skeletons, build.follow_bones)."""
+    con = pb.constraints.get(FOLLOW)
     return not (con is None or con.mute or con.influence <= 0.0 or con.target is None)
 
 
@@ -550,14 +558,25 @@ def added_turn(pb):
 
 def joint_rotation(arm, pb) -> Quaternion:
     """A joint's rotation relative to its rest frame, as RigLogic reads it. For a joint that follows the Body
-    Animation Controls, the pose its constraints give it (local_matrix, which holds every constraint's effect, so
+    Animation Controls or the body's armature, the pose its constraints give it (local_matrix, which holds every constraint's effect, so
     nothing is added twice); else the pose bone's own, and the turns of its Finger Controls after it (added_turn), so
     the hand's helper joints follow the sliders too."""
-    if controlled(pb):
+    if controlled(pb) or follows_body(pb):
         return local_matrix(arm, pb).to_quaternion()
     q = pb.matrix_basis.to_quaternion()
     turn = added_turn(pb)
     return q if turn is None else (q.to_matrix() @ turn).to_quaternion()
+
+
+def set_rotation(pb, q) -> None:
+    """Give a pose bone the rotation `q` (a Quaternion) in the rotation mode it has: keys on it play on."""
+    if pb.rotation_mode == "QUATERNION":
+        pb.rotation_quaternion = q
+    elif pb.rotation_mode == "AXIS_ANGLE":
+        axis, angle = q.to_axis_angle()
+        pb.rotation_axis_angle = (angle, *axis)
+    else:
+        pb.rotation_euler = q.to_euler(pb.rotation_mode)
 
 
 def read_quats(arm, rt: _Runtime) -> np.ndarray:
@@ -1224,9 +1243,33 @@ def nla_strips(strips):
             yield from nla_strips(st.strips)
 
 
-def _plays_elsewhere(arm, action, slot) -> bool:
+def animated_paths(obj) -> set[str]:
+    """The data paths of `obj` its own animation gives values: its action, its NLA strips and its drivers."""
+    ad = obj.animation_data
+    if ad is None:
+        return set()
+    plays = [(ad.action, getattr(ad, "action_slot", None))]
+    plays += [(s.action, getattr(s, "action_slot", None)) for t in ad.nla_tracks for s in nla_strips(t.strips)]
+    return {fc.data_path for act, slot in plays for fc in slot_fcurves(act, slot) or ()} | {
+        fc.data_path for fc in ad.drivers}
+
+
+def face_to_take(arm) -> None:
+    """Switch the face to Raw Attributes for a take keyed on its raw controls. The controls without a key go to
+    neutral: a pose left on the face board, or a blink of this frame, would else stay under the whole take."""
+    drop_seed_keys(arm)
+    root = _face_root(arm)
+    if root is not None:
+        keyed = animated_paths(arm)
+        for attr in runtime(arm, "head").raw_attrs:
+            if "_q" not in attr and f'{root.path_from_id()}["{attr}"]' not in keyed:     # _q: joint rotations
+                root[attr] = 0.0
+    arm[PROP_DRIVE] = "RAW"
+
+
+def _plays_elsewhere(arm, action, slot, own_strips: bool = True) -> bool:
     """True when something but `arm`'s own action plays that slot of `action`: another datablock's action, or an NLA
-    strip (of `arm` too). Editing its F-curves would change that animation as well."""
+    strip (of `arm` too, unless own_strips is off). Editing its F-curves would change that animation as well."""
     for idb in bpy.data.user_map(subset={action}).get(action, ()):
         ad = getattr(idb, "animation_data", None)
         if ad is None:
@@ -1234,6 +1277,8 @@ def _plays_elsewhere(arm, action, slot) -> bool:
         plays = [(st.action, getattr(st, "action_slot", None)) for t in ad.nla_tracks for st in nla_strips(t.strips)]
         if idb != arm:
             plays.append((ad.action, getattr(ad, "action_slot", None)))
+        elif not own_strips:
+            continue
         if any(a == action and s == slot for a, s in plays):
             return True
     return False

@@ -85,7 +85,8 @@ knees in a few poses, and touch them up in the [Pose Editor](pose-editor.md) if 
   with one of them off, turning it on later doesn't catch up: the joints, or the lower LODs, only get
   what you change next. Undo, turn it on and apply again.
 - **Clothes don't follow.** Fit them to the new body, then run **Bind to Body** and the
-  **Penetration Report** ([Character Assembler](character-assembler.md)).
+  **Penetration Report** ([Character Assembler](character-assembler.md)). For rings, click **Refit** in
+  [Ring Fit](ring-fit.md); for made nails, **Make Nails** again ([Nail Maker](nail-maker.md)).
 - **An animation made for the old body isn't adjusted.** Longer legs on the same walk slide on the
   ground: retarget the clip onto the new body with [Body Motion Retarget](motion-retarget.md).
 - [Export to Unreal](export-to-unreal.md) writes the new body DNA and the character FBX.

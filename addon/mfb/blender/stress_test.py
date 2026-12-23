@@ -19,6 +19,8 @@ import bpy
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty,
                        StringProperty)
 
+from mathutils import Quaternion
+
 from . import ctx, rig
 from . import expression_ui as XU
 from . import meshio as MIO
@@ -145,8 +147,7 @@ def _turn_drivers(arm, dna, raw) -> None:
     for joint, (x, y, z, w) in quats.items():
         pb = arm.pose.bones.get(joint)
         if pb is not None:
-            pb.rotation_mode = "QUATERNION"
-            pb.rotation_quaternion = (w, x, y, z)
+            rig.set_rotation(pb, Quaternion((w, x, y, z)))
 
 
 def _held(arm) -> str:
@@ -155,6 +156,8 @@ def _held(arm) -> str:
         owner = _rig_of(arm, part)
         if owner is not None and owner.get(rig.PROP_EDITING):
             return "Finish editing the pose in the Pose Editor first"
+        if owner is not None and rig.baked(owner):
+            return rig.baked_message(owner)
     return ""
 
 
@@ -209,15 +212,18 @@ def show(context, item) -> str:
     why = _held(arm)
     if why:
         raise _Refused(why)
-    part, raw = item.part, tuple((int(i), float(v)) for i, v in json.loads(item.raw))
-    pose = S.Pose(item.name, item.kind, raw)
+    part = item.part
     head_dna = XU._dna(arm)
     owner = _rig_of(arm, part)
     if owner is None:
         raise _Refused(f"{arm.name} has no body any more: run the test again")
     dna, _ = _edited(arm, part)
-    if any(i >= len(dna.definition.raw_control_names) for i, _ in raw):
+    at = {n: i for i, n in enumerate(dna.definition.raw_control_names)}
+    wanted = json.loads(item.raw)
+    if any(n not in at for n, _ in wanted):         # by name: another version of the DNA numbers its controls anew
         raise _Refused("The DNA changed since the test: run it again")
+    raw = tuple((at[n], float(v)) for n, v in wanted)
+    pose = S.Pose(item.name, item.kind, raw)
     _rest_drivers(arm, head_dna)
     body = XU._body_owner(arm)
     if body is not None:
@@ -252,7 +258,7 @@ def _on_pick(self, context) -> None:
         return
     try:
         self.status = show(context, self.results[self.index])
-    except _Refused as exc:
+    except (_Refused, OSError) as exc:              # the DNA file may be gone
         self.status = str(exc)
 
 
@@ -265,7 +271,7 @@ class MFB_StressItem(bpy.types.PropertyGroup):
     kind: StringProperty()          # core.stress KINDS
     summary: StringProperty()
     problems: IntProperty()
-    raw: StringProperty()           # JSON [[raw control, value], ...]
+    raw: StringProperty()           # JSON [[raw control's name, value], ...]
 
 
 class MFB_StressState(bpy.types.PropertyGroup):
@@ -340,6 +346,7 @@ class MFB_OT_stress_run(bpy.types.Operator):
         finally:
             wm.progress_end()
         found.sort(key=lambda pr: (-pr[1].counts.get(S.INSIDE_OUT, 0), -pr[1].problems, -pr[1].stretch))
+        names = {part: t.edited.dna.definition.raw_control_names for part, t, _ in jobs}
         _quiet = True
         try:
             st.results.clear()
@@ -347,7 +354,7 @@ class MFB_OT_stress_run(bpy.types.Operator):
                 item = st.results.add()
                 item.name, item.part, item.kind = r.pose.name, part, r.pose.kind
                 item.summary, item.problems = r.summary(), r.problems
-                item.raw = json.dumps([[i, v] for i, v in r.pose.raw])
+                item.raw = json.dumps([[names[part][i], v] for i, v in r.pose.raw])
             st.index = -1
         finally:
             _quiet = False

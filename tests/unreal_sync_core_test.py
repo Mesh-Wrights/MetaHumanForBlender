@@ -181,6 +181,22 @@ r = S.sync(manifest(name="Body", folder="/Game/MfB/Body", head_dna=None, face_cu
 check("a character without a head gets the body DNA", r["ok"] and project.dna[-1] == ("Ada_body.dna",
       "/Game/MfB/Body/Body"), project.dna[-1:])
 
+# --- a newer Unreal holds the DNA in another class; one without RigLogic doesn't hold it
+for newer in (False, True):
+    project.dna_class = F.DNAAssetUserData if newer else F.DNAAsset
+    if newer:
+        unreal.DNAAssetUserData = F.DNAAssetUserData
+    r = S.sync(manifest(face_curves=None))
+    check(f"the DNA is found on the mesh as Unreal {'5.9' if newer else '5.7'} holds it: sent, no warning",
+          r["ok"] and not r["warnings"] and any("Ada_head.dna on Ada" in s for s in r["sent"]), r["warnings"])
+    project.keep_dna = False
+    r = S.sync(manifest(face_curves=None))
+    check("... and when Unreal didn't keep it, that is a warning", r["ok"] and any(
+        "didn't keep Ada_head.dna" in w for w in r["warnings"]) and not any(".dna" in s for s in r["sent"]), r)
+    project.keep_dna = True
+project.dna_class = F.DNAAsset
+del unreal.DNAAssetUserData
+
 # --- refusals change nothing
 before = snapshot()
 project.dirty = {"/Game/MfB/Ada/Ada_FaceAnim"}

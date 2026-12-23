@@ -54,7 +54,8 @@ ponytail turns with the head.
    shapes and joints alike. A chain icon in the list marks attached hair.
 5. **Viewport Strands** shows a share of the strands in the viewport, so playback stays fast. Renders
    and Export Groom keep every strand. It is one setting for all attached hair in the file.
-6. **Detach** takes it off again: the hair keeps its place, and gets back its parent and surface.
+6. **Detach** takes it off again: the hair keeps its place, and gets back its parent and surface, also
+   when you renamed them. If you deleted one since, a warning says so.
 
 Attach measures the hair against the character **at rest**, so groom with the face board at neutral
 and the body in its rest pose. You can attach empty hair and groom after: new strands follow too.
@@ -66,7 +67,8 @@ Groom Check finds what will go wrong with the ticked hair in Unreal, before you 
 
 1. **Tick the hair** in the list, as for the export.
 2. **Click Check** (above Export Groom). It reads the hair as the export would: at the current
-   frame, with the export settings below the list.
+   frame, every strand, with the export settings below the list. Hair attached to a character is
+   measured at rest, so a pose doesn't matter.
 3. **Read the lines.** There is one line per check. A red cross is an error, a warning sign is a
    warning, a tick is fine.
 4. **Click Select** on a line to select its hair. Where the line is about some strands, Select
@@ -124,7 +126,7 @@ the hair with the skin it grows from. It also moves hair made on one MetaHuman o
 5. **To** is the character the hair goes on. **Skin** is the mesh the hair grows on: **Auto** takes
    the hair's Surface (the head, or the body for body hair).
 6. **Result:** **Replace** refits the hair itself. **Copy** makes a refit copy next to it, to
-   compare.
+   compare. It is in the list with the same group, not ticked.
 7. **Follow Skin For** (30 mm): near the root, a strand turns with the skin around it; further
    along, with the whole head. Long hair then moves as one piece, and doesn't bend with each small
    change of the skin under its root. **Lift Gap** (0.2 mm): strands that end up under the skin
@@ -133,8 +135,12 @@ the hair with the skin it grows from. It also moves hair made on one MetaHuman o
 
 Each root keeps its place on the skin, found by its UV (all MetaHuman heads share one UV layout),
 and its height above it. The strands keep their length. Between characters, the hair's parent,
-Surface and width go to the other character, in its units (metres or centimetres). Press
-<kbd>Ctrl+Z</kbd> to take a refit back.
+Surface and width go to the other character, in its units (metres or centimetres). Attached hair is
+then attached to that character, and Grow Hair and Eyelash Maker take the hair for that character's.
+Press <kbd>Ctrl+Z</kbd> to take a refit back.
+
+To copy hair that has guide weights, select its guides too: the copy of the hair then follows the copy
+of the guides. Without them, the copy has no guide weights.
 
 ## Physics guides
 
@@ -206,13 +212,16 @@ each strand's three guides.
 - **"… has guide weights for …, but … isn't exported as guides in group …".** Tick the guides
   object in the list, mark it as guides and give it the hair's group ID. Or select the hair and click
   **Clear Weights** under Physics Guides.
+- **"… has no guide weights: they were for …'s guides".** Hat Hair or Refit Groom copied hair without
+  its guides. Select the guides with the hair, or make guides for the copy.
 - **"… has guide weights and … has none".** Once any strand in a file has guide weights, Unreal reads
   every strand with them, so hair without them would all follow one guide. Write weights for that
   hair too, export it in another file, or clear the weights.
 - **"… changed since …'s guide weights were written".** The guides have fewer curves than when the
   weights were written. Select the hair and click **Write Weights** again.
 - **"… its modifiers change the number of strands".** Guide weights are stored per strand, so apply
-  the modifiers that add or remove strands first.
+  the modifiers the message names first. *Viewport Share* and *MfB Attach Hair* don't count: never
+  apply those.
 - **"Not in this scene: …" after Open.** The preset names hair objects this scene doesn't have;
   the rest of the preset is still applied.
 - **"… don't have the same faces on the same vertices".** Refit Groom works between heads (or

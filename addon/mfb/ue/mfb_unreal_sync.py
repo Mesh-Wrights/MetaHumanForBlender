@@ -5,6 +5,8 @@ manifest, and asks the open editor to run sync(manifest) through Unreal's Python
 content folder the manifest names, this:
 
 1. imports the character FBX as the skeletal mesh <name>, replacing the one an earlier send made;
+   With meshes on extra bones (a tail, horns), imports their FBX as the skeletal mesh <name>_extra_part, on a
+   skeleton of its own;
 2. puts the head DNA on that skeletal mesh for RigLogic: a skeletal mesh holds one DNA, and the head's drives
    the face (the body DNA, for a character without a head);
 3. adds the face curves to the Animation Sequence <name>_FaceAnim, made on the mesh's skeleton the first time;
@@ -28,6 +30,7 @@ FORMAT = "mfb_unreal_sync"       # the manifest's "format", as unreal_sync.MANIF
 VERSION = 1                      # the newest manifest "version" this script reads
 RESULT_FORMAT = "mfb_unreal_sync_result"
 FACE_ANIM_SUFFIX = "_FaceAnim"
+EXTRA_SUFFIX = "_extra_part"
 CURVE_PREFIX = "CTRL_expressions_"
 _BAD = set('\\:*?"<>|\' ,.&!~@#$%^()[]{}=+;`')
 
@@ -57,7 +60,7 @@ def load_manifest(path) -> dict:
             not p or any(c in _BAD or ord(c) < 32 for c in p) for p in folder.rstrip("/").split("/")[2:]):
         raise Refused(f"{folder!r} isn't a folder under /Game/ Unreal can use")
     data["folder"] = folder.rstrip("/")
-    for key in ("fbx", "head_dna", "body_dna", "face_curves", "face_script"):
+    for key in ("fbx", "extra_part", "head_dna", "body_dna", "face_curves", "face_script"):
         value = data.get(key)
         if value is not None and (not isinstance(value, str) or not Path(value).is_file()):
             raise Refused(f"the {key.replace('_', ' ')} file {value} is missing")
@@ -131,11 +134,17 @@ def _skeletal_mesh(folder: str, name: str, imported: list):
     return found if isinstance(found, unreal.SkeletalMesh) else None
 
 
+DNA_CLASSES = ("DNAAsset", "DNAAssetUserData")      # how a mesh holds its DNA: the second in newer versions of Unreal
+
+
 def _has_dna(skm) -> bool:
-    try:
-        return skm.get_asset_user_data_of_class(unreal.DNAAsset) is not None
-    except Exception:
-        return False
+    for name in DNA_CLASSES:
+        try:
+            if skm.get_asset_user_data_of_class(getattr(unreal, name)) is not None:
+                return True
+        except Exception:                               # this version of Unreal hasn't that class
+            pass
+    return False
 
 
 def _frames_for(seq, seconds: float) -> int:
@@ -178,9 +187,11 @@ def sync(manifest_path) -> dict:
                           f"{'has' if len(dirty) == 1 else 'have'} unsaved changes in Unreal: save or revert "
                           f"{'it' if len(dirty) == 1 else 'them'}, then send again")
         existing = _asset(mesh_path)
-        if existing is not None and not isinstance(existing, unreal.SkeletalMesh):
-            raise Refused(f"{mesh_path} is a {type(existing).__name__}, not a skeletal mesh: choose another "
-                          f"folder, or rename it in Unreal")
+        part = _asset(mesh_path + EXTRA_SUFFIX) if m.get("extra_part") else None
+        for path, found in ((mesh_path, existing), (mesh_path + EXTRA_SUFFIX, part)):
+            if found is not None and not isinstance(found, unreal.SkeletalMesh):
+                raise Refused(f"{path} is a {type(found).__name__}, not a skeletal mesh: choose another "
+                              f"folder, or rename it in Unreal")
         anim = _asset(anim_path)
         if anim is not None and not isinstance(anim, unreal.AnimSequence):
             raise Refused(f"{anim_path} is a {type(anim).__name__}, not an Animation Sequence: rename it in Unreal")
@@ -194,7 +205,7 @@ def sync(manifest_path) -> dict:
         if not m.get("fbx") and existing is None and (m.get("head_dna") or m.get("body_dna") or curves):
             raise Refused(f"There is no {mesh_path} yet to put the DNA and face curves on: send the Character "
                           f"FBX too")
-        closed = _close_editors([existing, anim])
+        closed = _close_editors([existing, part, anim])
         if closed:
             result["warnings"].append(f"Closed {', '.join(closed)} in Unreal to update {'it' if len(closed) == 1 else 'them'}")
         # --- the changes
@@ -210,6 +221,14 @@ def sync(manifest_path) -> dict:
             if skm.get_path_name().split(".")[0] != mesh_path:
                 result["warnings"].append(f"The skeletal mesh is {skm.get_path_name().split('.')[0]}, not "
                                           f"{mesh_path}: sending again may not update it")
+        if m.get("extra_part"):
+            made = _skeletal_mesh(folder, name + EXTRA_SUFFIX,
+                                  _import_fbx(m["extra_part"], folder, name + EXTRA_SUFFIX))
+            if made is None:
+                raise RuntimeError(f"Unreal imported {Path(m['extra_part']).name} without making a skeletal mesh "
+                                   f"(see the Output Log)")
+            result["sent"].append(f"{made.get_path_name().split('.')[0]} (skeletal mesh of the extra bones, "
+                                  f"{'updated' if part is not None else 'new'})")
         dna = m.get("head_dna") or m.get("body_dna")
         if dna:
             unreal.DNAImporterLibrary.import_skeletal_mesh_dna(dna, skm)

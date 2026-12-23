@@ -58,8 +58,7 @@ with the lids when the face rig blinks. Make Eyelashes turns on the head's **Res
 on its own. To follow its blend shapes too, turn on **Support Compute Skin Cache** in the Project
 Settings (Rendering → Optimizations) and restart the editor. The MetaHuman lids move with both.
 
-**Export Groom** writes the lashes as they are at the current frame. Put the face at rest before
-you export.
+**Export Groom** writes the lashes at rest, whatever the face does on the current frame.
 
 ## If something doesn't work
 

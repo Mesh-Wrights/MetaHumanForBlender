@@ -77,8 +77,8 @@ moves on the hand.
 The poses go into the body's DNA, like every Pose Editor edit: **Export to Unreal** writes them in
 `<name>_body.dna`. In Unreal, the body's RigLogic runs them when the hand is posed there.
 
-- **Body animation doesn't go to Unreal yet.** A hand you animate in Blender stays in Blender; in
-  Unreal, the poses work with the hand animation you make there.
+- **They work with any hand animation in Unreal,** made there or sent with **Export to Unreal**'s
+  **Body Animation**.
 - **MetaHuman Creator can't take them back.** **Validate for MetaHuman Creator** warns of added
   poses and solvers: Creator builds its own correctives, so a DNA with new poses is for Unreal,
   not for Creator.
@@ -94,6 +94,8 @@ The poses go into the body's DNA, like every Pose Editor edit: **Export to Unrea
 - **"… is the body as it is: sculpt the hand on it first".** The sculpt hasn't changed, or you are
   still in Sculpt Mode: go back to Object Mode.
 - **"Go back to Object Mode first".** Blender keeps sculpting to itself until you leave Sculpt Mode.
+- **"… shows … points and has …: turn off …".** A modifier such as a Subdivision adds or removes points:
+  turn it off in the viewport, sculpt and fit, then turn it on again.
 - **"No helper joint follows the skin the sculpt moved".** You sculpted skin no helper joint moves
   (the back of the hand, say), or **Driven Joints Only** is on with no driven joints: untick it.
 - **The skin is still far from the sculpt.** A limit held joints back (the log says which): raise

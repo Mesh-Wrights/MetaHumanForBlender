@@ -22,7 +22,7 @@ import numpy as np
 from mathutils import Matrix
 
 from ..core import fingers as F
-from . import body_ui, rig
+from . import body_ui, keying, rig
 
 PROP_FINGERS = "mfb_finger_controls"        # armature: the hands that have Finger Controls, "l", "r" or "lr"
 KINDS = {"across": "Thumb Across", "spread": "Spread", "curl": "Curl"}
@@ -163,7 +163,7 @@ def remove(arm, which: str | None = None) -> int:
     paths = {slider_path(s, n) for s in which for n in F.SLIDER_NAMES}
     ad, keyed = arm.animation_data, 0
     fcurves = rig.slot_fcurves(ad.action, getattr(ad, "action_slot", None)) if ad is not None else None
-    if fcurves is not None and ad.action.library is None:
+    if fcurves is not None and not keying.action_problem(arm, strips=False):    # one that others play keeps its keys
         for fc in [fc for fc in fcurves if fc.data_path in paths]:
             fcurves.remove(fc)
             keyed += 1
@@ -236,6 +236,9 @@ def bake(context, arm) -> tuple[int, int]:
     joints = [(pbs[j], s, turns) for s in which for j, turns in plans[s].items()]
     scene = context.scene
     keyed = animated(arm, which)
+    why = keying.action_problem(arm) if keyed else ""
+    if why:
+        raise Refused(why)
     now = scene.frame_current
     frames = list(range(scene.frame_start, scene.frame_end + 1)) if keyed else [now]
     out = {pb.name: [] for pb, _, _ in joints}
@@ -331,6 +334,9 @@ class MFB_OT_fingers_key(bpy.types.Operator):
         arm = body_ui.body_rig(context)
         try:
             check(context, arm, changes=False)
+            why = keying.action_problem(arm, strips=False)
+            if why:
+                raise Refused(why)
         except Refused as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}

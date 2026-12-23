@@ -18,7 +18,7 @@ from bpy.props import BoolProperty, PointerProperty, StringProperty
 from ..core import body as B
 from ..core import expression as X
 from ..core import normals as N
-from . import build, fit_report, penetration, pose_ui, rig
+from . import build, fit_report, nail_maker, penetration, pose_ui, rig, rings
 from . import expression_ui as XU
 
 TURNED_DEGREES = 3.0        # a limb that turns by more is reported
@@ -166,10 +166,17 @@ def _warnings(arm, fit, turned, reach: float, cm_per_unit: float) -> list[str]:
         if turned:
             out.append(f"A limb that turns keeps its joint orientations, so it bends a little off its new line "
                        f"({_names(turned, '°')})")
-    bound = [o.name for o in arm.children if o.type == "MESH" and rig.PROP_BOUND in o]
-    if bound:
-        out.append(f"What is bound to the body keeps its shape ({_some(bound)}): fit it, then use Bind to Body and the "
-                   f"Penetration Report")
+    bound = [o for o in arm.children if o.type == "MESH" and rig.PROP_BOUND in o]
+    ringed = [o.name for o in bound if rings._link(o) is not None]
+    nails = [o.name for o in bound if nail_maker.PROP in o and o.name not in ringed]
+    clothes = [o.name for o in bound if o.name not in ringed and o.name not in nails]
+    if clothes:
+        out.append(f"What is bound to the body keeps its shape ({_some(clothes)}): fit it, then use Bind to Body and "
+                   f"the Penetration Report")
+    if ringed:
+        out.append(f"Rings keep their size and place ({_some(ringed)}): select them and click Refit in Ring Fit")
+    if nails:
+        out.append(f"Nails keep their shape and place ({_some(nails)}): click Make Nails again")
     return out
 
 

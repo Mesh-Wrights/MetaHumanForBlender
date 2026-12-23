@@ -55,7 +55,9 @@ class TextureFinder:
         if path is None:
             return None
         img = bpy.data.images.load(str(path), check_existing=True)
-        img.colorspace_settings.name = "sRGB" if color else "Non-Color"
+        space = "sRGB" if color else "Non-Color"
+        if img.colorspace_settings.name != space:       # setting it, even to what it is, drops paint not saved yet
+            img.colorspace_settings.name = space
         return img
 
 
@@ -298,6 +300,8 @@ def apply_materials(meshes: list[bpy.types.Object], textures: str, char_name: st
         if part in made:
             return made[part]
         n = f"{char_name}_{part}"
+        if n in bpy.data.materials:             # another character's (assembled with the same name): it keeps its own
+            n = bpy.data.materials.new(n).name
         if part == "head":
             mat = build_skin(n, finder, "head", head_map_names)
         elif part in ("body", "combined"):
