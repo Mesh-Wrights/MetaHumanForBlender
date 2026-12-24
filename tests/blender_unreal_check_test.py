@@ -3,7 +3,11 @@ blender -b --factory-startup --python tests/blender_unreal_check_test.py -- <arc
 
 A character fresh from the Character Assembler passes every check; each problem then makes its own line an error or
 a warning, Select and Fix do what they say, and Export to Unreal runs the check without stopping for it.
+
+The archetype's own head and body don't put the joints they share at the same place (#122), which the check says: the
+character is assembled with a copy of the body whose joints are the head's there.
 """
+import copy
 import json
 import shutil
 import sys
@@ -27,6 +31,7 @@ from mfb.blender.build import PROP_DNA_PATH, SHAPE_CHANNELS  # noqa: E402
 from mfb.blender.ctx import set_mode  # noqa: E402
 from mfb.core import expression as X  # noqa: E402
 from mfb.core import unreal_check as U  # noqa: E402
+from mfb.core.skeleton import local_matrices, world_matrices  # noqa: E402
 from mfb.dna.reader import read_dna  # noqa: E402
 from mfb.dna.writer import write_dna  # noqa: E402
 
@@ -61,6 +66,21 @@ def show(ln):
 
 def panel_check():
     return unreal_check.check(bpy.context)
+
+
+def rest(dna):
+    d = dna.definition
+    return world_matrices(local_matrices(d.neutral_translations, d.neutral_rotations), d.joint_parents)
+
+
+def lined_up(body, head):
+    """The body DNA with each joint it shares with the head at the head's place, the others where they were."""
+    d, w, places = body.definition, rest(body), dict(zip(head.definition.joint_names, rest(head)[:, :3, 3]))
+    at = np.array([places.get(n, w[j, :3, 3]) for j, n in enumerate(d.joint_names)])
+    for j, p in enumerate(int(p) for p in d.joint_parents):
+        if p != j:
+            d.neutral_translations[j] = w[p, :3, :3].T @ (at[j] - at[p])
+    return body
 
 
 def mesh_box(name, centre, size=0.1):
@@ -109,6 +129,8 @@ def draw_panel():
 try:
     sc = bpy.context.scene
     scan = scan_folder(folder)
+    archetype_body, scan.body = scan.body, str(out / "lined_up_body.dna")
+    write_dna(lined_up(read_dna(archetype_body), read_dna(scan.head, blend_shapes=False)), scan.body)
     res = assemble(AssembleOptions(head_dna=scan.head, body_dna=scan.body, name="UE", materials=False))
     arm = res["armatures"]["head"]
     layer = bpy.context.view_layer
@@ -349,6 +371,66 @@ try:
     arm["mfb_head_dna"] = head_dna
     del arm[pose_ui.ORIGINAL_PROP.format(kind="head")]
     check("the files as assembled: fine", line(panel_check(), "DNA").level == U.OK)
+
+    # a head and a body that don't line up (#122): the archetype's own
+    body_dna = arm[rig.PROP_BODY_DNA]
+    arm[rig.PROP_BODY_DNA] = archetype_body
+    ln = line(panel_check(), "DNA")
+    check("Epic's archetype head and body: a warning, 17 of the 27 joints they share are up to 3.5 cm apart",
+          ln.level == U.WARNING and "17 of the 27 joints" in ln.text and "3.5 cm (spine_05)" in ln.text, show(ln))
+    metres = read_dna(archetype_body, blend_shapes=False)
+    metres.descriptor.translation_unit_id = 1               # ("cm", "m")
+    metres.definition.neutral_translations = metres.definition.neutral_translations / 100
+    head_read = read_dna(head_dna, blend_shapes=False)
+    check("... the same for a body in metres", unreal_check._joints_apart(head_read, metres) == ln.text,
+          unreal_check._joints_apart(head_read, metres))
+
+    def cycle(d):
+        d.joint_parents[1], d.joint_parents[2] = 2, 1
+
+    def cut(d):
+        d.neutral_translations = d.neutral_translations[:-1]
+
+    def no_number(d):
+        d.neutral_translations[d.joint_names.index("spine_05")] = np.nan
+    for what, spoil in (("joints in a cycle", cycle), ("a joint without a place", cut),
+                        ("a place that isn't a number", no_number)):
+        spoilt = copy.deepcopy(metres)
+        spoil(spoilt.definition)
+        said = unreal_check._joints_apart(head_read, spoilt)
+        check(f"... {what}: said, not passed over", said.startswith("Can't compare"), said)
+    no_dna = unreal_check.run(bpy.context, arm, unreal_check.Options(dna=False, chosen=True))
+    check("... an export without DNA Files doesn't say it: neither file goes to Unreal",
+          line(no_dna, "DNA").level == U.OK, show(line(no_dna, "DNA")))
+    r = bpy.ops.mfb.export_unreal(directory=str(out / "apart"), character=False, animation=False)
+    check("... the export says it, and writes the files", r == {"FINISHED"} and stored("DNA").level == U.WARNING
+          and "27 joints" in stored("DNA").text and len(list((out / "apart").glob("*.dna"))) == 2,
+          f"{show(stored('DNA'))} {[p.name for p in (out / 'apart').iterdir()]}")
+    body0 = next(o for o in arm.children if o.type == "MESH" and o.get("mfb_role") == "body")
+    head_name, head.data.name = head.data.name, "head_lod1_mesh"       # a head of a lower level: not in the main FBX
+    held = [(c, head) for c in head.users_collection]
+    for c, o in held:
+        c.objects.unlink(o)
+    sc.collection.objects.link(head)
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    for o in (body0, head):
+        o.hide_set(False)
+        o.select_set(True)
+    r = bpy.ops.mfb.export_unreal(directory=str(out / "body_only"), armature=arm.name, animation=False,
+                                  selected_only=True, lod_files=True)
+    wrote = sorted(p.name for p in (out / "body_only").glob("*.dna"))
+    check("... LOD Files with a head of LOD 1 only: the head DNA isn't written, so nothing is said of it",
+          r == {"FINISHED"} and wrote == ["UE_body.dna"] and "joints they share" not in stored("DNA").text,
+          f"{wrote} {show(stored('DNA'))}")
+    sc.collection.objects.unlink(head)
+    for c, o in held:
+        c.objects.link(o)
+    head.data.name = head_name
+    for o in (body0, head):
+        o.select_set(False)
+    arm[rig.PROP_BODY_DNA] = body_dna
+    check("a head and a body that line up: fine", line(panel_check(), "DNA").level == U.OK)
     layerless = read_dna(head_dna)
     layerless.layer_order = [(lid, v) for lid, v in layerless.layer_order if lid != "bhvr"]
     layerless.behavior = None
