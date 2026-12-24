@@ -187,15 +187,17 @@ def _wrinkle_layers(nodes: _Nodes, finder: TextureFinder, map_names: list[str]):
     return weights
 
 
-def build_skin(name: str, finder: TextureFinder, prefix: str, map_names: list[str] | None = None) -> bpy.types.Material:
-    """Skin material for 'head' or 'body', with wrinkle blending when map names are given."""
+def build_skin(name: str, finder: TextureFinder, prefix: str, map_names: list[str] | None = None,
+               units: float = 1.0) -> bpy.types.Material:
+    """Skin material for 'head' or 'body', with wrinkle blending when map names are given. `units`: scene units per
+    metre of the character (100 assembled in centimetres), for how deep light scatters in the skin."""
     mat = _material(name)
     nd = _Nodes(mat)
     b = nd.bsdf
     _set(b, "Roughness", 0.45)
     _set(b, "Subsurface Weight", 0.2)
     _set(b, "Subsurface Radius", (1.0, 0.35, 0.18))
-    _set(b, "Subsurface Scale", 0.006)
+    _set(b, "Subsurface Scale", 0.006 * units)          # a length, in scene units
     _set(b, "Specular IOR Level", 0.5)
 
     color_img = finder.image(f"{prefix}_color", f"{prefix}_basecolor", f"{prefix}_diffuse")
@@ -289,8 +291,9 @@ def _part(mesh_name: str) -> str:
 
 
 def apply_materials(meshes: list[bpy.types.Object], textures: str, char_name: str,
-                    head_map_names: list[str]) -> dict[str, bpy.types.Material]:
-    """Create and assign materials for every assembled mesh. Returns part -> material."""
+                    head_map_names: list[str], units: float = 1.0) -> dict[str, bpy.types.Material]:
+    """Create and assign materials for every assembled mesh. Returns part -> material. `units`: scene units per
+    metre of the character (100 assembled in centimetres), for the skin (build_skin)."""
     # Unreal's DCC export keeps the wrinkle masks next to Maps, in SourceAssets/masks
     extra = Path(textures).parent / "SourceAssets" if textures and Path(textures).name.lower() == "maps" else None
     finder = TextureFinder(textures, str(extra) if extra and extra.is_dir() else "")
@@ -303,9 +306,9 @@ def apply_materials(meshes: list[bpy.types.Object], textures: str, char_name: st
         if n in bpy.data.materials:             # another character's (assembled with the same name): it keeps its own
             n = bpy.data.materials.new(n).name
         if part == "head":
-            mat = build_skin(n, finder, "head", head_map_names)
+            mat = build_skin(n, finder, "head", head_map_names, units)
         elif part in ("body", "combined"):
-            mat = build_skin(n, finder, "body")
+            mat = build_skin(n, finder, "body", units=units)
         elif part == "teeth":
             mat = build_simple(n, finder, ("teeth_color",), ("teeth_normal",), base=(0.85, 0.8, 0.72, 1), roughness=0.3)
         elif part in ("eyeLeft", "eyeRight"):
@@ -336,8 +339,12 @@ def apply_materials(meshes: list[bpy.types.Object], textures: str, char_name: st
 
 
 def build_light_rig(collection: bpy.types.Collection, target: tuple[float, float, float],
-                    name: str = "MFB_Lights") -> list[bpy.types.Object]:
-    """Three area lights (key, fill, rim) aimed at the head, plus a soft world."""
+                    name: str = "MFB_Lights", units: float = 1.0) -> list[bpy.types.Object]:
+    """Three area lights (key, fill, rim) aimed at the head, plus a soft world.
+
+    The offsets, sizes and powers below are for a character in metres. `units`: scene units per metre of the
+    character (100 assembled in centimetres): the lights stand and measure that many times more units, and an area
+    light's power grows with the square of it, so the face is lit as brightly (as core.look.light_placements)."""
     from mathutils import Vector
     rigs = []
     specs = (("Key", (0.9, -1.1, 0.45), 120.0, 0.9, (1.0, 0.96, 0.9)),
@@ -346,9 +353,9 @@ def build_light_rig(collection: bpy.types.Collection, target: tuple[float, float
     t = Vector(target)
     for label, offset, power, size, color in specs:
         data = bpy.data.lights.new(f"{name}_{label}", "AREA")
-        data.energy, data.size, data.color = power, size, color
+        data.energy, data.size, data.color = power * units ** 2, size * units, color
         obj = bpy.data.objects.new(f"{name}_{label}", data)
-        obj.location = t + Vector(offset)
+        obj.location = t + Vector(offset) * units
         obj.rotation_euler = (t - obj.location).to_track_quat("-Z", "Y").to_euler()
         collection.objects.link(obj)
         rigs.append(obj)

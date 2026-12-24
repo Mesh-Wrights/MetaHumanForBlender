@@ -113,6 +113,61 @@ st = L.read_take(short)
 check("a file with some columns only: the rest read as 0 and listed", len(st.missing) == 51
       and "EyeBlinkLeft" in st.missing and np.all(st.values["EyeBlinkLeft"] == 0) and st.values["JawOpen"][1] == 0.7)
 
+
+def reading(source, rate=0):
+    """(the take, "") or (None, why not): a LiveLinkError's message, or any other error with its type (a traceback
+    for the user)."""
+    try:
+        return L.read_take(source, rate), ""
+    except L.LiveLinkError as exc:
+        return None, str(exc)
+    except Exception as exc:
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+# --- a file damaged by hand, or not a take at all: read around the damage, or refused with a message
+def with_quote(text, row=6):
+    """The recording with a stray quote at the start of a field of line `row`."""
+    rows = text.splitlines()
+    rows[row] = rows[row].replace(",61,", ',"61,', 1)
+    return "\n".join(rows) + "\n"
+
+
+whole = recording([i / 60 for i in range(2400)], {"JawOpen": lambda t: t / 40})
+dt, msg = reading(with_quote(whole))
+check("a stray quote in a 40 s take: its line is left out, the others are read",
+      dt is not None and dt.skipped == 1 and len(dt.times) == 2399 and dt.dropped == 1
+      and abs(dt.values["JawOpen"][-1] - 2399 / 60 / 40) < 1e-6,
+      msg or f"{dt.skipped} skipped, {len(dt.times)} samples")
+dt, msg = reading(with_quote(recording([i / 60 for i in range(61)], {"JawOpen": lambda t: t})))
+check("a stray quote in a short take doesn't take the lines after it with it",
+      dt is not None and dt.skipped == 1 and len(dt.times) == 60 and abs(dt.duration - 1.0) < 1e-6,
+      msg or f"{dt.skipped} skipped, {len(dt.times)} samples, {dt.duration:.3f} s")
+dt, msg = reading("x" * 200000 + "\n")
+check("a wrong file with one very long line: refused as not a recording", dt is None
+      and msg.startswith("Not a Live Link Face recording"), msg[:90])
+rows = whole.splitlines()
+rows.insert(3, "junk" * 50000)
+dt, msg = reading("\n".join(rows) + "\n")
+check("a very long line inside a take is left out", dt is not None and dt.skipped == 1 and len(dt.times) == 2400,
+      msg[:90])
+
+# --- a take that stays within one second shows no frame number known to be a second's last: on Auto the app's own
+# 60 fps is taken, and the take says so
+s60, msg = reading(recording([i / 60 for i in range(20)], rate=60))            # frames 0 to 19
+check("a take within one second, 60 samples a second: 60 fps timecode, said to be assumed",
+      s60 is not None and s60.timecode_rate == 60 and s60.rate_assumed and abs(s60.duration - 19 / 60) < 1e-6
+      and abs(s60.sample_rate - 60) < 1e-6, msg or f"{s60.timecode_rate} fps, {s60.duration:.3f} s")
+s30, msg = reading(recording([i / 30 for i in range(15)], rate=60))            # frames 0, 2, ... 28
+check("a take within one second, 30 samples a second: 60 fps timecode, said to be assumed",
+      s30 is not None and s30.timecode_rate == 60 and s30.rate_assumed and abs(s30.duration - 14 / 30) < 1e-6
+      and abs(s30.sample_rate - 30) < 1e-6, msg or f"{s30.timecode_rate} fps, {s30.duration:.3f} s")
+late = L.read_take(recording([i / 60 for i in range(10)], rate=60, start=(10, 0, 0, 50)))     # frames 50 to 59
+given = L.read_take(recording([i / 30 for i in range(15)], rate=30), 30)
+check("not assumed: a take that passes a second, frames that only a 60 fps timecode has, a rate given",
+      not take.rate_assumed and not t30.rate_assumed and late.timecode_rate == 60 and not late.rate_assumed
+      and given.timecode_rate == 30 and not given.rate_assumed)
+
 # --- the table: our own, every ARKit name, both sides
 m = L.MAPPING
 check("every ARKit name is mapped", set(m) == set(L.ARKIT_NAMES))

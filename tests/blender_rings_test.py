@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
 from _character import shirt  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import bind, body_ui, export_ue, nail_maker, rings  # noqa: E402
+from mfb.blender import bind, body_ui, export_ue, nail_maker, refit, rings  # noqa: E402
 from mfb.blender import meshio as MIO  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble, scan_folder  # noqa: E402
 from mfb.core import ring as R  # noqa: E402
@@ -374,6 +374,81 @@ texts = [t for _, t in seen if isinstance(t, str)]
 check("the panel offers Fit Ring and Refit, and names the active ring's joint",
       "mfb.fit_ring" in texts and "mfb.refit_rings" in texts
       and any("Wedding: on ring_01_l" in x for x in texts), texts)
+
+# ------------------------------------------------------------------------------- Refit to Character
+
+other = assemble(AssembleOptions(body_dna=scan.body, name="S", blend_shapes=False, materials=False,
+                                 lods={0}))["armatures"]["body"]
+other.location = (2.0, 0.0, 0.0)
+bpy.context.view_layer.update()
+kept = {o.name: (np.array(o.matrix_world), groups(o), dict(rings._link(o))) for o in [ring] + stack}
+before = set(bpy.data.objects)
+heard.clear()
+me = SimpleNamespace(report=lambda level, text: heard.append(text), source=arm.name, target=other.name,
+                     keep_weights=False, from_head=False, max_influences=0, rigid_group="", loose_mm=20.0,
+                     smooth_mm=50.0)
+with bpy.context.temp_override(selected_objects=[ring, nails, sleeve] + stack, active_object=ring):
+    r = refit.MFB_OT_refit_to_character.execute(me, bpy.context)
+bpy.context.view_layer.update()
+made = {o.name: o for o in bpy.data.objects if o not in before}
+copy = made.get("Wedding_S")
+piled = [made.get(f"Stack{i}_S") for i in range(3)]
+worn = made.get("Sleeve_S")
+check("Refit to Character copies the fitted rings to the other character and leaves the made nails out, naming "
+      "Make Nails", r == {"FINISHED"} and copy is not None and all(piled) and len(made) == 5 and heard
+      and f"{nails.name} were left out" in heard[0] and "Make Nails" in heard[0], (sorted(made), heard))
+check("... and the garment refit with them is bound to the other character with its body's weights, as before",
+      worn is not None and worn.parent == other and len({k for w in groups(worn) for k in w}) > 20
+      and "Sleeve_S" not in heard[0].split("fitted on")[-1] and "bound with S_body_rig's body weights" in heard[0],
+      heard)
+check("the rings themselves didn't change", all(
+    np.allclose(np.array(o.matrix_world), kept[o.name][0], atol=1e-9) and (groups(o), dict(rings._link(o)))
+    == kept[o.name][1:] and o.parent == arm for o in [ring] + stack))
+if copy is not None and all(piled):
+    link = rings._link(copy)
+    mods = [m.object for m in copy.modifiers if m.type == "ARMATURE"]
+    check("a ring's copy is the other character's: weighted fully to the same joint, on its rig, with a record of "
+          "its own", all(w == {"ring_01_l": 1.0} for w in groups(copy)) and copy.parent == other and mods == [other]
+          and link is not None and link["rig"] == other and link["finger"] == "RING" and link["side"] == "L",
+          (sorted({k for w in groups(copy) for k in w})[:4], copy.parent.name, link and link["rig"].name))
+    there = np.array(other.matrix_world @ other.data.bones["ring_01_l"].head_local)
+    far = np.array(other.matrix_world @ other.data.bones["ring_02_l"].head_local)
+    along = (far - there) / np.linalg.norm(far - there)
+    centre = shape_in_world(copy).centre
+    t = float((centre - there) @ along) / float(np.linalg.norm(far - there))
+    off = float(np.linalg.norm(np.cross(centre - there, along))) * MM
+    check("it sits on that character's ring finger, between its knuckles", 0.0 < t < 1.0 and off < 4.0,
+          f"t={t:.2f}, {off:.1f} mm off")
+    check("the rings fitted together are together there, in a stack of their own",
+          len({rings._link(o)["stack"] for o in piled}) == 1 and [rings._link(o)["order"] for o in piled] == [0, 1, 2]
+          and all(rings._link(o)["rig"] == other for o in piled)
+          and rings._link(piled[0])["stack"] not in {rings._link(o)["stack"] for o in [ring] + stack}
+          and rings._link(piled[0])["stack"] != link["stack"],
+          [(o.name, rings._link(o)["stack"]) for o in piled + [copy, ring] + stack])
+    rest = evaluated(copy)
+    for name in ("ring_01_l", "ring_02_l"):
+        other.pose.bones[name].rotation_mode = "XYZ"
+        other.pose.bones[name].rotation_euler = (0.0, 0.0, math.radians(70))
+    bpy.context.view_layer.update()
+    posed = evaluated(copy)
+    pairs = np.random.default_rng(0).integers(0, len(rest), (200, 2))
+    stretch = float(np.abs(np.linalg.norm(posed[pairs[:, 0]] - posed[pairs[:, 1]], axis=1)
+                           - np.linalg.norm(rest[pairs[:, 0]] - rest[pairs[:, 1]], axis=1)).max()) * MM
+    moved = float(np.linalg.norm(posed - rest, axis=1).max()) * MM
+    check("with that character's finger bent 70 degrees, the copy turns with it and keeps its shape",
+          moved > 5.0 and stretch < 1e-3, f"moved {moved:.1f} mm, stretch {stretch:.5f} mm")
+    for name in ("ring_01_l", "ring_02_l"):
+        other.pose.bones[name].rotation_euler = (0.0, 0.0, 0.0)
+    bpy.context.view_layer.update()
+    stood = np.array(copy.matrix_world)
+    select(arm)
+    r = run(bpy.ops.mfb.refit_rings)
+    bpy.context.view_layer.update()
+    check("Refit Rings on the first character leaves the copies with the other one, and its own rings where they "
+          "were", r == {"FINISHED"} and copy.parent == other and rings._link(copy)["rig"] == other
+          and np.allclose(np.array(copy.matrix_world), stood, atol=1e-6)
+          and all(np.allclose(np.array(o.matrix_world), kept[o.name][0], atol=1e-6) for o in [ring] + stack),
+          (last[0], copy.parent.name, float(np.abs(np.array(ring.matrix_world) - kept[ring.name][0]).max())))
 
 bpy.ops.wm.save_as_mainfile(filepath=str(Path(out) / "rings.blend"))
 print(f"\n{sum(results)}/{len(results)} passed")

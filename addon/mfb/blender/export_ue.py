@@ -39,11 +39,45 @@ def morph_target_name(mesh_name: str, channel_name: str) -> str:
     return f"{mesh_name}__{channel_name}"
 
 
-def _shape_names(obj, cache: dict) -> dict[str, str]:
-    """{shape key name: Unreal morph target name} for the keys that come from a DNA blend shape."""
-    from .build import PROP_DNA_PATH, PROP_MESH_INDEX, SHAPE_CHANNELS
+def shape_dna_path(obj, armature=None) -> str:
+    """The DNA file that names a mesh's morph targets: the head or body DNA its rig uses now, for a mesh of that
+    part, else the file the mesh was assembled from. "" if it has none.
+
+    An edit that adds a blend shape (Sculpt Expression on an expression without one) adds its channel to the working
+    copy of the DNA, which is the file the export writes and Unreal's RigLogic reads the names from: the file the
+    mesh was assembled from doesn't have it."""
+    from .build import PROP_DNA_PATH, PROP_ROLE
+    path = ""
+    if armature is not None:
+        role = obj.get(PROP_ROLE)
+        path = armature.get("mfb_head_dna") if role == "head" else body_dna_path(armature) if role == "body" else ""
+    return str(path or obj.get(PROP_DNA_PATH) or "")
+
+
+def units_to_cm(armature, scene) -> float:
+    """Centimetres in a Blender unit of a character: 100 assembled in metres, 1 in centimetres, as its armature
+    records (rig.PROP_METRES). The scene's Unit Scale says so only until it changes: a second character assembled in
+    the other unit sets it, and so can the user. A rig that doesn't say (assembled before the units were recorded, a
+    script's own armature) is taken in the scene's units."""
+    if rig.PROP_METRES in armature:
+        return 100.0 if armature[rig.PROP_METRES] else 1.0
+    return 100.0 * scene.unit_settings.scale_length
+
+
+def _out_of_edit_mode(objects) -> None:
+    """Write what Edit Mode holds to the meshes among `objects` that are in it (they stay in Edit Mode): until it is
+    left, a mesh's own data is the mesh from before the edit, and that is what a copy of it would hold."""
+    for o in objects:
+        if o.type == "MESH" and o.mode == "EDIT":
+            o.update_from_editmode()
+
+
+def _shape_names(obj, cache: dict, armature=None) -> dict[str, str]:
+    """{shape key name: Unreal morph target name} for the keys that come from a DNA blend shape, named by the DNA
+    the rig uses (shape_dna_path)."""
+    from .build import PROP_MESH_INDEX, SHAPE_CHANNELS
     channels = obj.get(SHAPE_CHANNELS)
-    path = obj.get(PROP_DNA_PATH)
+    path = shape_dna_path(obj, armature)
     if not channels or not path:
         return {}
     if path not in cache:
@@ -221,6 +255,9 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
     Unreal's RigLogic looks for. Many are longer than Blender's 63-byte limit, so the copies get
     short placeholder names and the full names are written into the FBX file afterwards.
 
+    The units are the character's own (units_to_cm), whatever the scene's Unit Scale is now. A mesh in Edit Mode is
+    written as Edit Mode shows it.
+
     joints: None writes every bone. A list of joint names (body_joints() for the body skeleton) writes only
     those, with their parents: weights on other bones are left out. Returns {mesh name: vertices that lose all
     their weights that way}, for the meshes the FBX skins that lose any.
@@ -249,8 +286,9 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
     from .ctx import window_override
     scene = bpy.context.scene
     unit_keep = scene.unit_settings.scale_length
-    cm_per_unit = 100.0 * unit_keep                                  # 100 for metres, 1 for centimetres
+    cm_per_unit = units_to_cm(armature, scene)                       # 100 for metres, 1 for centimetres
     scale = Matrix.Scale(cm_per_unit, 4)
+    _out_of_edit_mode(meshes)
     coll = bpy.data.collections.new("_mfb_unreal_export")
     scene.collection.children.link(coll)
     taken = bpy.data.objects.get("Armature")
@@ -316,7 +354,7 @@ def export_character_fbx(path: Path, armature, meshes, joints=None, *, strict: b
             ob.animation_data_clear()
             if ob.data.shape_keys:
                 ob.data.shape_keys.animation_data_clear()
-                names = _shape_names(src, dna_cache)
+                names = _shape_names(src, dna_cache, armature)
                 for kb in ob.data.shape_keys.key_blocks[1:]:
                     if kb.name in names:
                         placeholder = f"mfbmorph{len(full_names):05d}"
@@ -483,7 +521,7 @@ def export_animation_fbx(path: Path, armature, frame_start: int, frame_end: int)
     scene = bpy.context.scene
     unit_keep = scene.unit_settings.scale_length
     range_keep = scene.frame_start, scene.frame_end, scene.frame_current
-    cm_per_unit = 100.0 * unit_keep
+    cm_per_unit = units_to_cm(armature, scene)       # the character's own units, as export_character_fbx
     coll = bpy.data.collections.new("_mfb_unreal_export")
     scene.collection.children.link(coll)
     taken = bpy.data.objects.get("Armature")
@@ -719,8 +757,10 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     lod_files: write each lower level of detail to <name>_LOD<n>.fbx, for Unreal's LOD Import (lod_split);
     without it, garment LODs are left out.
     """
-    from .build import PROP_DNA_PATH, PROP_ROLE, SHAPE_CHANNELS
+    from .build import PROP_ROLE, SHAPE_CHANNELS
     warnings = []
+    # what Edit Mode holds, not what a mesh had when it was entered: the checks below and the files read the meshes
+    _out_of_edit_mode(bpy.data.objects)
     meshes, skipped = export_meshes(arm, context.scene, selected) if character else ([], [])
     meshes, lower, unwritten = lod_split(arm, context.scene, meshes, selected, lod_files) if character else ([], {}, [])
     joints = None
@@ -797,8 +837,9 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     named = {}
     every = [*meshes, *part, *(o for levels in (lower, part_lower) for ms in levels.values() for o in ms)]
     for m in every:
-        if m.get(SHAPE_CHANNELS) and m.get(PROP_DNA_PATH):
-            named.setdefault(str(m[PROP_DNA_PATH]), m.name)
+        path = shape_dna_path(m, arm) if m.get(SHAPE_CHANNELS) else ""
+        if path:
+            named.setdefault(path, m.name)
     for path, mesh in named.items():
         _readable(path, f"the DNA that names {mesh}'s morph targets,")
     name = arm.name.removesuffix("_head_rig").removesuffix("_body_rig").removesuffix("_rig")
@@ -841,7 +882,7 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
         from . import hidden_skin
         mask = out / f"{name}{hidden_skin.SUFFIX}"
         masked, why = hidden_skin.export_mask(arm, [*meshes, *part], part_joints or joints, mask,
-                                              hidden_skin.PB.mm_per_unit(context))
+                                              10.0 * units_to_cm(arm, context.scene))
         if masked:
             written.append(masked)
             files.append(mask.name)

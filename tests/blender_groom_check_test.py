@@ -243,6 +243,52 @@ check("Export with warnings writes the file and keeps its check", r == {"FINISHE
       and st.at_export and lines()["GROUPS"].level == "OK" and lines()["ROOTS"].level == "WARNING",
       f"{r} {abc.exists()} {st.at_export} {lines()['GROUPS'].text}")
 
+# --- hair the view layer doesn't evaluate would be measured without its modifiers: refused by name, as the export does
+
+
+def said(fn):
+    """What an operator refused with; "" when it finished."""
+    try:
+        fn()
+    except RuntimeError as exc:
+        return str(exc).strip()
+    return ""
+
+
+fuzz.hide_viewport = True                                  # the monitor icon in the Outliner
+bpy.context.view_layer.update()
+msg = said(bpy.ops.mfb.groom_check)
+check("Check refuses hair that is disabled in viewports, naming it and the switch",
+      "fuzz" in msg and "Disable in Viewports" in msg and "Traceback" not in msg and "couldn't run" not in msg,
+      msg[-200:] or "it ran")
+fuzz.hide_viewport = False
+aside = bpy.data.collections.new("Aside")
+bpy.context.scene.collection.children.link(aside)
+aside.objects.link(fuzz)
+bpy.context.scene.collection.objects.unlink(fuzz)
+bpy.context.view_layer.layer_collection.children["Aside"].exclude = True     # the collection's checkbox
+bpy.context.view_layer.update()
+msg = said(bpy.ops.mfb.groom_check)
+check("Check refuses hair in an excluded collection, naming it and the collection's checkbox",
+      "fuzz" in msg and "collection" in msg and "Traceback" not in msg and "couldn't run" not in msg,
+      msg[-200:] or "it ran")
+bpy.context.view_layer.layer_collection.children["Aside"].exclude = False
+bpy.context.view_layer.update()
+msg = said(bpy.ops.mfb.groom_check)
+check("... and checks it again once the view layer has it", msg == "" and not st.at_export
+      and "fuzz" in lines()["ROOTS"].text, msg[-200:] or lines()["ROOTS"].text)
+
+# --- hair deleted since Refresh: its row still holds the object, but it is not exported, so not checked
+for o in bpy.context.view_layer.objects:
+    o.select_set(o == long_hair)
+bpy.context.view_layer.objects.active = long_hair
+bpy.ops.object.delete()
+msg = said(bpy.ops.mfb.groom_check)
+found = " | ".join(ln.text for ln in st.lines)
+check("Check leaves out hair deleted since Refresh, and takes its row off the list",
+      msg == "" and "long_hair" in bpy.data.objects and "long_hair" not in found
+      and "long_hair" not in [it.name for it in s.items] and len(s.items) == 3, (msg[-200:], found[:300]))
+
 # --------------------------------------------------------------------------- part 2: a character's skin
 if ARCH:
     from mfb.blender import bind  # noqa: E402

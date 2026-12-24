@@ -201,7 +201,7 @@ def make_hair(name, roots, points, radius, color=None, surface=None):
 reset_scene()
 import mfb.groom as groom  # noqa: E402
 groom.register()
-from mfb.groom import export as gexport, presets  # noqa: E402
+from mfb.groom import export as gexport, presets, ui as gui  # noqa: E402
 
 scalp, sverts, suvs = make_scalp()
 root_idx = [12, 30, 56, 77, 98]                  # vertices on the scalp grid
@@ -359,5 +359,144 @@ for ref in zcurves:
 check("Z-up: points stored as Blender x, y, z in cm with identity xform", p_ok and xf_ok)
 
 s.up_axis = "Y"
+
+# --- Open Preset with a file that isn't a groom preset: a message, and nothing set
+
+
+def said(fn):
+    """What an operator refused with; "" when it finished."""
+    try:
+        fn()
+    except RuntimeError as exc:
+        return str(exc).strip()
+    return ""
+
+
+def state():
+    return (s.up_axis, round(s.unit_scale, 4), s.export_color,
+            sorted((it.obj.name, it.include, it.group_id, it.group_name, it.guides) for it in s.items))
+
+
+was = state()
+bad_presets = {
+    "a JSON file that holds a list": '[1, 2, 3]',
+    "a cut-off preset": '{"version": 1, "options": {"up_axis": "Z", ',
+    "an option the exporter doesn't take": '{"options": {"unit_scale": 5.0, "export_color": false, "up_axis": "X"}}',
+    "a groom without a group ID": '{"options": {"unit_scale": 5.0}, "grooms": [{"object": "hair_strands", '
+                                  '"group_id": 2}, {"object": "hair_guides", "group_id": null}]}',
+    "options that are no options": '{"options": [["unit_scale", 5.0]], "grooms": {"hair_strands": 2}}',
+}
+for label, text in bad_presets.items():
+    path = OUT / "bad_preset.json"
+    path.write_text(text, encoding="utf-8")
+    msg = said(lambda: bpy.ops.mfb.groom_preset_load(filepath=str(path)))
+    check(f"Open Preset, {label}: refused in plain words, nothing set",
+          msg and "Traceback" not in msg and "groom preset" in msg and state() == was, (msg[-160:], state()))
+msg = said(lambda: bpy.ops.mfb.groom_preset_load(filepath=str(OUT / "no_such_preset.json")))
+check("Open Preset, a file that isn't there: refused in plain words", msg and "Traceback" not in msg, msg[-160:])
+msg = said(lambda: bpy.ops.mfb.groom_preset_load(filepath=str(preset)))
+check("Open Preset still opens a preset", msg == "" and s.up_axis == "Y"
+      and {it.obj.name: it.group_id for it in s.items} == {"hair_strands": 7, "hair_guides": 3}, msg[-160:])
+next(it for it in s.items if it.obj.name == "hair_guides").group_id = 7
+
+# --- hair the view layer doesn't evaluate: Blender gives it without its modifiers, or not at all
+
+
+def shape_group():
+    """A modifier that shapes the hair: every point 1 m up, each strand resampled to 12 points."""
+    ng = bpy.data.node_groups.new("Shape Hair", "GeometryNodeTree")
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    gin, gout = ng.nodes.new("NodeGroupInput"), ng.nodes.new("NodeGroupOutput")
+    move = ng.nodes.new("GeometryNodeSetPosition")
+    move.inputs["Offset"].default_value = (0.0, 0.0, 1.0)
+    again = ng.nodes.new("GeometryNodeResampleCurve")
+    again.inputs["Count"].default_value = 12
+    ng.links.new(gin.outputs[0], move.inputs["Geometry"])
+    ng.links.new(move.outputs["Geometry"], again.inputs["Curve"])
+    ng.links.new(again.outputs["Curve"], gout.inputs[0])
+    return ng
+
+
+def written(path):
+    """(strands, points) per groom in an exported file, sorted."""
+    if not path.exists():
+        return None
+    new = reimport(path)
+    found = sorted((len(o.data.curves), len(o.data.points)) for o in new)
+    for o in new:
+        bpy.data.objects.remove(o)
+    return found
+
+
+strands.modifiers.new("Shape", "NODES").node_group = shape_group()
+bpy.context.view_layer.update()
+shaped = OUT / "groom_shaped.abc"
+msg = said(lambda: bpy.ops.mfb.groom_export(filepath=str(shaped)))
+check("hair with a modifier is written as the modifier shapes it", msg == "" and written(shaped) == [(3, 12), (5, 60)],
+      (msg[-160:], written(shaped)))
+strands.hide_set(True)                                   # H, or the eye in the Outliner: still evaluated
+bpy.context.view_layer.update()
+hidden = OUT / "groom_hidden.abc"
+msg = said(lambda: bpy.ops.mfb.groom_export(filepath=str(hidden)))
+check("hidden with H: written as shown", msg == "" and written(hidden) == [(3, 12), (5, 60)],
+      (msg[-160:], written(hidden)))
+strands.hide_set(False)
+strands.hide_viewport = True                             # the monitor icon: not evaluated
+bpy.context.view_layer.update()
+off = OUT / "groom_disabled.abc"
+off.unlink(missing_ok=True)                              # of an earlier run
+msg = said(lambda: bpy.ops.mfb.groom_export(filepath=str(off)))
+check("disabled in viewports: Export Groom refuses, naming the hair and the switch, and writes no file",
+      "hair_strands" in msg and "Disable in Viewports" in msg and "Traceback" not in msg and not off.exists(),
+      (msg[-200:], written(off)))
+try:
+    gexport.export_grooms(bpy.context, gui.entries_from_settings(s), str(off), gui.options_from_settings(s))
+    msg = ""
+except ValueError as exc:
+    msg = str(exc)
+check("... and so does export_grooms for a script", "hair_strands" in msg and not off.exists(), msg[-200:])
+strands.hide_viewport = False
+aside = bpy.data.collections.new("Aside")
+bpy.context.scene.collection.children.link(aside)
+aside.objects.link(strands)
+bpy.context.scene.collection.objects.unlink(strands)
+bpy.context.view_layer.layer_collection.children["Aside"].exclude = True      # the collection's checkbox
+bpy.context.view_layer.update()
+out_abc = OUT / "groom_excluded.abc"
+out_abc.unlink(missing_ok=True)
+msg = said(lambda: bpy.ops.mfb.groom_export(filepath=str(out_abc)))
+check("in an excluded collection: Export Groom refuses, naming the hair and the collection's checkbox",
+      "hair_strands" in msg and "collection" in msg and "Traceback" not in msg and not out_abc.exists(), msg[-200:])
+bpy.context.view_layer.layer_collection.children["Aside"].exclude = False
+bpy.context.view_layer.layer_collection.children["Aside"].hide_viewport = True   # the collection's eye: evaluated
+bpy.context.view_layer.update()
+msg = said(lambda: bpy.ops.mfb.groom_export(filepath=str(out_abc)))
+check("in a collection hidden with the eye: written as shown", msg == "" and written(out_abc) == [(3, 12), (5, 60)],
+      (msg[-160:], written(out_abc)))
+bpy.context.view_layer.layer_collection.children["Aside"].hide_viewport = False
+bpy.context.view_layer.update()
+
+# --- hair deleted from the scene since Refresh: its row still holds the object, the file must not
+beard = make_hair("old_beard", roots[:4], 5, 0.00004, surface=scalp)
+bpy.ops.mfb.groom_refresh()
+next(it for it in s.items if it.obj == beard).group_id = 7
+check("a new hair is listed and ticked", sorted(e.obj.name for e in gui.entries_from_settings(s))
+      == ["hair_guides", "hair_strands", "old_beard"])
+for o in bpy.context.view_layer.objects:
+    o.select_set(o == beard)
+bpy.context.view_layer.objects.active = beard
+bpy.ops.object.delete()                                  # X in the viewport: the row keeps the object in the file
+check("deleted hair is in no scene, its row's object still in the file", "old_beard" in bpy.data.objects
+      and "old_beard" not in bpy.context.scene.objects)
+check("the rows to export leave out the deleted hair", sorted(e.obj.name for e in gui.entries_from_settings(s))
+      == ["hair_guides", "hair_strands"], [e.obj.name for e in gui.entries_from_settings(s)])
+deleted = OUT / "groom_deleted.abc"
+msg = said(lambda: bpy.ops.mfb.groom_export(filepath=str(deleted)))
+check("Export Groom doesn't write the deleted hair", msg == "" and written(deleted) == [(3, 12), (5, 60)],
+      (msg[-160:], written(deleted)))
+check("... and takes its row off the list", sorted(it.name for it in s.items) == ["hair_guides", "hair_strands"],
+      [it.name for it in s.items])
+
 print(f"\n{sum(results)}/{len(results)} checks passed")
 groom.unregister()

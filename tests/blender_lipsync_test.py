@@ -253,6 +253,40 @@ try:
     sc.frame_set(300 + 16 + 4)                           # AI from file frame 9 at 12 fps: 0.667 s, scene frame 316
     check("Switch File Rate: frames of a 12 fps file land at 24 fps", r == {"FINISHED"}
           and np.isclose(root["jawOpen"], ai[JAW], atol=1e-3), root["jawOpen"])
+
+    # --- a Shapes File edited by hand into something that can't be read: the panel's list (asked for on every
+    # redraw of the panel) and the operators say why, without a traceback
+    def said(op, **kw):
+        try:
+            return str(op(**kw))
+        except RuntimeError as exc:
+            return str(exc).strip()
+
+    good = LS.dump_table(tbl)
+    before = keys(arm, f'pose.bones["{rig.FACE_ROOT}"]["jawOpen"]')
+    for i, (label, raw, part) in enumerate((
+            ("saved as ANSI with an accented name",
+             good.replace('"Rhubarb"', '"Rhubarb fran\u00e7ais"').encode("cp1252"), "UTF-8"),
+            ("with a version that isn't a number", good.replace('"version": 1', '"version": "1.0"').encode(),
+             "version"),
+            ("with its sets written as a list", json.dumps({**json.loads(good), "sets": ["Rhubarb"]}).encode(),
+             '"sets"'))):
+        broken = out / f"broken_{i}.json"
+        broken.write_bytes(raw)
+        sc.mfb_lip_sync.shapes_file = str(broken)
+        try:
+            items = lipsync._shape_enum(sc.mfb_lip_sync, bpy.context)
+        except Exception as exc:
+            items = f"{type(exc).__name__}: {exc}"
+        check(f"a Shapes File {label}: the panel's list says it can't be read, and why", isinstance(items, list)
+              and len(items) == 1 and items[0][0] == "NONE" and part in items[0][2], items)
+        msg = said(bpy.ops.mfb.lip_sync_save_shapes, filepath=str(out / "copy.json"))
+        check("... Save Shapes File reports it and writes nothing", "Traceback" not in msg and part in msg
+              and not (out / "copy.json").exists(), msg.splitlines()[-1])
+        msg = said(bpy.ops.mfb.lip_sync_import, filepath=str(tsv), armature=arm.name, start_frame=300)
+        check("... Import Lip Sync reports it and keys nothing", "Traceback" not in msg and part in msg
+              and keys(arm, f'pose.bones["{rig.FACE_ROOT}"]["jawOpen"]') == before, msg.splitlines()[-1])
+    sc.mfb_lip_sync.shapes_file = ""
 except Exception:
     traceback.print_exc()
     results.append(False)

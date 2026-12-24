@@ -564,12 +564,19 @@ def restore(context, char: Character, version: H.Version, save_first: bool = Fal
     for a in char.armatures:                            # its meshes would be built from the DNA it was started with
         if game_lod.previewing(a):
             game_lod.stop(a)
-    saved = ""
+    saved = unsaved = ""
     if save_first:
-        saved = label(save(char, f"Before restoring {version.time or version.id}"))
-    # a part the version has as it is now keeps its file: it wasn't changed, and Keep My Edits must not think it was
+        # a DNA file of the character that is gone (deleted, or left behind when the project moved) is what a
+        # version is for: there is no state to save first, and the restore goes ahead and says so
+        gone = [role for role, part in char.parts.items() if not Path(part.path).is_file()]
+        if gone:
+            unsaved = f"the {' and '.join(gone)} DNA file of {char.name} is missing"
+        else:
+            saved = label(save(char, f"Before restoring {version.time or version.id}"))
+    # a part the version has as it is now keeps its file: it wasn't changed, and Keep My Edits must not think it was.
+    # A part whose file is gone gets the version's
     items = [(p.part.arm, p.part.kind, p.file) for p in plans
-             if p.part.kind is not None and not H.same_bytes(p.file, p.part.path)]
+             if p.part.kind is not None and not (Path(p.part.path).is_file() and H.same_bytes(p.file, p.part.path))]
     paths = pose_ui.copy_working_copies(items)
     journal, remove = _Journal(), []
     try:
@@ -598,6 +605,8 @@ def restore(context, char: Character, version: H.Version, save_first: bool = Fal
     done = f"Restored {label(version)}"
     if note:
         done += f"; {note}"
+    if unsaved:
+        return f"{done} (the state before it wasn't saved as a version: {unsaved})"
     return f"{done} (the state before it saved as {saved})" if saved else done
 
 
@@ -605,8 +614,15 @@ def _restore_layers(journal, plans, version: H.Version) -> tuple[list, str]:
     """Give the head's Edit Layers list what the version's head DNA holds (edit_layers.restore)."""
     for p in plans:
         if p.part.role == "head":
-            return edit_layers.restore(p.part.arm, journal, version.read_layers(), version.time,
-                                       lambda: _current_dna(p.part), p.dna)
+            def now(part=p.part):
+                try:
+                    return _current_dna(part)
+                except OSError as exc:      # its file is gone, and the DNA isn't in memory
+                    raise _Refused(f"The version was saved without its Edit Layers list, and the head DNA of "
+                                   f"{part.arm.name} ({part.path}) can't be read to work it out "
+                                   f"({exc.strerror or exc}): put the file back, or remove the layers from the "
+                                   f"list first") from exc
+            return edit_layers.restore(p.part.arm, journal, version.read_layers(), version.time, now, p.dna)
     return [], ""
 
 

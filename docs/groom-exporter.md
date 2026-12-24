@@ -33,7 +33,11 @@ To set the strands' width, colour, roughness and clumps before you export, use
    status bar says how many strands and grooms it wrote.
 
    Export Groom runs **Groom Check** first (below) and says in the status bar what it found. It
-   writes the file anyway, except for a group of guides only.
+   writes the file anyway, except for a group of guides only. Ticked hair that Blender doesn't
+   evaluate (**Disable in Viewports** is on, or its collection is unticked in the Outliner) stops
+   the export and the check, by name: it would be written without its modifiers. Hair hidden with
+   <kbd>H</kbd> or the eye icon is written as it shows. Hair you deleted since Refresh is taken
+   off the list and not written.
 
 **Save** and **Open** at the top store and reload all these settings as a preset.
 
@@ -224,6 +228,11 @@ each strand's three guides.
   apply those.
 - **"Not in this scene: …" after Open.** The preset names hair objects this scene doesn't have;
   the rest of the preset is still applied.
+- **"… is not a groom preset".** Open takes the .json files that **Save** writes. The message says
+  what is wrong with the file; nothing is set from it.
+- **"… isn't evaluated in the view layer" or "… isn't in the view layer".** A ticked hair has
+  **Disable in Viewports** on (the monitor icon in the Outliner), or sits in a collection that is
+  unticked there. Turn it on again, or untick the hair in the list.
 - **"… don't have the same faces on the same vertices".** Refit Groom works between heads (or
   bodies) of the same topology. A head reshaped with Neutral From Mesh, Any Topology included,
   keeps it; a mesh rebuilt by hand doesn't.

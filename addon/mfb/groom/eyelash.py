@@ -27,6 +27,7 @@ from .attach import PROP_REST_BY, need_rest, release_rest
 # On the lashes object: {"rig", "head", "hidden": [{"name", "hidden", "render"}]}, and "rest" (it turned the head's
 # Rest Position on) in files from before the head remembered that itself.
 PROP = "mfb_eyelashes"
+NOT_IN_LAYER = -1                   # a lash mesh's "hidden" while the view layer doesn't hold it: not known
 GROUP_NAME = "Eyelashes"
 NODE_GROUP = MOD_NAME = "MfB Eyelashes Follow"
 PROP_GROUP = "mfb_eyelashes_follow"     # on the node group: its version
@@ -268,27 +269,37 @@ def _curves_data(name: str, lashes: E.Lashes, head):
 
 def _hide_lash_meshes(arm, obj, hide: bool) -> int:
     """Hide the head's own lash meshes (remembering how they were on the lashes object), or show them as they were.
+    A lash mesh the view layer doesn't hold (its LOD's collection is unticked in the Outliner) can't be hidden or
+    shown there, and Blender raises an error when asked: it is only kept out of renders, and given back to them.
     Returns how many changed."""
+    layer = bpy.context.view_layer
     state = obj[PROP].to_dict()
     held = {h["name"]: h for h in state.get("hidden", [])}
     n = 0
     if hide:
-        for m in (o for o in arm.children if o.type == "MESH" and o.data.name.startswith("eyelashes_lod")):
-            if m.name not in held:
-                held[m.name] = {"name": m.name, "hidden": int(m.hide_get()), "render": int(m.hide_render)}
-            if not (m.hide_get() and m.hide_render):
-                m.hide_set(True)
+        meshes = [o for o in arm.children if o.type == "MESH" and o.data.name.startswith("eyelashes_lod")]
+        for m in meshes:
+            h = held.setdefault(m.name, {"name": m.name, "hidden": NOT_IN_LAYER, "render": int(m.hide_render)})
+            if h["hidden"] == NOT_IN_LAYER and layer.objects.get(m.name) == m:
+                h["hidden"] = int(m.hide_get())
+        state["hidden"] = list(held.values())
+        obj[PROP] = state                   # kept before a mesh is hidden: Remove shows again whatever was hidden
+        for m in meshes:
+            there = layer.objects.get(m.name) == m
+            if not ((not there or m.hide_get()) and m.hide_render):
+                if there:
+                    m.hide_set(True)
                 m.hide_render = True
                 n += 1
-    else:
-        for h in held.values():
-            m = bpy.data.objects.get(h["name"])
-            if m is not None:
+        return n
+    for h in held.values():
+        m = bpy.data.objects.get(h["name"])
+        if m is not None:
+            if h["hidden"] != NOT_IN_LAYER and layer.objects.get(m.name) == m:
                 m.hide_set(bool(h["hidden"]))
-                m.hide_render = bool(h["render"])
-                n += 1
-        held = {}
-    state["hidden"] = list(held.values())
+            m.hide_render = bool(h["render"])
+            n += 1
+    state["hidden"] = []
     obj[PROP] = state
     return n
 

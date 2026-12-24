@@ -158,6 +158,21 @@ def _style_items(self, context):
     return _library["items"]
 
 
+# The chosen style is kept as its file's path. Blender would keep an item's number, which here is the style's place
+# in the folder's list: a style added to the folder, or taken out of it, before the chosen one would make another
+# style the chosen one, on Refresh Styles or when the file is opened again.
+def _get_style(self) -> int:
+    paths = [e.path for e in library(self)]
+    chosen = self.get("style_path", "")
+    return paths.index(chosen) if chosen in paths else 0     # the first one, as long as the chosen one is not there
+
+
+def _set_style(self, value: int) -> None:
+    entries = library(self)
+    if 0 <= value < len(entries):
+        self["style_path"] = entries[value].path
+
+
 class MFB_StyleSettings(bpy.types.PropertyGroup):
     folder: StringProperty(name="Styles Folder", subtype="DIR_PATH", get=_get_folder, set=_set_folder,
                            update=_folder_update,
@@ -165,7 +180,8 @@ class MFB_StyleSettings(bpy.types.PropertyGroup):
                                        "folder. Remembered between sessions (Preferences)")
     filter: StringProperty(name="Filter", options={"TEXTEDIT_UPDATE"},
                            description="Show only styles whose name contains this text")
-    style: EnumProperty(name="Style", items=_style_items, description="The style to add")
+    style: EnumProperty(name="Style", items=_style_items, get=_get_style, set=_set_style,
+                        description="The style to add")
     fit_within_mm: FloatProperty(
         name="Fit Within (mm)", default=HS.FIT_WITHIN * 1000.0, min=0.0, max=FIT_MAX_MM,
         description="Hair this close to the skin keeps its height above the new head's skin, and the rest of the "

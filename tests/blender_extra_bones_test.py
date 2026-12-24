@@ -44,8 +44,27 @@ def run(op, **kw):
         return str(exc).strip()
 
 
+def said(r) -> str:
+    """The line of an operator's error that says what went wrong."""
+    lines = [line for line in str(r).splitlines() if line.strip() and not line.startswith("Location:")]
+    return lines[-1] if lines else ""
+
+
 def head(arm, name):
     return np.array(arm.data.bones[name].head_local)
+
+
+def weights_of(obj):
+    """Every weight of a mesh: (vertex, group, weight)."""
+    names = {g.index: g.name for g in obj.vertex_groups}
+    return sorted((v.index, names[g.group], round(g.weight, 6)) for v in obj.data.vertices for g in v.groups)
+
+
+def layer_of(layer, collection):
+    """The view layer's entry for a collection, or None."""
+    if layer.collection == collection:
+        return layer
+    return next((found for child in layer.children if (found := layer_of(child, collection)) is not None), None)
 
 
 try:
@@ -175,6 +194,33 @@ try:
     r = run(bpy.ops.mfb.bind_extra_bones, armature=arm.name, chain="no_such")
     check("binding to a chain the rig hasn't: refused", isinstance(r, str) and "no chain" in r, r)
     other.select_set(False)
+
+    # --- a mesh in Edit Mode can't take weights: refused before its old ones are removed
+    held = weights_of(tail_mesh)
+    bpy.ops.object.mode_set(mode="EDIT")
+    r = run(bpy.ops.mfb.bind_extra_bones, armature=arm.name, chain="tail")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    check("Bind to Extra Bones with the mesh in Edit Mode: refused without a traceback, its weights as they were",
+          isinstance(r, str) and "Traceback" not in r and weights_of(tail_mesh) == held,
+          f"{said(r)}; {len(weights_of(tail_mesh))} of {len(held)} weights left")
+    if weights_of(tail_mesh) != held:                    # as it was, for what follows
+        run(bpy.ops.mfb.bind_extra_bones, armature=arm.name, chain="tail")
+    bpy.ops.object.mode_set(mode="EDIT")
+    ctx.view_layer.objects.active = other                # the mesh stays in Edit Mode, and isn't the active object
+    try:
+        XB.bind_chain(arm, "tail", [tail_mesh])
+        r = "bound"
+    except XB.Refused as exc:
+        r = f"Refused: {exc}"
+    except Exception as exc:
+        r = f"{type(exc).__name__}: {exc}"
+    ctx.view_layer.objects.active = tail_mesh
+    bpy.ops.object.mode_set(mode="OBJECT")
+    check("... and in Edit Mode while another object is active: refused, saying so, its weights as they were",
+          r.startswith("Refused") and "Edit Mode" in r and weights_of(tail_mesh) == held,
+          f"{r}; {len(weights_of(tail_mesh))} of {len(held)} weights left")
+    if weights_of(tail_mesh) != held:
+        run(bpy.ops.mfb.bind_extra_bones, armature=arm.name, chain="tail")
 
     # --- drive an ear by an expression
     arm[rig.PROP_DRIVE] = "RAW"
@@ -308,6 +354,57 @@ try:
     XU._put_bones(arm, journal)
     check("... and undo puts them back", np.allclose(head(arm, "tail_01"), tail0, atol=1e-5)
           and np.allclose(head(arm, "pelvis"), pel0, atol=1e-5))
+
+    # --- a rig that can't enter Edit Mode, or a bound mesh in Edit Mode: refused before anything changes
+    arm.pose.bones["tail_02"].keyframe_insert("rotation_euler", frame=1)
+
+    def tail_state():
+        ad = arm.animation_data
+        curves = rig.slot_fcurves(ad.action, getattr(ad, "action_slot", None)) if ad and ad.action else None
+        return (weights_of(tail_mesh), [n for n in tail if n in arm.data.bones],
+                sorted((fc.data_path, fc.array_index) for fc in curves or () if "tail_" in fc.data_path),
+                len(arm.data.bones))
+
+    def refused_whole(r, *words):
+        return (isinstance(r, str) and "Traceback" not in r and all(w in r for w in words)
+                and tail_state() == held), f"{said(r)}; keys {len(tail_state()[2])} of {len(held[2])}, " \
+            f"the mesh's weights {'as they were' if tail_state()[0] == held[0] else 'changed'}"
+
+    held = tail_state()
+    select = (tail_mesh.select_get(), ctx.view_layer.objects.active)
+    arm.hide_viewport = True
+    r = run(bpy.ops.mfb.remove_extra_bones, armature=arm.name, chain="tail")
+    check("Remove Bones with the rig disabled in viewports: refused, the weights, keys and bones as they were",
+          len(held[2]) == 3 and refused_whole(r, "viewports")[0], refused_whole(r, "viewports")[1])
+    held = tail_state()
+    r = run(bpy.ops.mfb.add_extra_bones, armature=arm.name, preset="CUSTOM", chain_name="spike", parent="head")
+    check("Add Bones on it: refused, saying why, the active object as it was",
+          refused_whole(r, "viewports")[0] and ctx.view_layer.objects.active == select[1],
+          refused_whole(r, "viewports")[1])
+    arm.hide_viewport = False
+    entry = layer_of(ctx.view_layer.layer_collection, arm.users_collection[0])
+    if entry is not None and entry != ctx.view_layer.layer_collection:
+        entry.exclude = True
+        held = tail_state()
+        r = run(bpy.ops.mfb.remove_extra_bones, armature=arm.name, chain="tail")
+        check("... with the rig's collection excluded from the view layer: refused, all as it was",
+              refused_whole(r, "view layer")[0], refused_whole(r, "view layer")[1])
+        held = tail_state()
+        r = run(bpy.ops.mfb.add_extra_bones, armature=arm.name, preset="CUSTOM", chain_name="spike", parent="head")
+        check("... and Add Bones", refused_whole(r, "view layer")[0], refused_whole(r, "view layer")[1])
+        entry.exclude = False
+        ctx.view_layer.update()
+    else:
+        check("the rig is in a collection of its own, to exclude", False, arm.users_collection[0].name)
+    for o in ctx.view_layer.objects:
+        o.select_set(o == tail_mesh)
+    ctx.view_layer.objects.active = tail_mesh
+    held = tail_state()
+    bpy.ops.object.mode_set(mode="EDIT")
+    r = run(bpy.ops.mfb.remove_extra_bones, armature=arm.name, chain="tail")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    check("... with a mesh bound to the chain in Edit Mode: refused, all as it was",
+          refused_whole(r, "Edit Mode")[0], refused_whole(r, "Edit Mode")[1])
 
     # --- remove
     bones, meshes = XB.remove_chain(arm, "tail")

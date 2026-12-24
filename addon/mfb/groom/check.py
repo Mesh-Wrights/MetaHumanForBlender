@@ -4,7 +4,9 @@ Check, in the Groom Exporter, reads the ticked hair as the export would (as it s
 strand, and at rest where it moves with the skin, with the export's settings) and lists one line per check: an error,
 a warning or fine (core/groom_check.py holds the rules, the messages, and which limits are Unreal's and which are our
 advice). Select selects what a line is about: the hair
-objects, and in Curves Sculpt Mode the strands it found.
+objects, and in Curves Sculpt Mode the strands it found. Hair the view layer doesn't evaluate (disabled in viewports,
+or in an excluded collection) would be read without its modifiers: Check refuses it by name, as Export Groom does
+(export.not_evaluated). A row whose hair was deleted since Refresh is taken off the list, not checked.
 
 The skin: a hair's roots are measured against its Surface (the mesh it grows from), or without one against the
 character's LOD 0 head and body. How deep strands go under the skin is measured against the character's LOD 0 head
@@ -207,10 +209,18 @@ class _Measure:
 # --------------------------------------------------------------------------- the check
 
 
+class Refused(Exception):
+    """Nothing was checked; the message says why and what to do."""
+
+
 def run(context, entries, opts, limits: G.Limits) -> list[G.Line]:
     """One line per check, for the export of `entries` (export.GroomEntry) with options `opts` (export.ExportOptions).
     Every strand counts, whatever share the viewport shows, and hair that moves with the skin is measured at rest
-    against the skin at rest, as it is exported."""
+    against the skin at rest, as it is exported. Raises Refused for hair the export refuses to read: the view layer
+    doesn't evaluate it, so it would be measured without its modifiers."""
+    why = gexport.not_evaluated(context, entries)
+    if why:
+        raise Refused(why)
     moving = {e.obj.name for e in entries if gexport.follows_skin([e.obj])}
     with gexport.as_made([e.obj for e in entries]):
         return _run(context, entries, opts, limits, moving)
@@ -328,6 +338,8 @@ def at_export(context, entries, opts) -> str:
     try:
         lines = run(context, entries, opts, limits_of(context.scene.mfb_groom_check))
         store(context, lines, True)
+    except Refused:                         # hair the export refuses too: it says so itself, in the same words
+        return ""
     except Exception as exc:
         return f"Groom Check couldn't run ({type(exc).__name__}: {exc})"
     found = U.summary(lines)
@@ -388,12 +400,21 @@ class MFB_OT_groom_check(bpy.types.Operator):
     bl_options = {"REGISTER"}
 
     def execute(self, context):
+        from . import ui
+        s = context.scene.mfb_groom
+        if not s.items:
+            ui.refresh(context)
+        gone = ui.drop_gone(s)                  # hair deleted since Refresh: not exported, so not checked
         try:
             found = U.summary(check(context))
+        except Refused as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
         except Exception as exc:
             self.report({"ERROR"}, f"Groom Check couldn't run ({type(exc).__name__}: {exc})")
             return {"CANCELLED"}
-        self.report({"WARNING"} if found else {"INFO"}, f"Groom Check: {found or 'no problems found'}")
+        self.report({"WARNING"} if found or gone else {"INFO"},
+                    f"Groom Check: {found or 'no problems found'}" + (f". {ui.gone_note(gone)}" if gone else ""))
         return {"FINISHED"}
 
 

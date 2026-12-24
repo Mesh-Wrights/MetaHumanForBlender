@@ -9,9 +9,10 @@ The file: a header line, then one line per sample:
 
 The timecode is hours:minutes:seconds:frame.subframe, the subframe a fraction of a frame. The file doesn't say its
 timecode rate (60 in the published takes we read, 30 samples a second on it, every other frame), so it is taken from
-the highest frame number in the file unless given. Samples come at 30 or 60 a second, and a dropped one leaves a gap
-in the timecode. BlendShapeCount is 61: the 52 ARKit values, then the head's and the eyes' yaw, pitch and roll, in
-radians (the eye angles of those takes reach about 0.6, as eyes turn about 35 degrees).
+the highest frame number in the file unless given (a take that stays within one second doesn't show it: 60 is
+assumed, and the take says so). Samples come at 30 or 60 a second, and a dropped one leaves a gap in the timecode.
+BlendShapeCount is 61: the 52 ARKit values, then the head's and the eyes' yaw, pitch and roll, in radians (the eye
+angles of those takes reach about 0.6, as eyes turn about 35 degrees).
 
 MAPPING, from the ARKit names to the MetaHuman raw controls, is our own table, made by reading what each ARKit shape
 does (Apple's ARFaceAnchor.BlendShapeLocation descriptions) beside what each MetaHuman control does on the face
@@ -21,7 +22,6 @@ file of the same shape (see dump_mapping / load_mapping) replaces it for one imp
 from __future__ import annotations
 
 import csv
-import io
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,6 +44,7 @@ EYE_ANGLE_NAMES = ("LeftEyeYaw", "LeftEyePitch", "LeftEyeRoll", "RightEyeYaw", "
 COLUMNS = ARKIT_NAMES + HEAD_NAMES + EYE_ANGLE_NAMES
 
 TIMECODE_RATES = (24, 25, 30, 50, 60)       # the rate guessed: the lowest of these above the file's highest frame
+ASSUMED_RATE = 60                           # the rate taken for a take that doesn't show its own: the app's usual one
 GAP = 1.5                                   # a step this many times the usual one has dropped samples
 
 
@@ -159,6 +160,7 @@ class Take:
     longest_gap: float = 0.0                # seconds
     skipped: int = 0                        # lines that couldn't be read (too short, not numbers)
     reordered: int = 0                      # lines out of time order, or at a time read already (the first stays)
+    rate_assumed: bool = False              # the timecode rate is ASSUMED_RATE: the take doesn't show its own
     missing: list = field(default_factory=list)    # ARKit names the file has no column for (read as 0)
 
     @property
@@ -190,9 +192,25 @@ def guess_timecode_rate(highest_frame: int) -> int:
                         f"choose the Timecode Rate")
 
 
+def _rows(text: str) -> list:
+    """The file's lines as lists of fields, blank lines left out. Each line is read on its own: no field of a take
+    runs over lines, so a stray quote (a file edited by hand, or cut by a sync tool) spoils its own line and not the
+    lines after it. None stands for a line the csv module refuses (a field longer than its limit)."""
+    rows = []
+    for line in text.splitlines():
+        try:
+            row = next(csv.reader([line]), [])
+        except csv.Error:
+            rows.append(None)
+            continue
+        if any(c.strip() for c in row):
+            rows.append(row)
+    return rows
+
+
 def read_take(source, timecode_rate: int = 0) -> Take:
-    """Read a Live Link Face CSV file (a path, or its text). `timecode_rate` 0 guesses it from the frame numbers.
-    Raises LiveLinkError when it isn't such a file."""
+    """Read a Live Link Face CSV file (a path, or its text). `timecode_rate` 0 guesses it from the frame numbers
+    (Take.rate_assumed says when they can't tell). Raises LiveLinkError when it isn't such a file."""
     if isinstance(source, (str, Path)) and not (isinstance(source, str) and "\n" in source):
         try:
             text = Path(source).read_text(encoding="utf-8-sig")
@@ -200,8 +218,8 @@ def read_take(source, timecode_rate: int = 0) -> Take:
             raise LiveLinkError(f"Can't read {Path(source).name}: {exc}") from exc
     else:
         text = str(source).lstrip("\ufeff")
-    rows = [r for r in csv.reader(io.StringIO(text)) if any(c.strip() for c in r)]
-    if not rows or rows[0][0].strip().lower() != "timecode":
+    rows = _rows(text)
+    if not rows or rows[0] is None or rows[0][0].strip().lower() != "timecode":
         raise LiveLinkError("Not a Live Link Face recording: its first line doesn't start with Timecode. Choose the "
                             ".csv file of a take (Live Link Face > takes > the take's folder)")
     header = [c.strip().lower() for c in rows[0]]
@@ -214,6 +232,9 @@ def read_take(source, timecode_rate: int = 0) -> Take:
     face = [j for j, n in enumerate(where) if n in ARKIT_NAMES]
     texts, stamps, samples, skipped = [], [], [], 0
     for r in rows[1:]:
+        if r is None:
+            skipped += 1
+            continue
         try:
             stamp = parse_timecode(r[0])
             sample = [float(r[i]) if i < len(r) and r[i].strip() else np.nan for i in columns]
@@ -231,6 +252,12 @@ def read_take(source, timecode_rate: int = 0) -> Take:
     data = np.nan_to_num(np.asarray(samples, np.float64), nan=0.0)
     highest = max(s[3] for s in stamps)
     rate = timecode_rate or guess_timecode_rate(highest)
+    # the highest frame number is a second's last (or near it) only in a take that goes from one second into the
+    # next. One that stays within a second shows just that its rate is above its highest frame: 20 samples of a
+    # 60 fps timecode would be read as 24 fps and play 2.5 times too slowly
+    assumed = not timecode_rate and rate < ASSUMED_RATE and len({s[:3] for s in stamps}) == 1
+    if assumed:
+        rate = ASSUMED_RATE
     if highest >= rate:
         raise LiveLinkError(f"Its timecode counts frames up to {highest}, more than a {rate} fps timecode has: "
                             f"choose another Timecode Rate, or Auto")
@@ -255,7 +282,8 @@ def read_take(source, timecode_rate: int = 0) -> Take:
     return Take(times=times, values=values, timecode_rate=rate, start=texts[int(order[0])], sample_rate=1.0 / step,
                 dropped=int(np.sum(np.round(steps[big] / step) - 1)), gaps=int(big.sum()),
                 longest_gap=float(steps[big].max()) if big.any() else 0.0, skipped=skipped,
-                reordered=back + int((~keep).sum()), missing=[n for n in ARKIT_NAMES if n not in where])
+                reordered=back + int((~keep).sum()), rate_assumed=assumed,
+                missing=[n for n in ARKIT_NAMES if n not in where])
 
 
 # --------------------------------------------------------------------------- to the scene's frames

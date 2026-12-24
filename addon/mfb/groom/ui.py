@@ -167,9 +167,33 @@ class MFB_OT_groom_toggle_guides(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def _in_scene(s: MFB_GroomSettings, obj) -> bool:
+    """Whether a row's hair is still in the list's scene. Hair deleted since Refresh is not, and yet its row has the
+    object: the row itself keeps it in the file, through a save too."""
+    return obj is not None and s.id_data.objects.get(obj.name) == obj
+
+
+def drop_gone(s: MFB_GroomSettings) -> list[str]:
+    """Take the rows off the list whose hair is no longer in the scene. Returns the names of the ticked ones: what
+    Export Groom would have written."""
+    gone = [i for i, it in enumerate(s.items) if not _in_scene(s, it.obj)]
+    names = [s.items[i].obj.name if s.items[i].obj else s.items[i].name for i in gone if s.items[i].include]
+    for i in reversed(gone):
+        s.items.remove(i)
+    s.index = min(s.index, max(len(s.items) - 1, 0))
+    return names
+
+
+def gone_note(names: list[str]) -> str:
+    """What to tell the user about the ticked rows drop_gone took off the list."""
+    return (f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} no longer in this scene: taken off the "
+            f"Groom Exporter's list")
+
+
 def entries_from_settings(s: MFB_GroomSettings) -> list[gexport.GroomEntry]:
+    """The ticked rows, as Export Groom and Groom Check take them: of hair that is in the scene (_in_scene)."""
     return [gexport.GroomEntry(it.obj, it.group_id, it.group_name, it.guides)
-            for it in s.items if it.include and it.obj is not None]
+            for it in s.items if it.include and _in_scene(s, it.obj)]
 
 
 def options_from_settings(s: MFB_GroomSettings) -> gexport.ExportOptions:
@@ -194,6 +218,9 @@ class MFB_OT_groom_export(bpy.types.Operator, ExportHelper):
         s = _settings(context)
         if not s.items:
             refresh(context)
+        gone = drop_gone(s)                         # hair deleted since Refresh: not written
+        if gone:
+            self.report({"WARNING"}, gone_note(gone))
         s.filepath = self.filepath
         entries, opts = entries_from_settings(s), options_from_settings(s)
         found = gcheck.at_export(context, entries, opts) if entries else ""
@@ -236,9 +263,14 @@ class MFB_OT_groom_preset_load(bpy.types.Operator, ImportHelper):
 
     def execute(self, context):
         s = _settings(context)
+        try:
+            preset = presets.read_preset(s, self.filepath)       # the whole file first: a refusal sets nothing
+        except presets.PresetError as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
         if not s.items:
             refresh(context)
-        matched, missing = presets.load_preset(s, self.filepath, context.scene.objects)
+        matched, missing = presets.apply_preset(s, preset, context.scene.objects)
         if missing:
             self.report({"WARNING"}, f"Not in this scene: {', '.join(missing)}")
         self.report({"INFO"}, f"Applied preset to {matched} hair objects")

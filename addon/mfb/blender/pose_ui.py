@@ -202,16 +202,40 @@ def new_dna_path(stem: str, tag: str) -> Path:
         path = folder / f"{stem}_{tag}_{n}.dna"
 
 
-def commit(context, message: str, also=()) -> None:
+def commit(context, message: str, also=(), item=None) -> None:
     """Write the working copy, refresh the live rig and the lists. `also`: other (armature, kind) whose working DNA
-    the same edit changed, written with it, all or none."""
+    the same edit changed, written with it, all or none. `item`: the (armature, kind) the edit is of, when that is
+    not the rig the Pose Editor shows (it holds another one at a pose: see holds_another)."""
     st = _state(context)
-    arm = _arm(context)
-    if _ends_preview(arm, st.kind):         # the preview runs the DNA as it was when it started
-        _end_game_preview(context, arm, f"the {st.kind}'s DNA changed")
-    _write_working_copies([*also, (arm, st.kind)])
+    arm, kind = item or (_arm(context), st.kind)
+    if _ends_preview(arm, kind):            # the preview runs the DNA as it was when it started
+        _end_game_preview(context, arm, f"the {kind}'s DNA changed")
+    _write_working_copies([*also, (arm, kind)])
     refresh_lists(context)
+    heads = [a for a, k in (*also, (arm, kind)) if k == "head"]
+    if heads and getattr(context.scene, "mfb_expr", None) is not None:
+        from . import expression_ui             # it imports this module
+        expression_ui.dna_edited(context, heads)    # a head's edit can number its correctives' controls anew
     log(context, "INFO", message)
+
+
+def holds_another(context, arm, kind) -> bool:
+    """Whether the Pose Editor has a pose open (Edit Selected, not yet Finish Editing) on another rig than the `kind`
+    of `arm`. Making it show this one then would leave that rig held and its pose half edited, with Update and Finish
+    Editing on a rig that isn't at the pose."""
+    st, shown = _state(context), _arm(context)
+    return bool(st.editing and shown is not None and shown.get(rig.PROP_EDITING) == st.kind
+                and (shown != arm or st.kind != kind))
+
+
+def original_dna(arm, kind):
+    """(the DNA the `kind` of `arm` was assembled from, ""), read from its file: the one in use until the first edit,
+    the one recorded then. Or (None, why) when that file can't be read: moved, renamed or deleted since, or damaged."""
+    path = bpy.path.abspath(arm.get(ORIGINAL_PROP.format(kind=kind)) or arm[KIND_PROP[kind]])
+    try:
+        return read_dna(path), ""
+    except (OSError, ValueError):
+        return None, f"Can't read the {kind} DNA {arm.name} was assembled from: put the original file back at {path}"
 
 
 def _temporary(path: Path, suffix: str) -> Path:
@@ -568,9 +592,19 @@ class MFB_OT_pose_finish(_PoseOp):
 
     def execute(self, context):
         st, arm, _ = self.ctx(context)
-        if rig.PROP_EDITING in arm:
-            del arm[rig.PROP_EDITING]
+        # every rig that is held, not only the one shown now: another armature or rig may have been picked since Edit
+        # Selected (or the held armature duplicated), and nothing else lets a held rig run again
+        held = [o for o in bpy.data.objects
+                if o.type == "ARMATURE" and o.library is None and o != arm and rig.PROP_EDITING in o]
+        for o in (arm, *held):
+            if rig.PROP_EDITING in o:
+                del o[rig.PROP_EDITING]
         st.editing = False
+        for o in held:
+            try:
+                rig.update_rig(o, force=True)
+            except rig.RigUpdateError as exc:       # its DNA file is gone, say: the others still go on
+                log(context, "WARNING", f"{o.name} is no longer held, but its rig doesn't run: {exc}")
         rig.update_rig(arm, force=True)
         return {"FINISHED"}
 
@@ -915,6 +949,9 @@ class MFB_OT_pose_find_replace(_PoseOp):
 
     def execute(self, context):
         st, arm, dna = self.ctx(context)
+        if not st.search:                           # nothing to search for is found between every two letters
+            self.report({"ERROR"}, "Search For is empty: type the text to replace in the names first")
+            return {"CANCELLED"}
         try:
             n = E.find_replace(dna, st.search, st.replace, regex=st.use_regex)
         except Exception as exc:
@@ -935,8 +972,11 @@ class MFB_OT_pose_validate(_PoseOp):
         if self.target == "RIGLOGIC":
             msgs = E.validate_riglogic(dna)
         else:
-            original = arm.get(ORIGINAL_PROP.format(kind=st.kind), arm[KIND_PROP[st.kind]])
-            msgs = E.validate_against_reference(dna, read_dna(original))
+            original, why = original_dna(arm, st.kind)
+            if original is None:
+                self.report({"ERROR"}, why)
+                return {"CANCELLED"}
+            msgs = E.validate_against_reference(dna, original)
         for m in msgs:
             log(context, m.level, m.text)
         errors = sum(m.level == "ERROR" for m in msgs)
@@ -961,7 +1001,16 @@ class MFB_OT_pose_export(_PoseOp):
         out = copy.copy(dna)                        # the meshes written below are this export's own, not the
         out.meshes = list(dna.meshes)               # working DNA's: a Basis edit stays pending for Apply Neutral
         if st.selected_only:
-            out = _selected_solver_on_original(arm, st, dna)
+            original, why = original_dna(arm, st.kind)
+            name = dna.rbf.solvers[st.solver_index].name
+            n = _correctives_reading(original, name) if original is not None else 0
+            if n:
+                why = (f"The poses of {name} drive {n} correctives of the face, which an export of this solver alone "
+                       f"would leave out: turn off Selected Solver Only to export every solver")
+            if why:
+                self.report({"ERROR"}, why)
+                return {"CANCELLED"}
+            out = _selected_solver_on_original(st, dna, original)
         if self.geometry:                           # the character's own meshes, shown and selected as before it
             _end_game_preview(context, arm, "the character's own meshes are written")
             n = export_geometry(context, arm, out, selected_only=self.selected_geometry)
@@ -972,8 +1021,21 @@ class MFB_OT_pose_export(_PoseOp):
         return {"FINISHED"}
 
 
-def _selected_solver_on_original(arm, st, dna):
-    original = read_dna(arm.get(ORIGINAL_PROP.format(kind=st.kind), arm[KIND_PROP[st.kind]]))
+def _correctives_reading(dna, name: str) -> int:
+    """How many correctives (PSD) of `dna` read a control that a pose of its solver `name` drives: 0 for a body's
+    solvers, and when it has no such solver. A head's neck solver has them ("the head turned and the throat
+    stretched"). Taking that solver out takes them out as a whole (E.remove_controls), and its poses put back get
+    controls no corrective reads."""
+    E.ensure_rbf_layers(dna)
+    solver = next((s for s in dna.rbf.solvers if s.name == name), None)
+    if solver is None:
+        return 0
+    controls = {int(c) for p in solver.pose_indices for c in dna.rbf_ext.poses[int(p)].output_control_indices}
+    b = dna.behavior
+    return len({int(r) for r, c in zip(b.psd_rows, b.psd_columns) if int(c) in controls})
+
+
+def _selected_solver_on_original(st, dna, original):
     E.ensure_rbf_layers(original)
     name = dna.rbf.solvers[st.solver_index].name
     if name in [s.name for s in original.rbf.solvers]:

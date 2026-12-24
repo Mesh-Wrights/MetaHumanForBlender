@@ -69,6 +69,9 @@ is, not mirrored. The status line says how many joints were copied.
   [Neutral Pose](neutral-pose.md) tab and click **Apply Neutral** first.
 - **"No expression named '…'".** The name in **Copy Joints To** doesn't match an expression in the
   list exactly; check the spelling and the capitals.
+- **"Can't read the DNA … was assembled from …: put the original file back at …".** Run Joints
+  Matching compares the face with the DNA file you assembled, and that file was moved, renamed or
+  deleted. Put it back at the path in the message.
 - **Copy gives a Python error.** The list is empty: click the refresh button next to the rig picker
   and pick a source expression.
 

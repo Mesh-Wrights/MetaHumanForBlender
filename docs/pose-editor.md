@@ -37,6 +37,9 @@ Save your .blend file first: your edits go into a working copy of the DNA next t
 - **Solvers:** **New** (select the driver bones in Pose Mode first) and **Delete**. Set the
   driver and driven joints, change the solver settings, and **click Apply Settings before you
   pick another solver or pose**: picking one reloads the settings and drops unapplied changes.
+- **On a head,** the neck solver's poses also switch combination shapes of the face on (the head
+  turned and the throat stretched, say). Deleting that solver, or the last pose that drives one
+  of its controls, removes those combination shapes with it.
 
 ## Twist and swing joints
 
@@ -61,7 +64,8 @@ sculpt: see [Hand Corrective Poses](hand-corrective-poses.md).
 - **Log:** filter by **Errors**, **Warnings** and **Info**; **Copy Selected Message** and
   **Clear**.
 - **Export DNA** writes all solvers to the **Export DNA** path, **With Geometry** also writes the
-  mesh shapes, and **Selected Solver Only** exports just the selected solver's edits.
+  mesh shapes, and **Selected Solver Only** exports just the selected solver's edits, on top of
+  the DNA the character was assembled from.
 - **Upgrade DNA File** converts an older DNA file to version 2.5 (`<name>_v25.dna`).
 
 Each edit goes into a working copy of its own next to the .blend file (`<name>_edit.dna`, then
@@ -82,3 +86,11 @@ Each edit goes into a working copy of its own next to the .blend file (`<name>_e
 - **"… has no left/right marker to mirror".** Mirror needs `_l`/`_r`, `_L`/`_R`, `left` or
   `right` in the pose name.
 - **"Set the Export DNA path first".** Fill in **Export DNA** under *Tools, Checks and Export*.
+- **"Search For is empty …".** **Replace Names** needs the text to look for: type it in
+  **Search For**.
+- **"Can't read the … DNA … was assembled from: put the original file back at …".** **Validate
+  for MetaHuman Creator** and **Selected Solver Only** read the DNA file the character was
+  assembled from, and it was moved, renamed or deleted. Put it back at the path in the message.
+- **"The poses of … drive … correctives of the face …".** The face's neck solver can't be exported
+  with **Selected Solver Only**: combination shapes of the face read its poses, and would be left
+  out of the file. Turn **Selected Solver Only** off and export every solver.

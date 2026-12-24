@@ -379,8 +379,9 @@ Blender, bring the animation onto the character, fix it, and export it back.
 3. **Click OK.** The status bar says how many bones and face curves were keyed.
    - **Face:** each curve becomes keys on the face's raw attribute of that control, one per frame,
      and the face rig switches to **Raw Attributes**, as Unreal's RigLogic reads them. A control the
-     file doesn't have, and that has no keys, goes to neutral. A file at another frame rate is resampled
-     to the scene's frames.
+     file doesn't have, and that has no keys, goes to neutral. If the import before this one keyed it,
+     those keys are removed (the status bar says from how many controls); keys you made yourself stay.
+     A file at another frame rate is resampled to the scene's frames.
    - **Body:** each bone with a bone of the same name in the file gets location and rotation keys on
      every frame. The file can be in other units and axes: it is fitted onto the rig by the joints'
      rest positions. Joints the rigs drive (twist and corrective joints, the face's joints) aren't
@@ -388,7 +389,8 @@ Blender, bring the animation onto the character, fix it, and export it back.
      plays at the same speed, and the scene keeps its own rate.
    - On a character with two skeletons (assembled with **Combine Skeletons** off), the face goes on the
      head's and the body on the body's, whichever you pick as **Rig**.
-   - The keys of the channels it keys are replaced; other keys stay. If the armature is also moved in
+   - The keys of the channels it keys are replaced; other keys stay, except those an earlier import
+     gave face controls that this file doesn't have. If the armature is also moved in
      Object Mode, that movement and the file's add up: a warning says so. Clear the object's own keys if the
      file holds the movement, as one exported from this character does.
 4. **Fix the animation:** change the keys in the Graph Editor or the Dope Sheet. For the face, the
@@ -467,9 +469,10 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
 - **"Can't read …'s head DNA …" or "Can't read … body DNA …".** The DNA file the character was
   assembled from, or the copy the editors made, was moved or deleted. Put it back where the message
   says, or assemble the character again. Nothing was written.
-- **"Can't read the DNA that names …'s morph targets".** The DNA file a face mesh was built from is
-  gone: without it, its morph targets wouldn't have the names Unreal's RigLogic looks for. Put it back,
-  or assemble the character again. Nothing was written.
+- **"Can't read the DNA that names …'s morph targets".** The DNA file a mesh takes the names from (the
+  character's head or body DNA as it is now, with your edits; for a mesh of neither, the file it was built
+  from) is gone: without it, its morph targets wouldn't have the names Unreal's RigLogic looks for. Put it
+  back, or assemble the character again. Nothing was written.
 - **"No face curves written: … has no head".** The character has no head DNA: it was assembled from
   a body alone, or with **Combine Skeletons** off and the body rig was exported. Turn **Face Animation
   Curves** off to export without them.

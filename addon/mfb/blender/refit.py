@@ -14,7 +14,10 @@ number on To's, since Blender can cut a quad of each along another diagonal.
 The copies are bound to To's rig: with the weights of the skin the fit used, placed by To's rig as it stands, as Bind
 to Body gives them (bind.bind_meshes), or with Keep Weights, the garments' own, for which To's rig must deform with
 the same joints as From's. A piece bound with Bind to Garment and refit with its garment follows the garment's copy:
-bound to it again, or with Keep Weights, keeping its own weights. A copy's modifiers and drivers that read From's rig,
+bound to it again, or with Keep Weights, keeping its own weights. A ring fitted with Ring Fit is weighted to one joint
+and never bends: its copy keeps its shape and is fitted on the same finger of To, as Fit Ring does, with the options it
+was fitted with and a record of its own (`_ring_plan`). Nails made with Make Nails are left out: they are made for
+each body. A copy's modifiers and drivers that read From's rig,
 body or head read To's, and its modifiers' distances are in To's units (`_Carried`); the settings a modifier holds (a
 Cloth's collisions) are read too, and a collection there that holds one of From's objects is refused. The garments themselves don't change. Everything is checked and worked out before anything is
 made, and what was made is taken back if anything fails, so a refusal makes nothing.
@@ -31,7 +34,7 @@ from . import meshio as MIO
 from ..core import bind as B
 from ..core import refit as R
 from ..dna.reader import read_dna
-from . import bind, garment, penetration, rig
+from . import bind, garment, nail_maker, penetration, rig, rings
 from .build import PROP_DNA_PATH, PROP_MESH_INDEX, same_corners
 from .fit_report import not_shown
 
@@ -200,6 +203,9 @@ def _joint_groups(obj, names) -> set[str]:
 
 def _check(context, obj, src, dst, keep_weights: bool, rigs) -> None:
     """Refuse a garment that can't be refit from `src` to `dst` as it is."""
+    if nail_maker.PROP in obj:                       # each nail on its own joint: the skin's weights would bend them
+        raise Refused(f"{obj.name} were made with Make Nails, for the body of {src.name}: make the nails of "
+                      f"{dst.name} with Make Nails")
     owner = bound_rig(obj, rigs)
     if owner is not None and owner != src:
         raise Refused(f"{obj.name} is bound to {owner.name}, not {src.name}: refit it from {owner.name}, or bind it to "
@@ -268,6 +274,40 @@ def shape_count(obj) -> int:
     return len(keys.key_blocks) if keys else 1
 
 
+def _copy(obj, name: str, made: list):
+    """A copy of `obj` named `name`, with a mesh of its own, in the collections of `obj`. The report's colours of
+    `obj` are left out. The copy is put in `made` as soon as it exists, for the caller to take it back if anything
+    fails."""
+    copy = obj.copy()
+    made.append(copy)
+    copy.data = obj.data.copy()
+    copy.name = copy.data.name = name
+    for coll in obj.users_collection:
+        coll.objects.link(copy)
+    penetration._unpaint(copy)
+    return copy
+
+
+def _ring_plan(context, dst, worn: list):
+    """The rings among the garments (`worn`, fitted with Ring Fit) worked out on `dst`'s fingers as Fit Ring does
+    (rings.Plan, which changes nothing until it is written): each with the options it was fitted with, those fitted
+    together side by side again, as a stack of `dst`'s own. None without rings. Raises Refused."""
+    if not worn:
+        return None
+    stacks: dict = {}
+    for obj in worn:
+        link = rings._link(obj)
+        stacks.setdefault((link.get("rig"), int(link.get("stack", 0))), []).append(obj)
+    plan, first = rings.Plan(context), rings._next_stack(context.scene)
+    try:
+        for i, together in enumerate(stacks.values()):
+            together.sort(key=lambda o: (int(rings._link(o).get("order", 0)), o.name))
+            plan.add_as_fitted(dst, together, first + i)
+    except rings.Refused as e:
+        raise Refused(str(e)) from None
+    return plan
+
+
 class Planned:
     """One garment worked out: where its vertices go, for its mesh and for each of its shape keys, in the copy's own
     space (`shapes`, the Basis or the mesh first), the copy's transform in To's rig space (`placed`), and each edge's
@@ -327,14 +367,7 @@ class Planned:
         garment, parented to `dst` with its whole transform from it (a non-uniform scale of the rig shears it, which
         no location, rotation and scale can). The report's colours of the garment are left out. The copy is put in
         `made` as soon as it exists, for the caller to take it back if anything fails."""
-        obj = self.obj
-        copy = obj.copy()
-        made.append(copy)
-        copy.data = obj.data.copy()
-        copy.name = copy.data.name = name
-        for coll in obj.users_collection:
-            coll.objects.link(copy)
-        penetration._unpaint(copy)
+        copy = _copy(self.obj, name, made)
         me = copy.data
         if me.shape_keys is not None:
             for kb, co in zip(me.shape_keys.key_blocks, self.shapes):
@@ -814,7 +847,9 @@ def refit(context, src, dst, garments, *, keep_weights: bool = False, from_head:
           smooth_mm: float = SMOOTH_MM, progress=None) -> tuple[list, list[Planned], int, list[str]]:
     """Copy `garments`, made on `src`'s body, onto `dst`'s, and bind the copies to `dst`. Returns (the copies, their
     plans, the joints kept per vertex (0 with Keep Weights), notes). Raises Refused, making nothing. `progress` is
-    called with the share of the work done, 0 to 1, as the garments' shapes are worked out."""
+    called with the share of the work done, 0 to 1, as the garments' shapes are worked out. A ring fitted with Ring
+    Fit isn't worked out as a garment, which would stretch with the skin's weights: its copy, after the garments' in
+    the copies and without a plan, is fitted on `dst`'s finger (`_ring_plan`)."""
     rigs = bind.body_rigs(context.scene)
     for arm in dict.fromkeys((src, dst)):
         why = not_shown(context, arm)
@@ -832,27 +867,33 @@ def refit(context, src, dst, garments, *, keep_weights: bool = False, from_head:
                       "assemble the head and the body with Combine Skeletons, or turn Copy From Head Too off")
     pair = Pair(skin_a, skin_b)
     carried = {obj: _Carried(obj, skin_a, skin_b, pair.heads, garments, pair.scale) for obj in garments}
-    total, count = sum(shape_count(obj) for obj in garments), [0]
+    worn = [obj for obj in garments if rings._link(obj) is not None]
+    cloth = [obj for obj in garments if obj not in worn]
+    fitted = _ring_plan(context, dst, worn)
+    total, count = sum(shape_count(obj) for obj in cloth), [0]
 
     def done():
         count[0] += 1
         if progress is not None:
             progress(count[0] / total)
-    plans = [Planned(obj, src, pair, rigid_group, loose_mm, smooth_mm, done) for obj in garments]
-    notes = pair.notes + [n for p in plans for n in p.notes]
+    plans = [Planned(obj, src, pair, rigid_group, loose_mm, smooth_mm, done) for obj in cloth]
+    notes = pair.notes + [n for p in plans for n in p.notes] + (fitted.notes if fitted is not None else [])
 
     suffix = _name_for(dst)
     copies = []
     try:
         for p in plans:
             p.make(dst, f"{p.obj.name}_{suffix}", copies)
-        made = {p.obj: c for p, c in zip(plans, copies)}
-        for p, c in zip(plans, copies):
-            notes += carried[p.obj].apply(c, lambda o: made.get(o, o))
+        for obj in worn:
+            _copy(obj, f"{obj.name}_{suffix}", copies)
+        made = dict(zip(cloth + worn, copies))
+        for obj, c in made.items():
+            notes += carried[obj].apply(c, lambda o: made.get(o, o))
+        bound = copies[:len(cloth)]                         # the garments' copies; the rings' go on their joints
         if keep_weights:
             cap = 0
             inverse = dst.matrix_world.inverted()
-            for c in copies:
+            for c in bound:
                 bind._attach(c, dst, inverse)
                 link = c.get(bind.PROP_GARMENT)
                 lead = link.get("garment") if hasattr(link, "get") else None
@@ -865,15 +906,19 @@ def refit(context, src, dst, garments, *, keep_weights: bool = False, from_head:
                                      "garment with it, or bind it to the copy's garment")
         else:
             src_joints = {b.name for b in src.data.bones}
-            for c in copies:                                # the old rig's joints make way for the new rig's
+            for c in bound:                                 # the old rig's joints make way for the new rig's
                 for vg in [vg for vg in c.vertex_groups if vg.name in src_joints]:
                     c.vertex_groups.remove(vg)
-            links = {c: link for c in copies if (link := _link_of(c)) is not None}     # binding removes them
+            links = {c: link for c in bound if (link := _link_of(c)) is not None}      # binding removes them
             world = np.array(dst.matrix_world, np.float64)       # the skins validated, placed by To's rig as it stands
             skins = [(o, _apply(world, _Skin.rest(o))) for o in [skin_b.body] + ([skin_b.head] if from_head else [])]
-            _, cap, more = bind.bind_meshes(dst, copies, from_head=from_head, max_influences=max_influences,
-                                            skins=skins)
-            notes += more + _follow(context, dst, links, made, cap)
+            cap = 0
+            if bound:
+                _, cap, more = bind.bind_meshes(dst, bound, from_head=from_head, max_influences=max_influences,
+                                                skins=skins)
+                notes += more + _follow(context, dst, links, made, cap)
+        if fitted is not None:                              # each ring's copy on its finger of To, and To's from now on
+            fitted.write(made)
     except BaseException as e:                         # nothing is left made
         names = [(c.name, p.obj.name) for c, p in zip(copies, plans)]
         _remove(copies)
@@ -969,6 +1014,9 @@ class MFB_OT_refit_to_character(bpy.types.Operator):
 
     def execute(self, context):
         garments, skipped = bind._targets(context.selected_objects)
+        nails = [o for o in garments if nail_maker.PROP in o]       # made for one body, each nail on its own joint
+        skipped += [f"{o.name} were left out: Make Nails makes the other character's" for o in nails]
+        garments = [o for o in garments if o not in nails]
         if not garments:
             self.report({"ERROR"}, "Select the garments to refit" + (f" ({'; '.join(skipped)})" if skipped else ""))
             return {"CANCELLED"}
@@ -1015,8 +1063,13 @@ class MFB_OT_refit_to_character(bpy.types.Operator):
             lo, hi = min(ratios, key=lambda r: r[0]), max(ratios, key=lambda r: r[0])
             msg.append(f"edges stretch from {lo[0]:.2f} to {hi[0]:.2f} times their length (the most: {hi[1]}, edge "
                        f"{int(hi[2][0])}-{int(hi[2][1])})")
-        msg.append("with their own weights" if self.keep_weights
-                   else f"bound with {dst.name}'s body weights, up to {cap} joints per vertex")
+        if plans:
+            msg.append("with their own weights" if self.keep_weights
+                       else f"bound with {dst.name}'s body weights, up to {cap} joints per vertex")
+        on_fingers = [c.name for c in copies[len(plans):]]
+        if on_fingers:                                   # the rings' copies, which have no plan
+            msg.append(f"{_some(on_fingers)} fitted on {dst.name}'s finger{'s' if len(on_fingers) > 1 else ''} as Fit "
+                       "Ring does, each weighted to one joint")
         self.report({"WARNING"} if notes or skipped else {"INFO"}, "; ".join(msg + skipped + notes))
         return {"FINISHED"}
 

@@ -38,7 +38,7 @@ sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
-from mfb.blender import bind, garment, penetration, refit, rig  # noqa: E402
+from mfb.blender import bind, garment, nail_maker, penetration, refit, rig  # noqa: E402
 from mfb.blender.assemble import PROP_SKIN  # noqa: E402
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -905,6 +905,34 @@ am.driver_remove("offset")
 am.keyframe_insert("offset", frame=1)
 refused("to a rig in centimetres, a distance with keyframes", "modifier Wrap has its offset animated or driven",
         [animated], A, Bc)
+
+# --- nails made with Make Nails sit on one joint each: the skin's weights would bend them, so they are left out
+nails = new_mesh("Ada Fingernails", *tube((0, 0), 1.2, 1.25, 0.31, 0.16, 3, 12))
+paint(nails, {"spine": 1.0})
+nails.parent = A
+nails.modifiers.new("Armature", "ARMATURE").object = A
+nails[nail_maker.PROP] = {"digits": "FINGERS"}
+bpy.context.view_layer.update()
+kept_nails = state(nails)
+copies = made_by([skirt, nails], A, Bw)
+check("nails made with Make Nails are left out and named, with Make Nails for the other character; the skirt "
+      "selected with them is refit", copies is not None and [c.name.split(".")[0] for c in copies] == ["Skirt_Bea"]
+      and "Ada Fingernails were left out" in report[0] and "Make Nails" in report[0] and state(nails) == kept_nails,
+      f"{[c.name for c in copies or ()]} {report[0]}")
+for o in copies or ():
+    bpy.data.objects.remove(o)
+refused("only nails made with Make Nails", "Make Nails", [nails], A, Bw)
+blocks = len(bpy.data.objects)
+try:
+    refit.refit(bpy.context, A, Bw, [nails])
+    said = "refit"
+except refit.Refused as e:
+    said = f"Refused: {e}"
+check("... and refit.refit refuses them too, making nothing", said.startswith("Refused") and "Make Nails" in said
+      and len(bpy.data.objects) == blocks, said)
+for o in [o for o in bpy.data.objects if o.name.split(".")[0] == "Ada Fingernails_Bea"]:
+    bpy.data.objects.remove(o)
+bpy.data.objects.remove(nails)
 
 # --- a failure while the copies are made takes back those already made
 real_set = refit.MIO.set_positions
