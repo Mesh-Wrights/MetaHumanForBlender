@@ -5,7 +5,9 @@ blender -b --factory-startup --python tests/blender_export_fixes_test.py -- <Arc
 A tail on extra bones goes to Unreal with Send to Unreal; its LODs go with it, not in the character's LOD files;
 exporting only the tail writes no empty character; the hidden skin mask counts a garment while an extra part is
 exported; a packed garment's LOD keeps the atlas's UV map first; garment LODs made in a pose have no clothing
-corrective in their rest shape. Each FBX is read back.
+corrective in their rest shape. A blend shape an edit added to the DNA has RigLogic's name in the FBX; an export from
+Edit Mode holds the edit; a character keeps its size when the scene's unit scale is no longer the one it was assembled
+in. Each FBX is read back.
 """
 import json
 import sys
@@ -15,8 +17,8 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _character import (MIO, arguments, character, check, fresh, op, pose_joint, rig, run, select, shirt,  # noqa: E402
-                        temp)
+from _character import (MIO, arguments, character, check, fresh, key_turn, op, pose_joint, rig, run,  # noqa: E402
+                        select, shirt, temp)
 from mfb.blender import bind, export_ue, garment_atlas, garment_lod, hidden_skin, unreal_sync  # noqa: E402
 
 (arch, out), only = arguments(2)
@@ -167,5 +169,120 @@ def lods_made_in_a_pose():
           f"corrective at {weight:.2f}, {apart:.2f} mm apart")
 
 
+def span(path) -> tuple[float, float]:
+    """(the lowest, the highest point) of what an FBX file holds, in the file's own units (Export to Unreal writes
+    centimetres): of its meshes, or of its bones when it has none."""
+    units = ctx.scene.unit_settings
+    old, fps, keep = set(bpy.data.objects), ctx.scene.render.fps, units.scale_length
+    units.scale_length = 1.0                # the importer scales by the scene's unit: every file is read the same way
+    try:
+        bpy.ops.import_scene.fbx(filepath=str(path), global_scale=100.0)    # takes back the importer's 0.01
+    finally:
+        units.scale_length = keep
+    new = [o for o in bpy.data.objects if o not in old]
+    ctx.scene.render.fps = fps
+    ctx.view_layer.update()
+    zs = [(o.matrix_world @ v.co).z for o in new if o.type == "MESH" for v in o.data.vertices]
+    zs = zs or [(o.matrix_world @ b.head_local).z for o in new if o.type == "ARMATURE" for b in o.data.bones]
+    for o in new:
+        bpy.data.objects.remove(o)
+    return min(zs), max(zs)
+
+
+def height(path) -> float:
+    low, high = span(path)
+    return high - low
+
+
+def shapes_an_edit_added():
+    """Sculpt an expression that has no blend shape yet (the archetype's face has none): the edit adds its channel
+    to the working copy of the DNA, which the mesh's own record of the file it was assembled from doesn't have."""
+    from mfb.core.fbx_names import object_names
+    from mfb.dna.reader import read_dna
+    fresh()
+    arm = character(arch, body=False, blend_shapes=True)["head"]
+    head = next(o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("head_lod0"))
+    select(arm)
+    st = ctx.scene.mfb_expr
+    st.armature = arm
+    bpy.ops.mfb.expr_refresh()
+    st.expr_index = [e.name for e in st.expressions].index("jawOpen")
+    st.mode = "EXPRESSION"
+    done, why = op("expr_sculpt")
+    sculpt = next((o for o in ctx.scene.objects if o.get("mfb_sculpt_for") == st.expressions[st.expr_index].control),
+                  None)
+    check("Sculpt Expression makes a sculpt copy of the face", done and sculpt is not None, why)
+    co = MIO.positions(sculpt.data)
+    co[co[:, 2] < np.percentile(co[:, 2], 25), 1] -= 0.003
+    MIO.set_positions(sculpt.data, co)
+    sculpt.data.update()
+    done, why = op("expr_apply_sculpt")
+    keys = [k.name for k in head.data.shape_keys.key_blocks[1:]] if head.data.shape_keys else []
+    check("Apply adds blend shapes to the working copy of the DNA, not to the file the head was assembled from",
+          done and keys and arm["mfb_head_dna"] != head["mfb_dna_path"], why or f"{len(keys)} shape keys")
+    folder = temp(out)
+    export_ue.export_unreal(ctx, arm, folder, animation=False, dna=True)
+    dna = read_dna(next(folder.glob("*_head.dna")))
+    d = dna.definition
+    want = {f"{d.mesh_names[mi]}__{d.blend_shape_channel_names[t.channel]}"
+            for mi in d.lod_meshes.for_lod(0).tolist() for t in dna.meshes[mi].blend_shapes}
+    morphs = {n for n, c in object_names(next(folder.glob("*.fbx"))) if c == "SubDeformer"}
+    lost = sorted(want - morphs)
+    check("the FBX has every morph target the exported DNA makes RigLogic look for (<mesh>__<channel>)",
+          want and not lost, f"{len(lost)} of {len(want)} missing" + (f", such as {lost[:2]}" if lost else ""))
+
+
+def export_from_edit_mode():
+    import bmesh
+    arm = build(head=False, lods={3})
+    body = bind.character_mesh(arm, "body") or next(o for o in arm.children if o.type == "MESH")
+    as_built = export(arm)
+    select(body)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bm = bmesh.from_edit_mesh(body.data)
+    top = max(v.co.z for v in bm.verts)
+    for v in bm.verts:
+        if v.co.z > top - 0.10:
+            v.co.z += 0.20                              # the top 10 cm of the body, 20 cm up
+    bmesh.update_edit_mesh(body.data)
+    in_edit = export(arm)
+    mode = ctx.mode
+    bpy.ops.object.mode_set(mode="OBJECT")
+    left = export(arm)
+    tops = [span(next(f.glob("*.fbx")))[1] for f in (as_built, in_edit, left)]
+    check("an export from Edit Mode holds the edit, as one made after leaving it", abs(tops[2] - tops[0] - 20) < 0.5
+          and abs(tops[1] - tops[2]) < 0.5, f"top of the body at {tops[0]:.1f} cm as assembled, {tops[1]:.1f} cm "
+          f"exported in Edit Mode, {tops[2]:.1f} cm once left")
+    check("and it leaves Edit Mode as it was", mode == "EDIT_MESH", mode)
+
+
+def a_scene_in_other_units():
+    for metres, other in ((True, 0.01), (False, 1.0)):
+        arm = build(head=False, lods={3}, metres=metres)
+        units = ctx.scene.unit_settings                 # of the scene build() starts
+        own = units.scale_length
+        key_turn(arm, "upperarm_l", (0.0, 0.5, 0.0))
+        ctx.scene.frame_start, ctx.scene.frame_end = 1, 10
+        sizes = {}
+        for scale in (own, other):
+            units.scale_length = scale
+            folder = export(arm, body_animation=True)
+            sizes[scale] = (height(next(p for p in folder.glob("*.fbx") if "body_anim" not in p.name)),
+                            height(next(folder.glob("*_body_anim.fbx"))))
+        what = "metres" if metres else "centimetres"
+        check(f"a character assembled in {what} is as high in the FBX with the scene's Unit Scale at {other:g}",
+              100 < sizes[own][0] < 250 and abs(sizes[other][0] - sizes[own][0]) < 0.01 * sizes[own][0],
+              f"{sizes[own][0]:.1f} cm, then {sizes[other][0]:.1f} cm")
+        check("and so is the skeleton of its body animation",
+              50 < sizes[own][1] < 250 and abs(sizes[other][1] - sizes[own][1]) < 0.01 * sizes[own][1],
+              f"{sizes[own][1]:.1f} cm, then {sizes[other][1]:.1f} cm")
+    # a rig that doesn't say its units (assembled before they were recorded) is written in the scene's, as before:
+    # the character in centimetres, read as metres
+    del arm[rig.PROP_METRES]
+    unrecorded = height(next(export(arm).glob("*.fbx")))
+    check("a rig without its units recorded is exported in the scene's",
+          abs(unrecorded - 100 * sizes[own][0]) < sizes[own][0], f"{sizes[own][0]:.1f} cm, {unrecorded:.1f} cm")
+
+
 run((send_to_unreal_with_a_tail, lods_of_a_tail, only_the_tail, hidden_skin_with_a_tail, lod_of_a_packed_garment,
-     lods_made_in_a_pose), only)
+     lods_made_in_a_pose, shapes_an_edit_added, export_from_edit_mode, a_scene_in_other_units), only)

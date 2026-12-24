@@ -12,10 +12,13 @@ of the same name in the file is keyed with that bone's turn from its rest, frame
 linear). Joints the rigs drive (the body's twist and corrective joints, the face's joints) are skipped: the rigs work
 them out from the others, in Blender as in Unreal. What the import made is removed again.
 
-In both, the curves keyed are replaced from the Start frame on as a whole: their keys from before are removed.
+In both, the curves keyed are replaced from the Start frame on as a whole: their keys from before are removed. A
+face control the file has no curve for loses the keys the import before this one gave it (the rig remembers which
+controls that keyed, PROP_TAKE): the take is the whole face. Keys made by hand, or by another tool, stay.
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 
@@ -104,6 +107,20 @@ def face_plan(arm, path: str) -> dict:
     return {"fps": fps_file, "times": times, "known": known, "attrs": attrs, "unknown": sorted(set(curves) - set(known))}
 
 
+# On the rig: the raw attributes of the face root the last Import Animation keyed (a JSON list of their names), so
+# that the next one can take away what it doesn't key itself.
+PROP_TAKE = "mfb_face_take"
+
+
+def _last_take(arm) -> set[str]:
+    """The face root's raw attributes the import before keyed on this rig (PROP_TAKE); none if it doesn't say."""
+    try:
+        names = json.loads(arm.get(PROP_TAKE) or "[]")
+    except (TypeError, ValueError):
+        return set()
+    return {n for n in names if isinstance(n, str)} if isinstance(names, list) else set()
+
+
 def import_face(context, arm, plan: dict, start: int) -> dict:
     """Key the face root's raw attributes from a face_plan, from frame `start`. Returns what to report."""
     root = arm.pose.bones[rig.FACE_ROOT]
@@ -120,8 +137,21 @@ def import_face(context, arm, plan: dict, start: int) -> dict:
             root[attr] = 0.0
         _key(fcurves, f'pose.bones["{rig.FACE_ROOT}"]["{attr}"]', 0, start + np.arange(len(samples)), samples,
              rig.FACE_ROOT)
+    # The take is the whole face: a control it has no curve for is at neutral in it (the Unreal script writes only
+    # the curves the Animation Sequence has). The keys the take before this one gave such a control would play under
+    # this one, so they go, and face_to_take puts the control at neutral. Only what an import keyed, which the rig
+    # remembers: a control keyed by hand, or by another tool, is the user's and still plays.
+    taken = {attrs[name] for name in known}
+    dropped = 0
+    for attr in sorted(_last_take(arm) - taken):
+        fc = fcurves.find(f'pose.bones["{rig.FACE_ROOT}"]["{attr}"]', index=0)
+        if fc is not None:
+            fcurves.remove(fc)
+            dropped += 1
+    arm[PROP_TAKE] = json.dumps(sorted(taken))
     rig.face_to_take(arm)
-    return {"curves": len(known), "frames": count, "unknown": plan["unknown"], "fps": plan["fps"], "scene_fps": fps}
+    return {"curves": len(known), "frames": count, "unknown": plan["unknown"], "fps": plan["fps"], "scene_fps": fps,
+            "dropped": dropped}
 
 
 # --------------------------------------------------------------------------- body
@@ -366,7 +396,9 @@ class MFB_OT_import_animation(bpy.types.Operator):
                 f = import_face(context, head_arm, plan, self.start)
                 frames = max(frames, f["frames"])
                 lines.append(f"{f['curves']} face curves over {f['frames']} frames, Raw Attributes"
-                             + (f" ({len(f['unknown'])} curves not of this face left out)" if f["unknown"] else ""))
+                             + (f" ({len(f['unknown'])} curves not of this face left out)" if f["unknown"] else "")
+                             + (f" (the keys of the import before removed from {f['dropped']} face controls the "
+                                f"file doesn't have)" if f["dropped"] else ""))
         except Refused as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}

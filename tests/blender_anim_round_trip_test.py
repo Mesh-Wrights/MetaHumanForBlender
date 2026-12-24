@@ -221,6 +221,42 @@ try:
     check("at 24 fps, a one-second file is 25 frames from the Start frame, the peak at frame 113",
           r == {"FINISHED"} and len(keys) == 25 and keys[0][0] == 101 and abs(fc.evaluate(113) - 1.0) < 1e-6
           and scene.frame_start == 101 and scene.frame_end == 125, f"{len(keys)} keys")
+
+    # --- a second take with fewer curves doesn't play over what the first one left
+    BROW = rig.raw_attr_name("CTRL_expressions.browDownL")
+    takes = {}
+    for take, curves in (("A", {"CTRL_expressions_jawOpen": [0.5] * 20, "CTRL_expressions_browDownL": [0.8] * 20}),
+                         ("B", {"CTRL_expressions_jawOpen": [0.1] * 20})):
+        takes[take] = out / f"take{take}_face_curves.json"
+        takes[take].write_text(json.dumps({"format": "mfb_face_curves", "version": 1, "fps": 24,
+                                           "times": [i / 24 for i in range(20)], "curves": curves}))
+
+    def face_keys() -> tuple[list, int]:
+        """(the face controls the rig's action keys, how many other F-curves it has)."""
+        ad = arm.animation_data
+        paths = [fc.data_path for fc in rig.slot_fcurves(ad.action, ad.action_slot)]
+        face = f'pose.bones["{rig.FACE_ROOT}"]["'
+        return sorted(p[len(face):-2] for p in paths if p.startswith(face)), sum(not p.startswith(face) for p in paths)
+    r = run(bpy.ops.mfb.import_animation, armature=arm.name, face_path=str(takes["A"]), start=1)
+    scene.frame_set(10)
+    keyed, others = face_keys()
+    check("a take with the jaw and a brow keys those two, and no control of the take before it",
+          r == {"FINISHED"} and keyed == sorted((JAW, BROW)) and abs(root[BROW] - 0.8) < 1e-6,
+          f"{len(keyed)} face controls keyed, brow at {root[BROW]:.2f}")
+    SMILE = rig.raw_attr_name("CTRL_expressions.mouthCornerPullL")       # keyed by hand: no take's
+    root[SMILE] = 0.3
+    root.keyframe_insert(f'["{SMILE}"]', frame=10)
+    r = run(bpy.ops.mfb.import_animation, armature=arm.name, face_path=str(takes["B"]), start=1)
+    scene.frame_set(10)
+    keyed, after = face_keys()
+    check("a second take with the jaw only: the first take's brow no longer plays under it",
+          r == {"FINISHED"} and BROW not in keyed and JAW in keyed and abs(root[BROW]) < 1e-6
+          and abs(root[JAW] - 0.1) < 1e-6,
+          f"{len(keyed)} face controls keyed{' (the brow too)' if BROW in keyed else ''}, brow at "
+          f"{root[BROW]:.2f}, jaw at {root[JAW]:.2f}")
+    check("... and a control keyed by hand since the first take still plays",
+          keyed == sorted((JAW, SMILE)) and abs(root[SMILE] - 0.3) < 1e-6, f"{keyed}, at {root[SMILE]:.2f}")
+    check("and the body's keys stay", after == others > 0, f"{others} F-curves before, {after} after")
     r = run(bpy.ops.mfb.save_unreal_scripts, directory=str(out))
     check("Save Unreal Scripts writes both scripts", r == {"FINISHED"} and (out / "mfb_export_face_curves.py").exists()
           and (out / "mfb_import_face_curves.py").exists(), r)

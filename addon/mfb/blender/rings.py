@@ -7,8 +7,9 @@ pose), which no helper joint has moved; core/ring.py says how, and how the ring 
 
 The ring's object is placed (its location, rotation and a uniform scale; the mesh isn't changed), parented to the rig
 and given an Armature modifier, as Bind to Body does. It remembers the rig and the options (`PROP_RING`): Refit sizes
-it again after the fingers change (Body Shape), with the rings fitted beside it. Every ring is worked out before any
-is changed, so a refusal leaves them all as they were.
+it again after the fingers change (Body Shape), with the rings fitted beside it; Refit to Character (refit.py) fits its
+copy on another character's finger with them. Every ring is worked out before any is changed, so a refusal leaves them
+all as they were.
 """
 from __future__ import annotations
 
@@ -147,9 +148,21 @@ class Plan:
                                   "when it bends (narrow it, or slide it)")
         return placed
 
-    def write(self) -> None:
-        """Place the rings, weight each to its joint, attach them to their rigs and record the links."""
+    def add_as_fitted(self, arm, rings: list, stack: int) -> list:
+        """Fit `rings`, fitted together before, on the same finger of `arm` with the options the first of them was
+        fitted with, as the stack `stack`. Raises Refused. Returns what core.ring placed."""
+        link = _link(rings[0])
+        return self.add(arm, rings, str(link.get("side", "L")), str(link.get("finger", "RING")),
+                        str(link.get("segment", "BASE")), float(link.get("slide", 0.5)),
+                        float(link.get("gap_mm", 0.3)), math.radians(float(link.get("turn", 0.0))),
+                        float(link.get("spacing_mm", 0.5)), stack)
+
+    def write(self, onto=None) -> None:
+        """Place the rings, weight each to its joint, attach them to their rigs and record the links. `onto`: {a ring:
+        the object placed in its stead}, its copy for another character (Refit to Character); the ring itself is
+        then left as it is."""
         for obj, body, p, link in self.rings:
+            obj = obj if onto is None else onto[obj]
             obj.matrix_world = Matrix(p.matrix.tolist())
             n = len(obj.data.vertices)
             bind._write_groups(obj, body.names, np.arange(n), np.full(n, body.names.index(p.joint)),
@@ -311,11 +324,7 @@ class MFB_OT_refit_rings(bpy.types.Operator):
         try:
             for i, rings in enumerate(stacks):
                 wm.progress_update(i)
-                link = _link(rings[0])
-                plan.add(rig_of(rings[0]), rings, str(link.get("side", "L")), str(link.get("finger", "RING")),
-                         str(link.get("segment", "BASE")), float(link.get("slide", 0.5)),
-                         float(link.get("gap_mm", 0.3)), math.radians(float(link.get("turn", 0.0))),
-                         float(link.get("spacing_mm", 0.5)), int(link.get("stack", 0)))
+                plan.add_as_fitted(rig_of(rings[0]), rings, int(_link(rings[0]).get("stack", 0)))
         except Refused as e:
             self.report({"ERROR"}, f"{e}. Nothing was changed")
             return {"CANCELLED"}

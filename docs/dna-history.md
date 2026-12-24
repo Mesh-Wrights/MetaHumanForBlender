@@ -20,7 +20,9 @@ Save your .blend file first: the versions are kept in a folder next to it.
 3. **Work on the character** in the Expression Editor, Body Shape or the Pose Editor.
 4. **To go back, pick the version in the list and click Restore.** The list shows when each version was
    saved, its note and its size on disk, newest first. Restore offers to save the state you have now as
-   a version first; that option is on by default, so you can come back to it.
+   a version first; that option is on by default, so you can come back to it. When a DNA file of the
+   character is gone (deleted, or left behind when the project moved), there is no state to save: Restore
+   puts the version back all the same, and the status line says the state before wasn't saved.
 
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes a restore back, DNA included. **Delete** (the bin) removes the chosen
 version and its files, after you confirm. That can't be undone.

@@ -160,7 +160,8 @@ def _armature(op, context):
     return arm
 
 
-RATES = (("0", "Auto", "From the highest frame number in the file's timecode"),
+RATES = (("0", "Auto", "From the highest frame number in the file's timecode (60 fps for a take that stays within "
+                       "one second, which doesn't show its rate)"),
          ("24", "24 fps", ""), ("25", "25 fps", ""), ("30", "30 fps", ""), ("50", "50 fps", ""), ("60", "60 fps", ""))
 
 
@@ -301,6 +302,9 @@ class MFB_OT_live_link_face_import(bpy.types.Operator):
         rig.update_rig(arm, force=True)
 
         notes = [f"{take.sample_rate:.0f} samples/s, {take.timecode_rate} fps timecode"]
+        if take.rate_assumed:
+            notes.append(f"the take stays within one second, which doesn't show its timecode rate: "
+                         f"{take.timecode_rate} fps is assumed, set Timecode Rate if it plays too fast or too slow")
         if take.dropped:
             notes.append(f"{take.dropped} dropped sample{'s' if take.dropped != 1 else ''} filled in "
                          f"(longest gap {take.longest_gap:.2f} s)")
@@ -313,7 +317,7 @@ class MFB_OT_live_link_face_import(bpy.types.Operator):
             notes.append(f"not on this face: {', '.join(unknown[:3])}{' ...' if len(unknown) > 3 else ''}")
         if self.head and not turns:
             notes.append("no neck or head bone for the head turn")
-        self.report({"WARNING"} if (take.missing or unknown) else {"INFO"},
+        self.report({"WARNING"} if (take.missing or unknown or take.rate_assumed) else {"INFO"},
                     f"Keyed {Path(self.filepath).name} on {arm.name}: {count} channels, frames "
                     f"{int(frames[0])}-{int(frames[-1])} at {fps:g} fps; face set to Raw Attributes "
                     f"({'; '.join(notes)})")

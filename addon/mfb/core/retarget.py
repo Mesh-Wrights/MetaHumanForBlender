@@ -125,9 +125,11 @@ def auto_map(candidates: dict[str, list[str]], source_names, targets) -> dict[st
 
 def best_preset(maps: dict, source_names, targets) -> str | None:
     """The id of the preset that maps the most joints of `targets` to bones of `source_names` (None if none maps the
-    hips). `maps`: presets()."""
-    scores = {k: auto_map(m[2], source_names, targets) for k, m in maps.items()}
-    scores = {k: len(v) for k, v in scores.items() if HIPS in v}
+    hips). Of presets that map as many, the one that maps the most of the body (its joints other than fingers and
+    toes) wins, then the first: a CMU library file has one finger bone a side with a Mixamo name, so Mixamo maps as
+    many joints as BVH (CMU) does, but leaves out a spine and a neck bone. `maps`: presets()."""
+    found = {k: auto_map(m[2], source_names, targets) for k, m in maps.items()}
+    scores = {k: (len(v), sum(not is_digit(j) for j in v)) for k, v in found.items() if HIPS in v}
     return max(scores, key=lambda k: scores[k]) if scores else None
 
 

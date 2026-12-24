@@ -170,6 +170,21 @@ check("BVH preset: CMU's spine", (mc.get("spine_01"), mc.get("spine_03"), mc.get
       == ("LowerBack", "Spine", "Spine1", "Neck1"))
 check("a bone goes to one joint only", len(set(mb.values())) == len(mb))
 check("best preset for a CMU clip is BVH (CMU)", R.best_preset(maps, cmu, order) == "bvh_cmu")
+# the joints of a file of the CMU library in its common conversion (01_01.bvh): one finger bone a side has a Mixamo
+# name, so Mixamo maps as many joints as BVH (CMU) does, but without the two spine and neck bones only CMU has
+cmu_file = ("Hips LHipJoint LeftUpLeg LeftLeg LeftFoot LeftToeBase RHipJoint RightUpLeg RightLeg RightFoot "
+            "RightToeBase LowerBack Spine Spine1 Neck Neck1 Head LeftShoulder LeftArm LeftForeArm LeftHand "
+            "LeftFingerBase LeftHandIndex1 LThumb RightShoulder RightArm RightForeArm RightHand RightFingerBase "
+            "RightHandIndex1 RThumb").split()
+best = R.best_preset(maps, cmu_file, order)
+mf = R.auto_map(maps[best][2], cmu_file, order)
+check("best preset for a CMU library file with finger joints is BVH (CMU), its spine and neck whole",
+      best == "bvh_cmu" and (mf.get("spine_01"), mf.get("spine_03"), mf.get("spine_05"), mf.get("neck_02"))
+      == ("LowerBack", "Spine", "Spine1", "Neck1"),
+      f"{best}: " + ", ".join(f"{k} mapped {len(R.auto_map(m[2], cmu_file, order))}" for k, m in maps.items()))
+no_fingers = [n for n in s_names if "Hand" not in n or n.endswith("Hand")]
+check("best preset for a Mixamo clip without finger bones is still Mixamo",
+      R.best_preset(maps, no_fingers, order) == "mixamo", len(no_fingers))
 check("no preset maps a skeleton without hips", R.best_preset(maps, ["Bone", "Bone.001"], order) is None)
 
 with tempfile.TemporaryDirectory() as tmp:

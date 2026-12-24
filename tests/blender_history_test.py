@@ -11,6 +11,7 @@ blender -b --factory-startup --python tests/blender_history_test.py -- <head_wit
      alone; a failure while writing the files, and one while changing the scene, change nothing.
   S  head and body on two skeletons, H  a head with only LOD 1, B  a body alone: the scene and the DNA changed by
      hand, then Restore gives what assembling the version gives, and changes no other character.
+     B's own DNA file deleted: Restore puts the version's back, and says the state before it wasn't saved.
   Refused, with nothing changed: an unsaved .blend, mesh data shared with another object, a changed topology, a
   version that lost a file.
 Undo would stop a test runner in a window, so this test runs in the background only.
@@ -475,6 +476,22 @@ try:
               why or diff[:6])
         moved = [n for n, shot in others.items() if differences(snap(arms(n)), shot, tol=0.0)]
         check(f"{what}: no other character changed", not moved, moved)
+
+    # ------------------------------------------------------------------ the character's own DNA file is gone
+    first = version("B", "first")
+    for save_first in (True, False):
+        dna_files("B")["body"].unlink()                 # deleted, or left behind when the project moved
+        count = len(DH.versions(char("B")))
+        pick("B", "first")
+        done, why = run(bpy.ops.mfb.history_restore, save_first=save_first)
+        file = dna_files("B")["body"]
+        check(f"the character's DNA file is gone, Save the current state first {'on' if save_first else 'off'}: "
+              f"Restore puts the version's back", done == {"FINISHED"} and file.is_file()
+              and digest(file) == digest(first.file("body")), why.strip() or file)
+        if save_first:
+            status = ctx.scene.mfb_history.status
+            check("and it says that the state before, which has no file to save, wasn't saved as a version",
+                  "wasn't saved" in status and "missing" in status and len(DH.versions(char("B"))) == count, status)
 
     # ------------------------------------------------------------------ refused
     obj = next(iter(meshes(arms("H")).values()))

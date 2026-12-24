@@ -72,9 +72,13 @@ def ex_commit(context, message: str, also=()) -> None:
     st = _st(context)
     arm = _arm(context)
     pstate = context.scene.mfb_pose
-    pstate.armature, pstate.kind = arm, "head"
-    pose_ui.commit(context, message, also)
-    _refresh(context)
+    if pose_ui.holds_another(context, arm, "head"):
+        # the Pose Editor holds another rig at a pose being edited (a body pose, say): it stays on it. Showing the
+        # head would leave that rig held, where Finish Editing no longer found it, and its correctives stopped
+        pose_ui.commit(context, message, also, item=(arm, "head"))
+    else:
+        pstate.armature, pstate.kind = arm, "head"
+        pose_ui.commit(context, message, also)      # it makes the expression list again too (dna_edited)
     st.status = message
 
 
@@ -92,11 +96,27 @@ def _reach(arm, lod: int) -> X.LODReach | None:
     return hit[2]
 
 
+def dna_edited(context, arms) -> None:
+    """After an edit of these heads' working DNA (pose_ui.commit calls this, for the Pose Editor's edits as for this
+    editor's). A Pose Editor edit can number the correctives' controls anew: a solver on a new driver joint puts 4
+    raw controls before them all, and a pose or solver deleted takes the correctives that read it along. The working
+    DNA is still the same object, so what is kept per DNA is dropped here, and the expression list, which holds each
+    expression's control, is made again when it is of one of these heads: else Preview Selected, Select Branch or
+    Copy Joints would take another corrective than the one selected."""
+    for arm in arms:
+        _graphs.pop(rig.owner_key(arm), None)
+    _overlaps.clear()
+    if _st(context).armature in arms:
+        _refresh(context)
+
+
 def _refresh(context) -> None:
     st = _st(context)
     arm = _arm(context)
     _reach_cache.clear()                        # edits change what each LOD keeps
     keep = {e.name: (e.locked, e.colour) for e in st.expressions}       # by name: another DNA numbers them anew
+    selected = _current(context)
+    selected = selected.name if selected is not None else ""            # by name too: its row may be another
     st.expressions.clear()
     if arm is None:
         return
@@ -105,6 +125,9 @@ def _refresh(context) -> None:
         item = st.expressions.add()
         item.name, item.control, item.is_psd = e.name, c, e.is_psd
         item.locked, item.colour = keep.get(e.name, (False, "NONE"))
+    row = next((i for i, e in enumerate(st.expressions) if e.name == selected), -1)
+    # an expression that is gone (or another head, which may have fewer): a row that is there
+    st.expr_index = row if row >= 0 else min(max(st.expr_index, 0), max(len(st.expressions) - 1, 0))
 
 
 def _graph(arm):
@@ -176,7 +199,7 @@ REPORT_PROP = "mfb_keep_report"     # on a Text the list operator wrote: which i
 
 def _current(context):
     st = _st(context)
-    return st.expressions[st.expr_index] if st.expressions else None
+    return st.expressions[st.expr_index] if 0 <= st.expr_index < len(st.expressions) else None
 
 
 def _evaluated_coords(context, obj) -> np.ndarray:
@@ -1601,13 +1624,17 @@ class MFB_OT_expr_previews(_ExprOp):
         coll = bpy.data.collections.get("MFB_Previews") or bpy.data.collections.new("MFB_Previews")
         if coll.name not in context.scene.collection.children:
             context.scene.collection.children.link(coll)
+        # side by side next to the head, a head's width and a sixth apart: 0.35 m for a MetaHuman head, in the
+        # character's own units (one assembled in centimetres is 100 times as large) and where it stands
+        step = 7 / 6 * float(np.ptp(_world(head, _basis_coords(head))[:, 0]))
         for k, c in enumerate(targets[:24]):
             _set_raw(arm, _expression_values(arm, graph, c))
             co = _evaluated_coords(context, head)
             me = bpy.data.meshes.new(f"PREVIEW_{graph[c].name}")
             me.from_pydata(co.tolist(), [], [tuple(p.vertices) for p in head.data.polygons])
             ob = bpy.data.objects.new(me.name, me)
-            ob.location.x = 0.35 * (k + 1)
+            ob.matrix_world = head.matrix_world     # the points are the head's own
+            ob.location.x += step * (k + 1)
             coll.objects.link(ob)
         _set_raw(arm, {})
         st.status = f"Made {min(len(targets), 24)} preview meshes"
@@ -2499,12 +2526,17 @@ class MFB_OT_expr_match_joints(_ExprOp):
 
     def execute(self, context):
         arm = _arm(context)
+        try:                                        # the face is matched to where it was in that file
+            original = read_dna(_original_path(arm), blend_shapes=False)
+        except (OSError, ValueError):
+            self.report({"ERROR"}, f"Can't read the DNA {arm.name} was assembled from, to see how far the face has "
+                                   f"moved: put the original file back at {_original_path(arm)}")
+            return {"CANCELLED"}
         _end_game_preview(self, arm)
         dna = _dna(arm)
         head = _head_mesh(arm)
         mi = int(head["mfb_mesh_index"])
         space = _space(arm, dna)
-        original = read_dna(arm.get("mfb_head_dna_original", arm["mfb_head_dna"]), blend_shapes=False)
         disp = dna.meshes[mi].positions.astype(np.float64) - original.meshes[mi].positions
         fixed = _shared_joints(arm, dna)
         # the joints inside an eyeball or the teeth keep their place in it (#99): where a wrap moved them with it, or
@@ -2620,6 +2652,9 @@ class MFB_OT_expr_bookmark(_ExprOp):
         arm = _arm(context)
         root = arm.pose.bones.get(rig.FACE_ROOT)
         rt = rig.runtime(arm, "head")
+        if self.action in ("APPLY", "REMOVE") and st.bookmarks and not 0 <= st.bookmark_index < len(st.bookmarks):
+            self.report({"ERROR"}, "Select a bookmark in the list first")
+            return {"CANCELLED"}
         if self.action == "ADD":
             b = st.bookmarks.add()
             b.name = st.bookmark_name or f"Bookmark {len(st.bookmarks)}"
@@ -2684,6 +2719,19 @@ class MFB_OT_expr_rom(_ExprOp):
         exprs = [e for c, e in sorted(graph.items()) if not e.is_psd
                  and (not self.eyes_only or any(w in e.name.lower() for w in EYE_WORDS))]
         frame, step = context.scene.frame_start, st.rom_step
+        # a run before this one (more frames per expression, or all expressions before Eyes Only) keyed the same
+        # attributes: its keys from the start frame on go, or its expressions would play through this run's, and on
+        # after its last frame
+        ad = arm.animation_data
+        fcurves = rig.slot_fcurves(ad.action, getattr(ad, "action_slot", None)) if ad is not None else None
+        for fc in [fcurves.find(f'pose.bones["{rig.FACE_ROOT}"]["{a}"]') for a in attrs] if fcurves is not None else ():
+            if fc is None:
+                continue
+            points = fc.keyframe_points
+            for i in range(len(points) - 1, -1, -1):
+                if points[i].co[0] >= frame:
+                    points.remove(points[i], fast=True)
+            fc.update()
         for a in attrs:
             root[a] = 0.0
             root.keyframe_insert(f'["{a}"]', frame=frame, group="ROM")
@@ -2732,6 +2780,8 @@ class MFB_OT_expr_settings_file(_ExprOp):
             st.bookmarks.clear()
             for item in data.get("bookmarks", []):
                 b = st.bookmarks.add(); b.name = item["name"]; b.values = json.dumps(item["values"])
+            # the file may hold fewer bookmarks than the row that was selected
+            st.bookmark_index = min(max(st.bookmark_index, 0), max(len(st.bookmarks) - 1, 0))
         return {"FINISHED"}
 
 
@@ -2950,7 +3000,7 @@ class MFB_PT_expression(bpy.types.Panel):
         row = layout.row(align=True)
         for d, label in (("UP", "Upstream"), ("DOWN", "Downstream"), ("BOTH", "Both")):
             row.operator("mfb.expr_branch", text=label).direction = d
-        e = st.expressions[st.expr_index] if st.expressions else None
+        e = st.expressions[st.expr_index] if 0 <= st.expr_index < len(st.expressions) else None
         if e is not None:
             row = layout.row(align=True)
             row.prop(e, "colour", text="")

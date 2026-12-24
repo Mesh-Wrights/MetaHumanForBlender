@@ -354,6 +354,49 @@ def main():
     prop.matrix_world = world
     ctx.view_layer.update()
 
+    # --- Parent Prop to Hand, the prop passed from the left hand to the right: Release gives it its own parent back
+    def passed_then_released(*hands):
+        """Grip with the left hand, pass the prop to the right hand, Release each of `hands`: (the prop has no parent
+        and no record is left, how far it then swings with the left arm, what it has)."""
+        settings(parent=True)
+        select(prop, arm)
+        grip()
+        there = bar(arm, side="r", name="There")[0]
+        prop.matrix_world = there.matrix_world.copy()
+        bpy.data.objects.remove(there)
+        ctx.view_layer.update()
+        select(prop, arm)
+        done = grip()[0]
+        took = done == {"FINISHED"} and prop.parent == arm and prop.parent_bone == "hand_r"
+        for h in hands:
+            settings(parent=True, hand=h)
+            run("grip_release")
+        has = f"parent {prop.parent.name if prop.parent else None} {prop.parent_bone!r}"
+        ok = took and prop.parent is None and GR.PROP_GRIP not in arm
+        ctx.view_layer.update()
+        held = np.array(prop.matrix_world)
+        lower = arm.pose.bones["lowerarm_l"]
+        lower.rotation_quaternion = Matrix.Rotation(0.6, 3, "Z").to_quaternion()
+        ctx.view_layer.update()
+        swung = float(np.abs(np.array(prop.matrix_world) - held).max())
+        lower.rotation_quaternion = (1, 0, 0, 0)
+        if GR.PROP_GRIP in arm:
+            del arm[GR.PROP_GRIP]
+        prop.parent = None
+        prop.matrix_world = world
+        for pb in arm.pose.bones:
+            pb.matrix_basis = Matrix(rest[pb.name])
+        rig.update_rig(arm, force=True)
+        ctx.view_layer.update()
+        return ok, swung, has
+
+    ok, swung, has = passed_then_released("AUTO")
+    check("a prop passed from the left hand to the right, then Release (Nearest): it has its own parent back (none) "
+          "and no longer moves with the left arm", ok and swung < 1e-6, f"{has}, moved {swung:.4f} with the left arm")
+    ok, swung, has = passed_then_released("l", "r")
+    check("... and with Release on the left hand, then on the right", ok and swung < 1e-6,
+          f"{has}, moved {swung:.4f} with the left arm")
+
     # --- Key
     settings(key=True)
     select(prop, arm)
@@ -644,6 +687,29 @@ def main():
     check("the body hidden from the viewport: refused, says how to show it", "Disable in Viewports" in str(grip()[0])
           and same_pose(rest, pose(arm)))
     body.hide_viewport = False
+
+    # --- Parent Prop to Hand, the prop passed to another character's hand: Release gives it its own parent back
+    prop = bar(arm, name="Passed")[0]
+    other = assemble(AssembleOptions(body_dna=str(Path(arch) / "SKM_Body.dna"), name="Other", materials=False,
+                                     blend_shapes=False, lods={0}))["armatures"]["body"]
+    other.location.x = 1.5
+    ctx.view_layer.update()
+    settings(parent=True)
+    select(prop, arm)
+    grip()
+    there = bar(other, name="There")[0]
+    prop.matrix_world = there.matrix_world.copy()
+    bpy.data.objects.remove(there)
+    ctx.view_layer.update()
+    select(prop, other)
+    done, said = grip()
+    took = done == {"FINISHED"} and prop.parent == other and prop.parent_bone == "hand_l"
+    for a in (arm, other):
+        select(a)
+        run("grip_release")
+    check("a prop passed from one character's hand to another's, then both released: it has its own parent back (none)",
+          took and prop.parent is None and GR.PROP_GRIP not in arm and GR.PROP_GRIP not in other,
+          f"{done}; parent {prop.parent.name if prop.parent else None} {prop.parent_bone!r}")
     print(f"main part took {time.time() - t0:.1f} s")
 
     # --- centimetres

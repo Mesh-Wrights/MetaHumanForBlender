@@ -178,7 +178,11 @@ copy's modifiers have their distances in its units (a Shrinkwrap's offset, a Clo
 distance, a Collision's thickness); sizes inside a node tree or a texture, and a simulation's speeds
 and forces, aren't changed, and a distance past Blender's limit for it stays at that limit. The status
 bar names them all. Without Keep Weights, the copies are bound as Bind to Body binds them, with no hair
-band: bind hair again with Bind to Body and its **Hair** options. A piece bound with Bind to Garment
+band: bind hair again with Bind to Body and its **Hair** options. A ring fitted with
+[Ring Fit](ring-fit.md) keeps its shape: its copy is fitted on the same finger of the other character,
+with the options it was fitted with, and **Refit** there sizes it with that character's rings from then
+on. Nails made with [Nail Maker](nail-maker.md) are left out: click **Make Nails** for the other
+character. A piece bound with Bind to Garment
 and refit with its garment follows the garment's copy: with Keep Weights it keeps its own weights,
 otherwise it takes the copy's, with the options it was bound with. A piece refit without its garment
 has the new body's weights (or keeps its own), and the status bar says it no longer follows it.

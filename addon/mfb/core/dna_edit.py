@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import re
+from bisect import bisect_left
 from dataclasses import dataclass
 
 import numpy as np
@@ -56,7 +57,8 @@ def ensure_rbf_layers(dna: DNA) -> None:
 
 
 def remap_controls(dna: DNA, mapping) -> None:
-    """Apply an old->new control index function (returns -1 to drop) to every reference."""
+    """Apply an old->new control index function (returns -1 to drop) to every reference. To take controls out, call
+    remove_controls: it drops a corrective that reads one as a whole, where this drops the one entry."""
     b = dna.behavior
     m = np.vectorize(mapping, otypes=[np.int64]) if not isinstance(mapping, np.ndarray) else None
 
@@ -123,7 +125,28 @@ def insert_controls(dna: DNA, at: int, count: int) -> None:
 
 
 def remove_control(dna: DNA, index: int) -> None:
-    remap_controls(dna, lambda i: -1 if i == index else (i - 1 if i > index else i))
+    remove_controls(dna, [index])
+
+
+def remove_controls(dna: DNA, indices) -> None:
+    """Take controls out; references to later ones move down. A corrective (PSD) that reads one of them goes too, as
+    a whole: its own control, its entries of the PSD matrix and what it drives. A corrective is the product of its
+    inputs, so with one input only dropped it would fire on the others alone: "head turned left and neck stretched"
+    on the neck stretch, with the head at rest. Its control is not left without entries either: a product of nothing
+    is 1 to a reader that starts each from 1."""
+    b = dna.behavior
+    gone = {int(i) for i in indices}
+    rows, cols = b.psd_rows.astype(np.int64), b.psd_columns.astype(np.int64)
+    while True:                                     # and the correctives that read one of those
+        more = {int(r) for r in rows[np.isin(cols, list(gone))]} - gone
+        if not more:
+            break
+        gone |= more
+    if not gone:
+        return
+    first, order = psd_base(dna), sorted(gone)
+    b.psd_count -= sum(first <= c < first + b.psd_count for c in gone)
+    remap_controls(dna, lambda i: -1 if i in gone else i - bisect_left(order, i))
 
 
 def ensure_quat_raw_controls(dna: DNA, joint: str) -> list[int]:
@@ -301,21 +324,23 @@ def _take_out(dna: DNA, si: int, pi: int) -> None:
 
 def remove_pose(dna: DNA, pi: int, si: int | None = None) -> None:
     """Remove a pose with its correction. With a solver `si`: from that one, and altogether only when no other solver
-    uses it."""
+    uses it. A control goes with the last pose that drives it, whichever place it has in that pose's list (a head's
+    poses drive several each, and share them), and with it the correctives that read it (remove_controls)."""
     ensure_rbf_layers(dna)
     if si is not None and any(other != si for other in pose_solvers(dna, pi)):
         _take_out(dna, si, pi)
         return
-    control = pose_control(dna, pi, create=False)
+    controls = {int(c) for c in dna.rbf_ext.poses[pi].output_control_indices}
     for i, s in enumerate(dna.rbf.solvers):
         _take_out(dna, i, pi)
         s.pose_indices = np.array([p - 1 if p > pi else p for p in s.pose_indices], np.uint16)
     del dna.rbf.poses[pi]
     del dna.rbf_ext.poses[pi]
-    if control >= 0 and not any(control in p.output_control_indices for p in dna.rbf_ext.poses):
-        k = control - rbf_base(dna)
-        del dna.rbf_ext.pose_control_names[k:k + 1]
-        remove_control(dna, control)
+    free = controls - {int(c) for p in dna.rbf_ext.poses for c in p.output_control_indices}
+    base = rbf_base(dna)
+    for control in sorted(free, reverse=True):      # from the last: the names before it keep their places
+        del dna.rbf_ext.pose_control_names[control - base:control - base + 1]
+    remove_controls(dna, free)
 
 
 def rename_pose(dna: DNA, pi: int, name: str) -> None:
@@ -380,8 +405,11 @@ def add_twist_setup(dna: DNA, driver: str, outputs: list[str], weights: list[flo
 
 def find_replace(dna: DNA, pattern: str, replacement: str, *, regex: bool = False, solvers: bool = True,
                  poses: bool = True) -> int:
-    """Rename RBF solvers and poses; returns how many names changed."""
+    """Rename RBF solvers and poses; returns how many names changed. Nothing to search for changes none: Python finds
+    an empty text between all characters, and would put the replacement in each of those places."""
     changed = 0
+    if not pattern:
+        return 0
     sub = (lambda s: re.sub(pattern, replacement, s)) if regex else (lambda s: s.replace(pattern, replacement))
     if dna.rbf and solvers:
         for s in dna.rbf.solvers:
@@ -494,8 +522,11 @@ def validate_against_reference(dna: DNA, reference: DNA) -> list[Message]:
         ma, mb = dna.meshes[i] if i < len(dna.meshes) else None, reference.meshes[i] if i < len(reference.meshes) else None
         if ma is not None and mb is not None and len(ma.positions) != len(mb.positions):
             msgs.append(Message("ERROR", f"Mesh {d.mesh_names[i]} vertex count changed"))
-    moved = np.abs(d.neutral_translations - r.neutral_translations).max() if len(d.neutral_translations) == len(
-        r.neutral_translations) else np.inf
+    # in centimetres, whatever unit each DNA is in: the message says cm, and a DNA in metres has numbers 100 times
+    # smaller for the same move
+    cm = [100.0 if x.descriptor.translation_unit == "m" else 1.0 for x in (dna, reference)]
+    moved = np.abs(d.neutral_translations * cm[0] - r.neutral_translations * cm[1]).max() if len(
+        d.neutral_translations) == len(r.neutral_translations) else np.inf
     if moved > 1e-3:
         msgs.append(Message("WARNING", f"Neutral joint positions moved (up to {moved:.3f} cm); MetaHuman Creator "
                                        "fits its own skeleton when it imports"))

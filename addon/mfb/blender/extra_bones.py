@@ -104,6 +104,20 @@ def _rig(context, name: str):
     return arm
 
 
+def _no_edit(arm) -> str:
+    """Why the rig's bones can't be added or removed now, or "": that is done in Edit Mode, which a rig outside the
+    view layer or disabled in viewports can't enter (one hidden with the eye can). Asking whether it shows comes
+    first: it brings the view layer's list up to date right after a collection was excluded."""
+    layer = bpy.context.view_layer
+    if not arm.visible_get(view_layer=layer) and layer.objects.get(arm.name) != arm:
+        return (f"{arm.name} isn't in the view layer, so its bones can't be changed: include its collection (its "
+                "checkbox in the Outliner)")
+    if arm.hide_viewport:
+        return (f"{arm.name} is disabled in viewports, so its bones can't be changed: turn off Disable in Viewports "
+                "(its monitor icon in the Outliner)")
+    return ""
+
+
 def _expression_names(arm) -> list[str]:
     """The face's expressions a bone can follow: the raw attributes on the face root (CTRL_expressions_*)."""
     root = arm.pose.bones.get(rig.FACE_ROOT) if arm.pose else None
@@ -132,6 +146,9 @@ def add_chain(arm, name: str, parent: str, points_by_side: dict[str, np.ndarray]
         raise Refused(f"{arm.name} has a bone named {taken[0]} already: choose another name")
     if rig.baked(arm):
         raise Refused(f"{rig.baked_message(arm)} before adding bones")
+    why = _no_edit(arm)
+    if why:
+        raise Refused(why)
     vl = bpy.context.view_layer
     prev, prev_mode = vl.objects.active, arm.mode
     vl.objects.active = arm
@@ -337,6 +354,10 @@ class MFB_OT_bind_extra_bones(bpy.types.Operator):
                          description="How smoothly the weight passes from bone to bone: 0 gives each vertex to one "
                                      "bone (rigid pieces, such as horns)")
 
+    @classmethod
+    def poll(cls, context):                          # as Bind to Body: a mesh in Edit Mode can't take weights
+        return context.mode == "OBJECT"
+
     def execute(self, context):
         try:
             arm = _rig(context, self.armature)
@@ -454,15 +475,21 @@ class MFB_OT_undrive_extra_bone(bpy.types.Operator):
 
 def remove_chain(arm, chain: str) -> tuple[list[str], list[str]]:
     """Take a chain off the rig: its bones, their drives and keys; the weights of meshes bound to it go to the joint
-    it hangs from. Returns (the bones removed, the meshes whose weights moved). Raises Refused."""
+    it hangs from. Returns (the bones removed, the meshes whose weights moved). Raises Refused, changing nothing."""
     sides = chains(arm).get(chain)
     if not sides:
         raise Refused(f"{arm.name} has no chain of extra bones named {chain}")
     if rig.baked(arm):
         raise Refused(f"{rig.baked_message(arm)} before removing bones")
+    why = _no_edit(arm)                              # the bones go last, in Edit Mode: nothing may change before that
+    if why:
+        raise Refused(why)
     bones = [b for bs in sides.values() for b in bs]
     parents = {b: chain_parent(arm, bs) for bs in sides.values() for b in bs}
     meshes = bound_meshes(arm, bones)
+    editing = [o.name for o in meshes if o.mode == "EDIT"]
+    if editing:                                      # its weights can't be moved there
+        raise Refused(f"{editing[0]} is bound to {chain} and is in Edit Mode: go back to Object Mode first")
     for o in meshes:                                 # each vertex's weight on the chain goes to its parent joint
         idx = {vg.index: vg.name for vg in o.vertex_groups if vg.name in parents}
         moved: dict[str, dict[int, float]] = {}

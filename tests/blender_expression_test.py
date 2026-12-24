@@ -3,6 +3,7 @@
 blender -b --factory-startup --python tests/blender_expression_test.py -- <head_with_blendshapes.dna> <out_dir>
 """
 import json
+import shutil
 import sys
 import traceback
 from pathlib import Path
@@ -120,6 +121,38 @@ try:
     check("Preview Selected and Neutral refuse while the Pose Editor holds the head, raw controls untouched",
           refused and dict(arm.pose.bones[rig.FACE_ROOT].items()) == raw)
     pick("jawOpen"); bpy.ops.mfb.expr_preview()
+
+    # --- a shape key moved in the Shape Keys list keeps its own weight: the rig finds each key's channel again
+    def weights():
+        return {k.name: round(k.value, 4) for k in head.data.shape_keys.key_blocks if abs(k.value) > 1e-4}
+
+    was, keys = weights(), head.data.shape_keys.key_blocks
+    on = next(iter(was))
+    for o in ctx.view_layer.objects:
+        o.select_set(o == head)
+    ctx.view_layer.objects.active = head
+    head.active_shape_key_index = keys.find(on)
+    bpy.ops.object.shape_key_move(type="DOWN")
+    rig.update_rig(arm, force=True)
+    now = weights()
+    check("after Move Shape Key Down, each shape key of the head keeps its own weight", was and now == was,
+          f"{was} -> {now}")
+    head.active_shape_key_index = keys.find(on)
+    bpy.ops.object.shape_key_move(type="UP")
+    rig.update_rig(arm, force=True)
+    head.shape_key_add(name="made_by_hand", from_mix=False)
+    rig.update_rig(arm, force=True)                         # the rig has seen this many keys
+    head.shape_key_add(name="made_by_hand_too", from_mix=False)
+    head.active_shape_key_index = len(keys) - 1             # then as many again, but one new at the top and the
+    bpy.ops.object.shape_key_move(type="TOP")               # last one gone: every key one place further
+    head.shape_key_remove(keys["made_by_hand"])
+    rig.update_rig(arm, force=True)
+    now = weights()
+    check("nor when a key is added and another removed, with as many keys as before", was and now == was,
+          f"{was} -> {now}")
+    head.shape_key_remove(keys["made_by_hand_too"])
+    head.active_shape_key_index = 0
+    rig.update_rig(arm, force=True)
 
     # --- sculpt jawOpen: push the lower face 3 mm forward in the posed shape
     st.mode = "EXPRESSION"
@@ -456,6 +489,133 @@ try:
         st.file_path, st.export_up = str(out / f"head_{up}.fbx"), up
         bpy.ops.mfb.expr_export_fbx()
     check("export FBX Y-up and Z-up", (out / "head_Y.fbx").stat().st_size > 1e6 and (out / "head_Z.fbx").exists())
+
+    # --- Range-of-Motion Animation again: the run before it leaves no keys behind
+    scene = bpy.context.scene
+    st.rom_step = 8
+    bpy.ops.mfb.expr_rom()
+    st.rom_step = 4
+    bpy.ops.mfb.expr_rom()
+    ad = arm.animation_data
+    path = f'pose.bones["{rig.FACE_ROOT}"]["{{}}"]'.format
+    curves = rig.slot_fcurves(ad.action, getattr(ad, "action_slot", None))
+    names = [e.name for c, e in sorted(XU._graph(arm).items()) if not e.is_psd]
+    last = max(int(k.co[0]) for fc in curves if fc.data_path.startswith(path("")[:-2]) for k in fc.keyframe_points)
+    wrong = {}
+    for i in range(12):                         # at its peak each expression plays alone, and none in between
+        for frame, want in ((scene.frame_start + 4 * i, []), (scene.frame_start + 4 * i + 2, [names[i]])):
+            on = [n for n in names if curves.find(path(n)).evaluate(frame) > 0.01]
+            if on != want:
+                wrong[frame] = on
+    check("Range-of-Motion Animation run again with fewer frames per expression: each expression plays alone, and "
+          "no key is left after the last frame", not wrong and last == scene.frame_end,
+          f"last key at {last}, the scene ends at {scene.frame_end}; "
+          + "; ".join(f"frame {f}: {on}" for f, on in list(wrong.items())[:3]))
+
+    # --- a bookmark list that got shorter than its selected row
+    st.bookmarks.clear()
+    st.bookmark_name = "one"
+    bpy.ops.mfb.expr_bookmark(action="ADD")
+    bpy.ops.mfb.expr_settings_file(save=True, filepath=str(out / "settings_one.json"))
+    for name in ("two", "three"):
+        st.bookmark_name = name
+        bpy.ops.mfb.expr_bookmark(action="ADD")
+    st.bookmark_index = 2
+    bpy.ops.mfb.expr_settings_file(save=False, filepath=str(out / "settings_one.json"))
+    try:
+        why = f"{bpy.ops.mfb.expr_bookmark(action='APPLY')}"
+    except RuntimeError as exc:                     # an operator's ERROR report raises in the background
+        why = str(exc).strip()
+    check("Load Settings with fewer bookmarks selects one that is there, and Apply applies it",
+          [b.name for b in st.bookmarks] == ["one"] and st.bookmark_index == 0 and why == "{'FINISHED'}",
+          f"row {st.bookmark_index} of {len(st.bookmarks)}: {why.splitlines()[-1][:90]}")
+    said = []
+    for action in ("APPLY", "REMOVE"):
+        st.bookmark_index = 5                       # a row that isn't there (set by a script, say)
+        try:
+            said.append(f"ran: {bpy.ops.mfb.expr_bookmark(action=action)}")
+        except RuntimeError as exc:
+            said.append(str(exc).strip())
+    check("Apply and Remove with no bookmark selected say so, and the list stays",
+          all("bookmark" in s and "Traceback" not in s and "ran" not in s for s in said) and len(st.bookmarks) == 1,
+          " | ".join(s.splitlines()[-1][:90] for s in said))
+    st.bookmark_index = 0
+
+    # --- a character assembled in centimetres, from a file that is then moved away
+    src = out / "moved_away"
+    src.mkdir(exist_ok=True)
+    shutil.copy(head_path, src / "head.dna")
+    units = scene.unit_settings.scale_length, scene.unit_settings.length_unit
+    cm = assemble(AssembleOptions(head_dna=str(src / "head.dna"), name="CM", materials=False, metres=False,
+                                  blend_shapes=False))["armatures"]["head"]
+    st.armature = cm
+    bpy.ops.mfb.expr_refresh()
+    pick("jawOpen")
+    bpy.ops.mfb.expr_previews()
+    ctx.view_layer.update()
+    row = [XU._head_mesh(cm), *sorted(bpy.data.collections["MFB_Previews"].objects, key=lambda o: o.location.x)]
+    spans = [XU._world(o, XU.MIO.positions(o.data))[:, 0] for o in row]
+    spans = [(float(x.min()), float(x.max())) for x in spans]
+    apart = all(b[0] >= a[1] for a, b in zip(spans, spans[1:]))
+    check("Preview Downstream in a character assembled in centimetres sets the previews side by side, next to the "
+          "head", len(row) > 2 and apart, f"{len(row) - 1} previews; the head spans {spans[0][0]:.1f} to "
+          f"{spans[0][1]:.1f}, the first two previews {spans[1][0]:.1f} to {spans[1][1]:.1f} and {spans[2][0]:.1f} "
+          f"to {spans[2][1]:.1f}")
+    bpy.ops.mfb.expr_delete_previews()
+    bpy.ops.mfb.expr_match_joints()             # the first edit: a working copy, with the file it came from recorded
+    working, moves = cm["mfb_head_dna"], st.status
+    shutil.rmtree(src)
+    try:
+        why = f"ran: {bpy.ops.mfb.expr_match_joints()}"
+    except RuntimeError as exc:
+        why = str(exc).strip()
+    check("Run Joints Matching says which file to put back when the DNA the head was assembled from is gone, and "
+          "changes nothing", "moved_away" in why and "Traceback" not in why and cm["mfb_head_dna"] == working
+          and Path(working).is_file() and st.status == moves, why.splitlines()[-1][:130])
+    scene.unit_settings.scale_length, scene.unit_settings.length_unit = units
+    st.armature = arm
+    bpy.ops.mfb.expr_refresh()
+
+    # --- a Pose Editor edit of the head that numbers its correctives anew: the expression list follows
+    def stale():
+        graph = XU._graph(arm)
+        panel = {c: e.name for c, e in XU._panel_graph(arm).items()}
+        return ([e.name for e in st.expressions if e.control not in graph or graph[e.control].name != e.name]
+                or [f"the panel's {n}" for c, n in panel.items() if c not in graph or graph[c].name != n])
+
+    ps = scene.mfb_pose
+    ps.armature, ps.kind = arm, "head"
+    XU._panel_graph(arm)                            # as the panel has it, drawn before the edit
+    count = len(st.expressions)
+    pick(max(e.name for e in st.expressions if e.is_psd and "pose" not in e.name and "." not in e.name))
+    picked = st.expressions[st.expr_index].name
+    raw = dna().definition.raw_control_names
+    joint = next(pb.name for pb in arm.pose.bones
+                 if pb.name in dna().definition.joint_names and f"{pb.name}.qx" not in raw)
+    for pb in arm.pose.bones:
+        pb.select = pb.name == joint
+    ps.new_name = "test_UERBFSolver"
+    bpy.ops.mfb.pose_new_solver()                   # its driver gets 4 raw controls, before every corrective
+    old = stale()
+    check("after a new Pose Editor solver on the head, every expression in the list has its control's new number, "
+          "and the selected one stays selected", not old and len(st.expressions) == count
+          and st.expressions[st.expr_index].name == picked,
+          f"{len(old)} of {len(st.expressions)} point at another control ({', '.join(old[:2])}); selected: "
+          f"{st.expressions[st.expr_index].name}")
+    bpy.ops.mfb.expr_refresh()
+    pick(picked)
+    XU._panel_graph(arm)
+    head_dna, read = dna(), {int(c) for c in dna().behavior.psd_columns}
+    neck = next(i for i, s in enumerate(head_dna.rbf.solvers) if read & {
+        int(c) for p in s.pose_indices for c in head_dna.rbf_ext.poses[int(p)].output_control_indices})
+    ps.solver_index = neck
+    bpy.ops.mfb.pose_delete_solver()                # the correctives that read its poses go with it
+    old, left = stale(), len(XU._graph(arm))
+    check("after Delete Solver on the solver the head's correctives read, the list has the expressions that are "
+          "left, with their new numbers, and the selected one stays selected", not old
+          and len(st.expressions) == left < count and st.expressions[st.expr_index].name == picked,
+          f"{count} before, {left} in the DNA, {len(st.expressions)} listed, {len(old)} point at another control "
+          f"({', '.join(old[:2])}); selected: {st.expressions[st.expr_index].name}")
 except Exception:
     traceback.print_exc()
     results.append(False)

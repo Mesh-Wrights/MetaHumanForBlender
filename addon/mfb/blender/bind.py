@@ -320,6 +320,8 @@ def _unfit(obj) -> str:
 
 def _refusal(obj, bone_names: set[str]) -> str:
     """Why `obj` can't be bound as it is, or "" when it can."""
+    if obj.mode == "EDIT":                           # no weight can be written there: its old ones would only be lost
+        return f"{obj.name} is in Edit Mode: go back to Object Mode first"
     others = [o.name for o in bpy.data.objects if o.data == obj.data and o != obj]
     if others:                                       # the weights live in the mesh: they'd change there too
         return (f"{obj.name} shares its mesh with {', '.join(others)}: make it single user "

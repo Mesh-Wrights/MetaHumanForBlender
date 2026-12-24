@@ -8,6 +8,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 
+from ..core import dna_cleanup, history
 from ..core.space import UNIT_TO_METRES, Space
 from ..dna.handedness import FLIPPED_AXIS, quaternion_controls
 from ..dna.reader import DIRECTIONS, DNA, read_dna
@@ -60,6 +61,9 @@ class LibraryEntry:
 
 
 EXPORT_MANIFEST = "exportmanifest.json"
+# Folders the add-on makes next to a .blend file, which can be saved in a character's folder: DNA History's versions
+# and the working copies Clean Up DNA Copies moved away. Their DNA files are never a character's own.
+OWN_FOLDERS = {history.FOLDER.lower(), dna_cleanup.UNUSED.lower()}
 
 
 def _library_entry(folder: Path) -> LibraryEntry | None:
@@ -89,7 +93,7 @@ def scan_library(directory: str | Path) -> list[LibraryEntry]:
     """
     root = Path(directory)
     try:
-        subs = sorted(p for p in root.iterdir() if p.is_dir())
+        subs = sorted(p for p in root.iterdir() if p.is_dir() and p.name.lower() not in OWN_FOLDERS)
     except OSError:
         return []
     entries = [e for e in (_library_entry(f) for f in [root, *subs]) if e]
@@ -102,11 +106,18 @@ def dna_role(dna: DNA) -> str:
 
 
 def scan_folder(folder: str | Path) -> FolderScan:
-    """Find the head DNA, body DNA and textures folder in a MetaHuman export folder."""
+    """Find the head DNA, body DNA and textures folder in a MetaHuman export folder.
+
+    Of several DNA files of a part, the one nearest the folder's top wins (then the first by name): the character's
+    own head.dna, not a copy kept in a sub-folder. The add-on's own folders below it (OWN_FOLDERS) aren't read: with
+    the .blend file saved in the character's folder, they hold earlier states of its DNA."""
     folder = Path(folder)
     scan = FolderScan()
-    candidates: dict[str, list[tuple[int, str]]] = {"head": [], "body": []}
+    candidates: dict[str, list[tuple[int, int, str]]] = {"head": [], "body": []}
     for path in sorted(folder.rglob("*.dna")):
+        below = path.relative_to(folder).parts[:-1]
+        if any(part.lower() in OWN_FOLDERS for part in below):
+            continue
         try:
             dna = read_dna(path, geometry=False)
         except Exception:
@@ -115,11 +126,11 @@ def scan_folder(folder: str | Path) -> FolderScan:
         role = dna_role(dna)
         # A body DNA whose meshes already include the head ("combined") is a last resort.
         penalty = int(any("combined" in m.lower() for m in dna.definition.mesh_names))
-        candidates[role].append((penalty, str(path)))
+        candidates[role].append((penalty, len(below), str(path)))
     if candidates["head"]:
-        scan.head = min(candidates["head"])[1]
+        scan.head = min(candidates["head"])[2]
     if candidates["body"]:
-        scan.body = min(candidates["body"])[1]
+        scan.body = min(candidates["body"])[2]
     maps = folder / "Maps"                       # MetaHuman Creator's Export to DCC puts textures here
     if maps.is_dir() and any(f.suffix.lower() in IMAGE_EXTS for f in maps.rglob("*")):
         scan.textures = str(maps)
@@ -290,16 +301,19 @@ def assemble(opts: AssembleOptions) -> dict:
     # materials (textures found by name in the textures folder) and wrinkle maps
     if opts.materials:
         head_maps = head.definition.animated_map_names if head else []
-        result["materials"] = materials.apply_materials(result["meshes"], opts.textures, name, head_maps)
+        result["materials"] = materials.apply_materials(result["meshes"], opts.textures, name, head_maps,
+                                                        units=1.0 if opts.metres else 100.0)
         if opts.unreal_look:
             from . import look                      # it reads the character this builds
             look.turn_on(root, scene)
     if opts.lights:
-        target = armatures["head"].matrix_world @ armatures["head"].data.bones[0].head_local             if head else (0.0, 0.0, 1.5)
+        units = 1.0 if opts.metres else 100.0       # scene units per metre: the rig is laid out in metres
+        target = armatures["head"].matrix_world @ armatures["head"].data.bones[0].head_local             if head else (0.0, 0.0, 1.5 * units)
         face_root = armatures.get("head") and armatures["head"].data.bones.get(rig.FACE_ROOT)
         if face_root:
             target = armatures["head"].matrix_world @ face_root.head_local
-        result["lights"] = materials.build_light_rig(ensure_collection(f"{name}_Lights", root), tuple(target))
+        result["lights"] = materials.build_light_rig(ensure_collection(f"{name}_Lights", root), tuple(target),
+                                                     units=units)
 
     # body RigLogic: RBF correctives and twist/swing joints follow the body pose
     if body and opts.body_rig:

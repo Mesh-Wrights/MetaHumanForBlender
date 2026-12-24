@@ -225,11 +225,18 @@ class _Runtime:
         self._life_raw = None               # see life_controls()
         self.last_key: bytes | None = None
         self.mesh_keys: dict[str, np.ndarray] = {}
+        self.key_names: dict[str, list[str]] = {}   # the shape keys each of mesh_keys was made for, in their order
         self.named = None                   # the game LOD preview this runtime has named its written bones for
 
     def key_map(self, mesh_obj) -> np.ndarray:
         cached = self.mesh_keys.get(mesh_obj.name)
         kb = mesh_obj.data.shape_keys.key_blocks
+        names = kb.keys()
+        # a map made for these keys in another order (one moved in the Shape Keys list), or for others (one removed
+        # and one added) gives each key the weight of the one that had its place: it is made again. One put in
+        # mesh_keys without its names (contact_sheet) is for the keys as they are now
+        if cached is not None and self.key_names.setdefault(mesh_obj.name, names) != names:
+            cached = None
         if cached is None or len(cached) != len(kb):
             # keys record their DNA channel at build time (names may be cut to 63 bytes);
             # keys made by hand fall back to a name match
@@ -237,6 +244,7 @@ class _Runtime:
             lookup = {n: i for i, n in enumerate(self.channel_names)}
             cached = np.array([recorded.get(k.name, lookup.get(k.name, -1)) for k in kb], np.intp)
             self.mesh_keys[mesh_obj.name] = cached
+            self.key_names[mesh_obj.name] = names
         return cached
 
 

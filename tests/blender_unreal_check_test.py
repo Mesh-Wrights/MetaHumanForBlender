@@ -23,7 +23,7 @@ from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
 from mfb.blender import export_ue, game_lod, pose_ui, rig, unreal_check  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble, scan_folder  # noqa: E402
-from mfb.blender.build import PROP_DNA_PATH, SHAPE_CHANNELS  # noqa: E402
+from mfb.blender.build import PROP_DNA_PATH, PROP_ROLE, SHAPE_CHANNELS  # noqa: E402
 from mfb.blender.ctx import set_mode  # noqa: E402
 from mfb.core import expression as X  # noqa: E402
 from mfb.core import unreal_check as U  # noqa: E402
@@ -512,9 +512,17 @@ try:
     thead = next(o for o in tarm.children if o.get(SHAPE_CHANNELS))
     named_by = thead[PROP_DNA_PATH]
     thead[PROP_DNA_PATH] = str(out / "moved_template.dna")
+    # the export names a head mesh's morph targets from the head DNA in use (export_ue.shape_dna_path): the file the
+    # mesh was assembled from can be gone
+    ln = line(unreal_check.run(bpy.context, tarm, opts), "DNA")
+    check("the file a head mesh was assembled from is gone, the head DNA in use is there: fine, as the export reads "
+          "that one", ln.level == U.OK, show(ln))
+    role = thead[PROP_ROLE]
+    del thead[PROP_ROLE]                                     # a mesh of no part is named by the file it came from
     ln = line(unreal_check.run(bpy.context, tarm, opts), "DNA")
     check("the DNA that names the morph targets is missing: an error, Select shows the mesh", ln.level == U.ERROR
           and "morph targets" in ln.text and thead.name in ln.objects, show(ln))
+    thead[PROP_ROLE] = role
     thead[PROP_DNA_PATH] = named_by
 
     # --- Separate skeletons, assembled for real (Combine Skeletons off)

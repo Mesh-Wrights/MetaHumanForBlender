@@ -229,8 +229,9 @@ def relink(context, copies: dict) -> list[str]:
     return notes
 
 
-def make_guides(context, hair, settings, unit_scale: float, progress=None) -> tuple[object, int, int]:
-    """Make (or remake) the guides of one hair object. Returns (guides object, guides, strands)."""
+def make_guides(context, hair, settings, progress=None) -> tuple[object, int, int]:
+    """Make (or remake) the guides of one hair object. Returns (guides object, guides, strands). Per cm² counts the
+    real area the roots cover, from the scene's unit: not from the Scale the Groom Exporter gives the file."""
     with gexport.as_made([hair]):
         sizes, world, radius = read_strands(hair, context.evaluated_depsgraph_get())
     if not len(sizes):
@@ -239,7 +240,7 @@ def make_guides(context, hair, settings, unit_scale: float, progress=None) -> tu
         count = core.guide_count(len(sizes), 0.0, total=settings.total)
     else:
         starts = np.concatenate(([0], np.cumsum(sizes)[:-1])).astype(np.int64)
-        area_cm2 = core.root_area(world[starts]) * unit_scale * unit_scale
+        area_cm2 = core.root_area(world[starts]) * (100.0 * gexport.metres_per_unit()) ** 2
         count = core.guide_count(len(sizes), area_cm2, per_cm2=settings.per_cm2)
     g = core.make_guides(sizes, world, count, settings.points, progress=progress)
     obj = _store_guides(context, hair, g.sizes, g.positions, radius)
@@ -322,7 +323,6 @@ class MFB_OT_groom_make_guides(bpy.types.Operator):
                                     "guides for them") if skipped else
                         "Select the hair Curves objects to make guides for (not their guides)")
             return {"CANCELLED"}
-        unit_scale = context.scene.mfb_groom.unit_scale if hasattr(context.scene, "mfb_groom") else 100.0
         wm = context.window_manager
         made, notes, weighted = [], [], 0
         t0 = time.time()
@@ -332,7 +332,7 @@ class MFB_OT_groom_make_guides(bpy.types.Operator):
                 def tick(f, i=i):
                     wm.progress_update(int(100 * (i + f)))
                 try:
-                    obj, n_guides, _ = make_guides(context, hair, gs, unit_scale, tick)
+                    obj, n_guides, _ = make_guides(context, hair, gs, tick)
                 except Refused as exc:                 # refused before anything changed
                     notes.append(str(exc))
                     continue

@@ -378,12 +378,14 @@ the smile and on the open jaw.
   zero; **Neutral** returns the face to rest.
 - **Preview Downstream** makes preview meshes (`PREVIEW_<name>`, in the `MFB_Previews`
   collection) of up to 24 combination shapes that depend on the selected expression
-  (**Unlocked Only**: just the unlocked ones); the bin button deletes them.
+  (**Unlocked Only**: just the unlocked ones), in a row next to the head; the bin button deletes
+  them.
 
 ## Bookmarks, Animation and Files
 
 - Save groups of expressions as **Bookmarks**. Eye and full-face presets are included.
-- Make a **Range-of-Motion Animation** to check every expression.
+- Make a **Range-of-Motion Animation** to check every expression. It replaces the keys the
+  face's raw attributes have from the scene's first frame on, an earlier range of motion included.
 - Save and load a **Settings File**.
 
 ## Saving your work

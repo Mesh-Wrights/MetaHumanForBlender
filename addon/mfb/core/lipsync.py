@@ -187,15 +187,23 @@ def parse(text: str, suffix: str = "", dat_fps: float = 24.0) -> Track:
     return parse_tsv(head)
 
 
+def _text(raw: bytes) -> str | None:
+    """A file's bytes as text: UTF-8, or UTF-16 when a byte order mark says so (what Windows PowerShell's > and
+    Out-File write, and Notepad's "UTF-16"). None when they are neither."""
+    try:
+        return raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
+
+
 def read_track(path, dat_fps: float = 24.0) -> Track:
     path = Path(path)
     try:
         raw = path.read_bytes()
     except OSError as exc:
         raise LipSyncError(f"Couldn't read {path.name}: {exc.strerror or exc}") from None
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
+    text = _text(raw)
+    if text is None:
         text = raw.decode("latin-1")
     if "\0" in text:
         raise LipSyncError(f"{path.name} isn't a text file: choose the lip sync tool's TSV, JSON, XML or .dat output")
@@ -240,7 +248,11 @@ def table_from_dict(data) -> Table:
         raise LipSyncError("Not a mouth shapes file: it has no \"shapes\"")
     if data.get("format", FORMAT) != FORMAT:
         raise LipSyncError(f"Not a mouth shapes file: its format is {data.get('format')!r}")
-    if int(data.get("version", VERSION)) > VERSION:
+    try:
+        version = int(data.get("version", VERSION))
+    except (TypeError, ValueError, OverflowError):
+        raise LipSyncError(f"Not a mouth shapes file: its version is {data.get('version')!r}, not a number") from None
+    if version > VERSION:
         raise LipSyncError(f"A mouth shapes file of version {data.get('version')}: update the add-on to read it")
     shapes, labels = {}, {}
     for name, entry in data["shapes"].items():
@@ -250,7 +262,7 @@ def table_from_dict(data) -> Table:
         for ctrl, value in entry.get("controls", {}).items():
             try:
                 v = float(value)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 raise LipSyncError(f"Mouth shape {name!r}: {ctrl} is {value!r}, not a number") from None
             if not math.isfinite(v):
                 raise LipSyncError(f"Mouth shape {name!r}: {ctrl} is {value!r}, not a number")
@@ -260,9 +272,14 @@ def table_from_dict(data) -> Table:
     if not shapes:
         raise LipSyncError("The mouth shapes file has no shapes")
     sets = {}
+    if not isinstance(data.get("sets") or {}, dict):
+        raise LipSyncError("The mouth shapes file's \"sets\" aren't a table of shape sets")
     for set_name, names in (data.get("sets") or {}).items():
         if not isinstance(names, dict):
             raise LipSyncError(f"Shape set {set_name!r} isn't a table of names")
+        for key, s in names.items():
+            if not isinstance(s, str):
+                raise LipSyncError(f"Shape set {set_name!r}: {key} is {s!r}, not a shape's name")
         bad = sorted(s for s in names.values() if s not in shapes)
         if bad:
             raise LipSyncError(f"Shape set {set_name!r} names {', '.join(map(str, bad[:3]))}, which the file's "
@@ -289,9 +306,12 @@ def load_table(path=None) -> Table:
     """The table in `path`, or the built-in one (None or "")."""
     path = Path(path) if path else DATA
     try:
-        text = path.read_text(encoding="utf-8-sig")
+        text = _text(path.read_bytes())
     except OSError as exc:
         raise LipSyncError(f"Couldn't read the mouth shapes file {path.name}: {exc.strerror or exc}") from None
+    if text is None:
+        raise LipSyncError(f"The mouth shapes file {path.name} isn't UTF-8 text: save it as UTF-8 in your text "
+                           f"editor, or choose the JSON file Save Shapes File wrote")
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:

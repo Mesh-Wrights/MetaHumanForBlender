@@ -28,7 +28,19 @@ def raises(fn, *args, contains=""):
         fn(*args)
     except L.LipSyncError as exc:
         return contains in str(exc), str(exc)
+    except Exception as exc:                    # a traceback for the user: never the right answer
+        return False, f"{type(exc).__name__}: {exc}"
     return False, "no error"
+
+
+def attempt(fn, *args):
+    """(what it gives, "") or (None, why not): a LipSyncError's message, or any other error with its type."""
+    try:
+        return fn(*args), ""
+    except L.LipSyncError as exc:
+        return None, str(exc)
+    except Exception as exc:
+        return None, f"{type(exc).__name__}: {exc}"
 
 
 def cues(track):
@@ -121,14 +133,43 @@ for label, data, part in (
         ("another format", {"format": "x", "shapes": {"a": {}}}, "format"),
         ("a newer version", {"version": 9, "shapes": {"a": {}}}, "update the add-on"),
         ("a value that isn't a number", {"shapes": {"a": {"controls": {"CTRL_C_jaw.ty": "wide"}}}}, "not a number"),
-        ("a set naming a missing shape", {"shapes": {"a": {}}, "sets": {"S": {"X": "b"}}}, "don't have")):
+        ("a set naming a missing shape", {"shapes": {"a": {}}, "sets": {"S": {"X": "b"}}}, "don't have"),
+        # a file edited by hand: each slip is said, none is a traceback (the panel's list reads the file on a redraw)
+        ("a value too large to be a number", {"shapes": {"a": {"controls": {"CTRL_C_jaw.ty": 10 ** 400}}}},
+         "not a number"),
+        ("a version that isn't a number", {"version": "1.0", "shapes": {"a": {}}}, "version is '1.0'"),
+        ("a version left empty", {"version": None, "shapes": {"a": {}}}, "version is None"),
+        ("sets that aren't a table", {"shapes": {"a": {}}, "sets": ["S"]}, "\"sets\""),
+        ("a set name whose shape is a list", {"shapes": {"a": {}}, "sets": {"S": {"X": ["a"]}}},
+         "not a shape's name")):
     ok, msg = raises(L.table_from_dict, data, contains=part)
     check(f"table refused: {label}", ok, msg)
+check("table: a version written as 1.0 reads", attempt(L.table_from_dict, {"version": 1.0, "shapes": {"a": {}}})[0]
+      is not None)
 with tempfile.TemporaryDirectory() as tmp:
     bad = Path(tmp) / "bad.json"
     bad.write_text("{ nope", encoding="utf-8")
     ok, msg = raises(L.load_table, bad, contains="isn't JSON")
     check("table refused: a file that isn't JSON", ok, msg)
+    # the Shapes File saved by a text editor in another encoding
+    text = L.dump_table(tbl)
+    u16 = Path(tmp) / "utf16.json"
+    u16.write_bytes(b"\xff\xfe" + text.encode("utf-16-le"))
+    t16, msg = attempt(L.load_table, u16)
+    check("table saved as UTF-16 with a byte order mark (Notepad, Windows PowerShell): read",
+          t16 is not None and t16.shapes == tbl.shapes and t16.sets == tbl.sets, msg)
+    ansi = Path(tmp) / "ansi.json"
+    ansi.write_bytes(text.replace('"Rhubarb"', '"Rhubarb fran\u00e7ais"').encode("cp1252"))
+    ok, msg = raises(L.load_table, ansi, contains="UTF-8")
+    check("table refused: a file saved as ANSI with an accented name", ok, msg)
+    wav = Path(tmp) / "line.json"
+    wav.write_bytes(b"RIFF\x24\xff\xfe\x00WAVEfmt \x10\x00\x00\x00")
+    ok, msg = raises(L.load_table, wav, contains="UTF-8")
+    check("table refused: a sound file picked by mistake", ok, msg)
+    odd = Path(tmp) / "odd.json"
+    odd.write_bytes(b"\xff\xfe\x00\xd8\x41")
+    ok, msg = raises(L.load_table, odd, contains="UTF-8")
+    check("table refused: bytes that only start like UTF-16", ok, msg)
 
 # --- which set a file's names are in
 check("Rhubarb's own formats: Rhubarb's letters", L.pick_set(tbl, ["E", "rest"], "Rhubarb TSV") == "Rhubarb")
@@ -233,6 +274,26 @@ with tempfile.TemporaryDirectory() as tmp:
     check("refused: a file that isn't text", ok, msg)
     ok, msg = raises(L.read_track, d / "missing.tsv", contains="Couldn't read")
     check("refused: a file that isn't there", ok, msg)
+    # Windows PowerShell's > (rhubarb -f tsv line.wav > line.tsv) writes UTF-16 with a byte order mark
+    (d / "ps.tsv").write_bytes(b"\xff\xfe" + tsv.replace("\n", "\r\n").encode("utf-16-le"))
+    t, msg = attempt(L.read_track, d / "ps.tsv")
+    check("TSV saved as UTF-16 with a byte order mark (PowerShell's >): read",
+          t is not None and cues(t) == EXPECT + [(0.47, "X")] and t.kind == "Rhubarb TSV", msg)
+    (d / "ps.json").write_bytes(b"\xff\xfe" + js.encode("utf-16-le"))
+    t, msg = attempt(L.read_track, d / "ps.json")
+    check("JSON saved as UTF-16: read", t is not None and cues(t) == EXPECT and t.kind == "Rhubarb JSON", msg)
+    (d / "ps.xml").write_bytes(b"\xfe\xff" + xml.encode("utf-16-be"))
+    t, msg = attempt(L.read_track, d / "ps.xml")
+    check("XML saved as UTF-16, big end first: read", t is not None and cues(t) == EXPECT and t.kind == "Rhubarb XML",
+          msg)
+    (d / "bom8.tsv").write_bytes(b"\xef\xbb\xbf" + tsv.encode("utf-8"))
+    t, msg = attempt(L.read_track, d / "bom8.tsv")
+    check("TSV saved as UTF-8 with a byte order mark: read", t is not None and cues(t)[:5] == EXPECT, msg)
+    for name, raw in (("bin16.tsv", b"\xff\xfe\x00\x00\x01\x00\x02\x00"), ("odd16.tsv", b"\xff\xfe\x00\xd8\x00"),
+                      ("nobom16.tsv", tsv.encode("utf-16-le"))):
+        (d / name).write_bytes(raw)
+        ok, msg = raises(L.read_track, d / name, contains="isn't a text file")
+        check(f"refused: {name}, not text though it starts like UTF-16 (or is UTF-16 without the mark)", ok, msg)
 
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

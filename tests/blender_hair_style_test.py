@@ -427,6 +427,41 @@ try:
     select(empty)
     ok, msg = refused(bpy.ops.mfb.hair_style_save, "has no strands", name="Nothing")
     check("hair without strands: refused, nothing written", ok and len(list(folder.glob("*"))) == n_before, msg)
+
+    # --- the chosen style stays the chosen one when the styles in the folder change
+    shelf = OUT / "styles_shelf"
+    shelf.mkdir(exist_ok=True)
+    for f in shelf.glob("*"):
+        f.unlink()
+
+    def tiny(name):
+        """A style file of one strand, as copied into the folder from someone else."""
+        part = HS.Part(name, np.array([2]), np.zeros((1, 2), np.float32), np.array([[0, 0, 0], [0, 0, 0.01]]),
+                       np.array([0.0, 0.01]))
+        HS.write_style(shelf / HS.file_name(name), HS.Style(name, [part]))
+
+    def chosen():
+        return Path(s.style).stem if s.style else ""
+
+    tiny("Bob"), tiny("Curly")
+    s.folder = str(shelf)
+    bpy.ops.mfb.hair_style_refresh()
+    s.style = str(shelf / "Curly.mfbhair")
+    tiny("Afro")                                   # its name sorts before the others
+    bpy.ops.mfb.hair_style_refresh()
+    check("a style added to the folder: after Refresh Styles the chosen style is still the chosen one",
+          chosen() == "Curly" and [e.name for e in styles.library(s)] == ["Afro", "Bob", "Curly"], chosen())
+    s.style = str(shelf / "Curly.mfbhair")
+    (shelf / "Afro.mfbhair").unlink()
+    (shelf / "Bob.mfbhair").unlink()
+    bpy.ops.mfb.hair_style_refresh()
+    check("styles taken out of the folder: the chosen style is still the chosen one", chosen() == "Curly", chosen())
+    tiny("Bob")
+    (shelf / "Curly.mfbhair").unlink()
+    bpy.ops.mfb.hair_style_refresh()
+    check("the chosen style itself taken out: the first one is chosen", chosen() == "Bob", chosen())
+    s.folder = str(folder)
+    check("back in the first folder: one of its styles is chosen", chosen() == "Short Crop", chosen())
 except Exception:
     import traceback
     traceback.print_exc()

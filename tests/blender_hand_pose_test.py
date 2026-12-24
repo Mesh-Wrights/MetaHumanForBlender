@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "addon"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _testutil import reset_scene  # noqa: E402
 import mfb  # noqa: E402
+from mfb.blender import fingers as FB  # noqa: E402
 from mfb.blender import hand_pose_ui as HU  # noqa: E402
 from mfb.blender import menu, rig  # noqa: E402
 from mfb.blender.assemble import AssembleOptions, assemble, scan_folder  # noqa: E402
@@ -107,6 +108,7 @@ try:
     scan = scan_folder(folder)
     res = assemble(AssembleOptions(body_dna=scan.body, name="H", materials=False))
     arm = res["armatures"]["body"]
+    arm_units = 1.0 if rig.assembled_in_metres(arm) else 100.0
     sc = bpy.context.scene
     st = sc.mfb_hand
     st.file = str(out / "my_hand_poses.json")
@@ -338,6 +340,28 @@ try:
         p.name for p in H.from_json(path.read_text(encoding="utf-8"))] == ["WAVE"])
     st.pose = HU.BUILTIN + "Fist"
     check("a built-in pose can't be removed", not bpy.types.MFB_OT_hand_pose_remove.poll(bpy.context))
+
+    # --- a hand the Finger Controls' sliders shape is saved as it shows: the joints' own rotation holds none of it
+    rest_all()
+    tips = [f"{f}_03_l" for f in ("thumb", "index", "middle", "ring", "pinky")]
+    at_rest = world_heads(tips)
+    FB.add(arm)
+    arm.pose.bones["hand_l"]["fist"] = 1.0
+    arm.update_tag()
+    bpy.context.view_layer.update()
+    shown = world_heads(tips)
+    r = run(bpy.ops.mfb.hand_pose_save, name="Slider Fist", hand="LEFT")
+    FB.remove(arm)
+    rest_all()
+    back = float(np.abs(world_heads(tips) - at_rest).max())
+    apply(HU.MINE + "Slider Fist", "LEFT")
+    off = float(np.abs(world_heads(tips) - shown).max())
+    check("a hand shaped with the Finger Controls' Fist slider, saved, then applied without the sliders: the hand "
+          "that was saved", r == {"FINISHED"} and float(np.abs(shown - at_rest).max()) > 0.03 * arm_units
+          and back < 1e-6 * arm_units and off < 1e-4 * arm_units,
+          f"the fingertips moved {float(np.abs(shown - at_rest).max()) / arm_units:.4f} m with the slider; the "
+          f"saved pose leaves them {off / arm_units:.4f} m from there")
+    rest_all()
 
     # --- a pose file that can't be read
     path.write_text('{"format": "something else"}', encoding="utf-8")

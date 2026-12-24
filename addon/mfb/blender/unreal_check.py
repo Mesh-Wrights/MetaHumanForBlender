@@ -325,10 +325,13 @@ def _dna(arm, meshes, dnas, opts) -> U.Line:
     reads = _reads(arm, meshes, opts)
     files = [(f"the {kind} DNA", path, kind) for kind, path in
              (("head", arm.get("mfb_head_dna")), ("body", export_ue.body_dna_path(arm))) if path and reads[kind]]
-    named: dict[str, list] = {}             # the DNA that names a mesh's morph targets (export_ue._shape_names)
+    # the DNA that names a mesh's morph targets: the one the export reads (export_ue.shape_dna_path), which for a
+    # head or body mesh is the DNA in use, not the file the mesh was assembled from
+    named: dict[str, list] = {}
     for m in meshes:
-        if m.get(SHAPE_CHANNELS) and m.get(PROP_DNA_PATH):
-            named.setdefault(str(m[PROP_DNA_PATH]), []).append(m.name)
+        path = export_ue.shape_dna_path(m, arm) if m.get(SHAPE_CHANNELS) else ""
+        if path:
+            named.setdefault(path, []).append(m.name)
     files += [(f"the DNA that names the morph targets of {U.names(objs, 1)}", path, None)
               for path, objs in named.items() if path not in {p for _, p, _ in files}]
     if not files:

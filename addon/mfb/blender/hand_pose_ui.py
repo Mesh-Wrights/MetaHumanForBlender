@@ -373,8 +373,12 @@ class MFB_OT_hand_pose_save(bpy.types.Operator):
                                f"MetaHuman body's hands")
             path = pose_file(context)
             mine = _mine_or_refuse(path)
-            pose = H.HandPose(name, side, {b: tuple(rotation(arm.pose.bones[H.joint_name(b, side)]))
-                                           for b in H.JOINTS})
+            # The hand as it shows, as the body rig reads it (rig.joint_rotation): a joint's own rotation, and what the
+            # Finger Controls' sliders turn it after that, or the pose the Body Animation Controls give it. The
+            # joint's own rotation alone holds none of those: the pose saved would be another hand.
+            joints = {b: arm.pose.bones[H.joint_name(b, side)] for b in H.JOINTS}
+            pose = H.HandPose(name, side, {b: tuple(rig.joint_rotation(arm, pb)) for b, pb in joints.items()})
+            turned = any(H.angle(pose.rotations[b], rotation(pb)) > 0.01 for b, pb in joints.items())
             poses, added, _ = H.merge(mine, [pose])
             try:
                 _write(path, poses)
@@ -385,7 +389,10 @@ class MFB_OT_hand_pose_save(bpy.types.Operator):
             return {"CANCELLED"}
         _pick(st, MINE + pose.name)
         st.status = f"{'Saved' if added else 'Replaced'} {name} ({_HAND[side]} hand) in {path.name}"
-        self.report({"INFO"}, f"{st.status} ({path})")
+        # Apply turns the joints themselves, and the controls turn them further
+        note = (f". It is the hand as it shows, with what the controls of {arm.name} turn its fingers: applied to a "
+                f"hand whose controls still turn them, both add up") if turned else ""
+        self.report({"INFO"}, f"{st.status} ({path}){note}")
         return {"FINISHED"}
 
 

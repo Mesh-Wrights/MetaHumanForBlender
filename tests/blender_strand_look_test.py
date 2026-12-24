@@ -389,6 +389,33 @@ check("in centimetres, 0.08 mm is a radius of 0.004 units", abs(attr(hair, "radi
       attr(hair, "radius").max())
 bpy.context.scene.unit_settings.scale_length = 1.0
 
+# --- 8. several selected, the active hair made last: the panel shows its settings, so its look goes on all of them
+first = make_hair("a_made_first", roots[:6], 5, scalp)
+last = make_hair("b_made_last", roots[6:12], 5, scalp)
+mine = last.mfb_strand_look
+mine.use_width = mine.use_roughness = mine.use_clumps = False
+mine.colour = mine.tip_colour = (1.0, 0.0, 0.0)
+mine.colour_variation = 0.0
+widths = attr(first, "radius").copy(), attr(last, "radius").copy()
+select(first, last, active=last)
+r = run(bpy.ops.mfb.strand_look_apply)
+red = [attr(o, "color") for o in (first, last)]
+check("several selected: the active hair's look, also when it isn't the first of them in the scene",
+      r == {"FINISHED"} and all(c is not None and np.allclose(c[:, :3], (1.0, 0.0, 0.0), atol=1e-4) for c in red)
+      and np.array_equal(attr(first, "radius"), widths[0]) and np.array_equal(attr(last, "radius"), widths[1]),
+      (r, None if red[1] is None else red[1][0].round(3).tolist(), float(attr(last, "radius")[0])))
+check("... and the other hair gets the active hair's settings, which stay as they were set",
+      tuple(mine.colour) == (1.0, 0.0, 0.0) and not mine.use_width
+      and tuple(first.mfb_strand_look.colour) == (1.0, 0.0, 0.0) and not first.mfb_strand_look.use_width,
+      (tuple(mine.colour), mine.use_width, tuple(first.mfb_strand_look.colour), first.mfb_strand_look.use_width))
+select(first, active=last)                     # the active hair not selected: it is set too, with its own look
+first.mfb_strand_look.colour = first.mfb_strand_look.tip_colour = (0.0, 0.0, 1.0)
+last.select_set(False)
+r = run(bpy.ops.mfb.strand_look_apply)
+check("the active hair counts when it isn't selected, and its look is the one set",
+      r == {"FINISHED"} and all(np.allclose(attr(o, "color")[:, :3], (1.0, 0.0, 0.0), atol=1e-4)
+                                for o in (first, last)), r)
+
 print(f"\n{sum(results)}/{len(results)} checks passed")
 mfb.unregister()
 sys.exit(0 if all(results) else 1)

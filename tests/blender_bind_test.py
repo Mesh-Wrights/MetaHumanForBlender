@@ -454,3 +454,19 @@ check("a mesh whose shape key is masked by a group named after a joint is refuse
       run_bind([masked], armature=arm2.name) == {"CANCELLED"}
       and "shape keys Fit are masked" in last_error[0] and masked.parent is None
       and [g.name for g in masked.vertex_groups] == ["spine_03"] and mk.vertex_group == "spine_03")
+
+# --- a mesh left in Edit Mode while another object is the active one: refused before its old weights are removed
+edited = tube("Edited", np.array([0.0, 0.0, 1.2]), np.array([0.0, 0.0, 1.0]), 0.2)
+plain = tube("Plain", np.array([0.0, 0.0, 1.2]), np.array([0.0, 0.0, 1.0]), 0.2)
+run_bind([edited], armature=arm2.name)
+had = weights_of(edited)
+bpy.context.view_layer.objects.active = edited
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.context.view_layer.objects.active = plain
+r = run_bind([plain, edited], armature=arm2.name)
+bpy.context.view_layer.objects.active = edited
+bpy.ops.object.mode_set(mode="OBJECT")
+check("a mesh in Edit Mode is refused, saying so, with its weights as they were and the mesh before it unchanged",
+      r == {"CANCELLED"} and "Edited is in Edit Mode" in last_error[0] and len(had) and weights_of(edited) == had
+      and not len(plain.vertex_groups) and plain.parent is None,
+      f"{last_error[0]}; {sum(map(len, weights_of(edited)))} of {sum(map(len, had))} weights left")

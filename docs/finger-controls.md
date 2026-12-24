@@ -56,8 +56,8 @@ keys put it. So:
 - Put the sliders at 0 to see a pose as it is.
 - A pose of a fist with **Fist** at 1 curls the fingers twice: use one or the other, or a little of
   both.
-- A pose saved from the hand keeps the joints' own rotation, not the sliders' turn. **Bake to Bones**
-  first to save what you see.
+- **Save Pose** saves the hand as you see it, the sliders' turn included. Put the sliders at 0 before
+  you apply that pose to the same hand, or they turn the fingers further.
 
 ## Export
 

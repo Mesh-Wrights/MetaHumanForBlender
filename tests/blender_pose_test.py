@@ -231,6 +231,111 @@ try:
     write_dna(old, out / "old.dna")
     bpy.ops.mfb.dna_upgrade(filepath=str(out / "old.dna"))
     check("upgrade DNA file", read_dna(out / "old_v25.dna", geometry=False).version == (2, 5))
+
+    # --- Finish Editing lets the rig that Edit Selected held run again, whatever the Pose Editor shows by then.
+    # A character with a head rig and a body rig of their own, as the Character Assembler makes it by default
+    split = assemble(AssembleOptions(head_dna=scan.head, body_dna=scan.body, name="Q", materials=False,
+                                     blend_shapes=False, combine_skeletons=False))["armatures"]
+    body_arm, head_arm = split["body"], split["head"]
+    st.selected_only = False
+    st.armature, st.kind = body_arm, "body"
+    select("upperarm_l_UERBFSolver"); select_pose("upperarm_l_out_85")
+    bpy.ops.mfb.pose_edit()
+    st.armature, st.kind = head_arm, "head"                 # another rig picked before Finish Editing
+    bpy.ops.mfb.pose_finish()
+    held = body_arm.get(rig.PROP_EDITING)
+    check("Finish Editing with another rig picked lets the body rig that Edit Selected held run again",
+          head_arm != body_arm and held is None and not st.editing and rig.update_body(body_arm, force=True),
+          f"held: {held}, editing: {st.editing}")
+    if held:
+        del body_arm[rig.PROP_EDITING]
+    st.armature, st.kind = body_arm, "body"
+    select("upperarm_l_UERBFSolver"); select_pose("upperarm_l_out_85")
+    bpy.ops.mfb.pose_edit()
+    es = bpy.context.scene.mfb_expr
+    es.armature = head_arm
+    bpy.ops.mfb.expr_refresh()
+    was = head_arm["mfb_head_dna"]
+    bpy.ops.mfb.expr_match_joints()                         # an Expression Editor edit: it writes the head's DNA
+    shown = st.armature.name, st.kind
+    check("an Expression Editor edit made while a body pose is being edited is saved, and the Pose Editor stays on "
+          "that pose", head_arm["mfb_head_dna"] != was and shown == (body_arm.name, "body") and st.editing
+          and body_arm.get(rig.PROP_EDITING) == "body", f"the Pose Editor shows {shown}, editing: {st.editing}")
+    bpy.ops.mfb.pose_finish()
+    held = body_arm.get(rig.PROP_EDITING)
+    check("and Finish Editing then lets the body rig run again",
+          held is None and not st.editing and rig.update_body(body_arm, force=True),
+          f"held: {held}, editing: {st.editing}")
+    if held:
+        del body_arm[rig.PROP_EDITING]
+    st.armature, st.kind = arm, "body"
+
+    # --- the DNA the body was assembled from is gone: what reads it names the file, and writes nothing
+    key = pose_ui.ORIGINAL_PROP.format(kind="body")
+    first, said = arm[key], []
+    arm[key] = str(out / "moved_away" / "body.dna")
+    st.selected_only = True
+    select("upperarm_l_UERBFSolver")
+    st.export_path = str(out / "not_written.dna")
+    try:
+        for run in (lambda: bpy.ops.mfb.pose_validate(target="MHC"), lambda: bpy.ops.mfb.pose_export(geometry=False)):
+            try:
+                said.append(f"ran: {run()}")
+            except RuntimeError as exc:                     # an operator's ERROR report raises in the background
+                said.append(str(exc).strip())
+    finally:
+        arm[key] = first
+        st.selected_only = False
+    check("Validate for MetaHuman Creator and a Selected Solver Only export say which file to put back when the DNA "
+          "the body was assembled from is gone", all("moved_away" in s and "Traceback" not in s for s in said)
+          and not (out / "not_written.dna").exists(), " | ".join(s.splitlines()[-1][:110] for s in said))
+
+    # --- Selected Solver Only: a solver of the original DNA is exported with its edits, but not one whose poses the
+    # face's correctives read (taking it out of the original takes them out too)
+    st.selected_only = True
+    select("upperarm_l_UERBFSolver")
+    st.export_path = str(out / "exported_upperarm.dna")
+    bpy.ops.mfb.pose_export(geometry=False)
+    sel = read_dna(out / "exported_upperarm.dna", geometry=False)
+    scale, edited = ({p.name: p.scale for p in d.rbf.poses} for d in (sel, dna()))
+    check("export a solver of the original DNA onto it: its edits, the other solvers as they were",
+          sorted(s.name for s in sel.rbf.solvers) == sorted(s.name for s in original.rbf.solvers)
+          and edited["upperarm_l_back_45"] != 1.0 and "lowerarm_l_bend_70" not in scale
+          and abs(scale["upperarm_l_back_45"] - edited["upperarm_l_back_45"]) < 1e-6,
+          f"{len(sel.rbf.solvers)} solvers, upperarm_l_back_45 x {scale.get('upperarm_l_back_45')}")
+    st.kind = "head"
+    face = pose_ui.working_dna(arm, "head")
+    read = {int(c) for c in face.behavior.psd_columns}
+    neck = next((i for i, s in enumerate(face.rbf.solvers) if read & {
+        int(c) for p in s.pose_indices for c in face.rbf_ext.poses[int(p)].output_control_indices}), None)
+    (out / "exported_neck.dna").unlink(missing_ok=True)
+    why = "no solver of the head has poses its correctives read"
+    if neck is not None:
+        st.solver_index = neck
+        st.export_path = str(out / "exported_neck.dna")
+        try:
+            why = f"ran: {bpy.ops.mfb.pose_export(geometry=False)}"
+        except RuntimeError as exc:                 # an operator's ERROR report raises in the background
+            why = str(exc).strip()
+    check("export of the head's solver whose poses its correctives read, Selected Solver Only: refused, nothing "
+          "written", neck is not None and "Selected Solver Only" in why and "Traceback" not in why
+          and not (out / "exported_neck.dna").exists(), why.splitlines()[-1][:200])
+    st.selected_only = False
+    st.kind = "body"
+
+    # --- Replace Names with nothing to search for
+    def names():
+        return [s.name for s in dna().rbf.solvers] + [p.name for p in dna().rbf.poses]
+    before, file = names(), arm[rig.PROP_BODY_DNA]
+    for regex in (False, True):
+        st.search, st.replace, st.use_regex = "", "x", regex
+        try:
+            why = f"ran: {bpy.ops.mfb.pose_find_replace()}"
+        except RuntimeError as exc:
+            why = str(exc).strip()
+        check(f"Replace Names with Search For empty{' (a regex pattern)' if regex else ''} is refused: every name "
+              f"and the working copy stay", "Search For" in why and "Traceback" not in why and names() == before
+              and arm[rig.PROP_BODY_DNA] == file, f"{why.splitlines()[-1][:90]}; first solver: {names()[0]}")
 except Exception:
     traceback.print_exc()
     results.append(False)

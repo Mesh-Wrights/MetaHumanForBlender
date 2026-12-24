@@ -78,9 +78,13 @@ class Refused(Exception):
 
 
 def selected_hair(context) -> list[bpy.types.Object]:
+    """The selected hair Curves objects and the active one, the active one first, selected or not: the panel shows
+    its settings, so they are the look Apply Strand Look sets on all of them."""
     hair = [o for o in context.selected_objects if o.type == "CURVES"]
     act = context.active_object
-    if act is not None and act.type == "CURVES" and act not in hair:
+    if act is not None and act.type == "CURVES":
+        if act in hair:
+            hair.remove(act)
         hair.insert(0, act)
     return hair
 

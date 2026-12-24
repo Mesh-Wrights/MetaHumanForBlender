@@ -320,6 +320,64 @@ try:
     check("Hide Lash Mesh on again: hidden", lash_mesh.hide_get())
     bpy.ops.mfb.remove_eyelashes()
     check("and shown after Remove", not lash_mesh.hide_get())
+
+    # --- a LOD's collection unticked in the Outliner: its lash mesh isn't in the view layer, where Blender can't hide it
+    reset_scene()
+    sc = bpy.context.scene
+    layer = bpy.context.view_layer
+    res = assemble(AssembleOptions(head_dna=scan.head, body_dna="", name="EX", materials=False, blend_shapes=False,
+                                   lods={0, 1}))
+    arm = res["armatures"]["head"]
+    lash0, lash1 = (next(o for o in arm.children if o.type == "MESH" and o.data.name.startswith(f"eyelashes_lod{i}"))
+                    for i in (0, 1))
+
+    def layer_collections(lc):
+        yield lc
+        for child in lc.children:
+            yield from layer_collections(child)
+
+    lod1 = next(lc for lc in layer_collections(layer.layer_collection) if lc.collection.get("mfb_lod") == 1)
+
+    def shows(m):
+        """(hidden in the viewport, or None outside the view layer; out of renders)"""
+        return (m.hide_get() if layer.objects.get(m.name) == m else None, m.hide_render)
+
+    def pick():
+        for o in layer.objects:
+            o.select_set(o == arm)
+        layer.objects.active = arm
+
+    lod1.exclude = True
+    layer.update()
+    check("LOD 1's lash mesh is not in the view layer", shows(lash1) == (None, False) and shows(lash0) == (False, False),
+          (shows(lash0), shows(lash1)))
+    pick()
+    r = make()
+    lashes = EL.lashes_of(arm)
+    check("a LOD's collection unticked: Make Eyelashes finishes, and the lashes are in the Groom Exporter's list",
+          r == {"FINISHED"} and lashes is not None and [it.obj for it in sc.mfb_groom.items] == [lashes], r)
+    check("... the lash mesh in the view layer is hidden, the other one kept out of renders",
+          shows(lash0) == (True, True) and shows(lash1) == (None, True), (shows(lash0), shows(lash1)))
+    lod1.exclude = False                            # ticked again while the lashes are there
+    layer.update()
+    pick()
+    r = make()
+    check("ticked again, made again: both lash meshes are hidden", r == {"FINISHED"}
+          and shows(lash0) == (True, True) and shows(lash1) == (True, True), (shows(lash0), shows(lash1)))
+    lod1.exclude = True                             # and unticked before Remove
+    layer.update()
+    pick()
+    try:
+        r = bpy.ops.mfb.remove_eyelashes()
+    except RuntimeError as exc:
+        r = str(exc).strip()[-200:]
+    check("unticked again: Remove Eyelashes finishes and both lash meshes render again",
+          r == {"FINISHED"} and EL.lashes_of(arm) is None and shows(lash0) == (False, False)
+          and shows(lash1) == (None, False), (r, shows(lash0), shows(lash1)))
+    lod1.exclude = False
+    layer.update()
+    check("... and LOD 1's lash mesh shows when its collection is ticked again", shows(lash1) == (False, False),
+          shows(lash1))
 except Exception:
     traceback.print_exc()
     check("no exception", False)

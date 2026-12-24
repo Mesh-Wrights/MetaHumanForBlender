@@ -327,9 +327,26 @@ def metres_per_unit() -> float:
     return float(bpy.context.scene.unit_settings.scale_length) or 1.0
 
 
+def not_evaluated(context, entries: list[GroomEntry]) -> str:
+    """Why Export Groom can't read some of this hair as it shows, or "". Hair the view layer doesn't evaluate
+    (disabled in viewports, or in a collection the view layer leaves out) comes from Blender without its modifiers
+    and where it last was, or not at all: Export Groom and Groom Check refuse it, by name, and change nothing. Hair
+    hidden with H or the eye is evaluated, and written as it shows."""
+    from ..blender.fit_report import not_shown          # here: blender/hair_cards.py imports this module
+    context.evaluated_depsgraph_get()                   # hair a script made just now: the view layer has it after this
+    found = [why for e in entries if e.obj is not None and e.obj.type == "CURVES"
+             and (why := not_shown(context, e.obj))]
+    if not found:
+        return ""
+    return f"{'; '.join(found)}. Or untick {'it' if len(found) == 1 else 'them'} in the Groom Exporter"
+
+
 def export_grooms(context, entries: list[GroomEntry], filepath: str, opts: ExportOptions) -> ExportReport:
     if not entries:
         raise ValueError("No grooms chosen for export")
+    why = not_evaluated(context, entries)
+    if why:
+        raise ValueError(why)
     # Unreal's groom importer treats a file with a guides-only group as a guide cache and creates
     # no groom asset, so guides must share a group ID with the hair they guide.
     strand_groups = {e.group_id for e in entries if not e.guides}

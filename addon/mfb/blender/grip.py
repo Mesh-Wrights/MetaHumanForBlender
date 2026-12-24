@@ -586,9 +586,18 @@ def grip(op, context) -> set:
         else:
             rec.update({k: held.get(k) for k in ("parented", "parent", "parent_type", "parent_bone", "hold", "start",
                                                  "placed")})
-    for s, r in other.items():                  # the prop goes from the other hand to this one
-        if st.parent and r.get("prop") == prop and (by_key or r.get("hold")) and _free(context, arm, s, r, frame):
+    # The prop goes from another hand to this one: that hand lets it go, by keys or as its child, and the prop has
+    # the parent it had before that hand again. This hand's record then holds that parent, not the other hand's bone,
+    # which a Release would give the prop back to. The other hand can be another character's.
+    for s, r in other.items():
+        if st.parent and r.get("prop") == prop and _free(context, arm, s, r, frame):
             other[s] = {"pose": r["pose"], "prop": prop, "parented": False}
+    for o in context.scene.objects if st.parent else ():
+        theirs = o.get(PROP_GRIP) if o != arm and _is_body(o) else None
+        for s in list(theirs.keys()) if theirs is not None else ():
+            r = theirs[s].to_dict()
+            if r.get("prop") == prop and _free(context, o, s, r, frame):
+                theirs[s] = {"pose": r["pose"], "prop": prop, "parented": False}
     on_hand = prop.parent == arm and prop.parent_bone == C.hand(side)
     if by_key and not on_hand:
         moving = _moves_itself(prop, frame)     # before the hold keys its place

@@ -189,8 +189,11 @@ try:
     state = [(k.co[0], k.co[1]) for k in raw_fc(arm, "jawOpen").keyframe_points]
     junk = out / "junk.csv"
     junk.write_text("name,value\nfoo,1\n")
+    long_line = out / "long_line.csv"
+    long_line.write_text("x" * 200000 + "\n")
     for label, kw, why in (
             ("not a recording", dict(filepath=str(junk)), "Timecode"),
+            ("a wrong file with one very long line", dict(filepath=str(long_line)), "Error: Not a Live Link Face"),
             ("a missing file", dict(filepath=str(out / "missing.csv")), "Can't read"),
             ("Neutral outside the take", dict(filepath=str(take), use_neutral=True, neutral_frame=400), "outside"),
             ("a broken mapping file", dict(filepath=str(take), mapping_file=str(junk)), "mapping file"),
@@ -230,6 +233,25 @@ try:
     r, msg = run(filepath=str(take), armature=name, start_frame=5)
     check("a baked character refuses it", r == {"CANCELLED"} and "Un-bake" in msg, msg.strip())
     bpy.ops.mfb.unbake_rig(armature=name)
+
+    # a take's file with a stray quote in it (edited by hand): its line is left out, the rest is keyed to the end
+    quoted = write_take(out / "take_quote.csv", seconds=4.0, rate=60, values={"JawOpen": lambda t: t / 4}, drop=())
+    rows = quoted.read_text(encoding="utf-8").splitlines()
+    rows[6] = rows[6].replace(",61,", ',"61,', 1)
+    quoted.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    r, msg = run(filepath=str(quoted), armature=name, start_frame=1)
+    fc = raw_fc(bpy.data.objects[name], "jawOpen")
+    check("a take with a stray quote in one line is keyed to its end (4 s: frames 1-97)", r == {"FINISHED"}
+          and abs(fc.evaluate(97) - 1.0) < 1e-3 and abs(fc.evaluate(49) - 0.5) < 1e-3,
+          msg.strip().splitlines()[-1] if msg.strip() else f"{fc.evaluate(97):.3f} at frame 97")
+    # a take within one second, on Auto: 20 samples on the app's 60 fps timecode are a third of a second, 8 frames
+    brief = write_take(out / "take_brief.csv", seconds=19 / 60, rate=60, values={"JawOpen": lambda t: 3 * t}, drop=())
+    r, msg = run(filepath=str(brief), armature=name, start_frame=300)
+    fc = raw_fc(bpy.data.objects[name], "jawOpen")
+    at = [round(k.co[0]) for k in fc.keyframe_points if k.co[0] >= 300]
+    check("a take within one second is keyed on a 60 fps timecode's frames (300-307 at 24 fps)", r == {"FINISHED"}
+          and (at[0], at[-1]) == (300, 307) and abs(fc.evaluate(306) - 0.75) < 1e-3,
+          msg.strip() or f"frames {at[0]}-{at[-1]}, {fc.evaluate(306):.3f} at frame 306")
 
     # a split skeleton: the head turn goes on the body's bones, which the head's follow
     reset_scene()

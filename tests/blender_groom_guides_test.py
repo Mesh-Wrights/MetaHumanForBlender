@@ -300,6 +300,27 @@ gs.write_weights = False
 bpy.ops.mfb.groom_make_guides()
 check("Make Guides without Write Guide Weights clears the old weights", not gg.has_weights(hair))
 
+# --- Per cm2 counts the scalp in real square centimetres: whatever unit the scene has, whatever Scale the file gets
+gs.mode, gs.per_cm2, gs.points, gs.write_weights = "DENSITY", 1.0, 8, False
+select(hair)
+bpy.ops.mfb.groom_make_guides()
+in_metres = len(gg.linked_guides(hair).data.curves)
+check("Per cm2 in a metre scene: fewer guides than strands", 2 <= in_metres < len(strands) // 2,
+      f"{in_metres} guides for {len(strands)} strands")
+s.unit_scale = 1.0                                         # the file's Scale is not the scene's unit
+bpy.ops.mfb.groom_make_guides()
+check("Per cm2 doesn't depend on the Groom Exporter's Scale", len(gg.linked_guides(hair).data.curves) == in_metres,
+      f"{len(gg.linked_guides(hair).data.curves)} guides at Scale 1, {in_metres} at Scale 100")
+s.unit_scale = 100.0
+cm_hair = make_hair("hair_cm", [st * 100.0 for st in strands], None, radius=0.004)   # the same hair, in centimetres
+bpy.context.scene.unit_settings.scale_length = 0.01
+select(cm_hair)
+bpy.ops.mfb.groom_make_guides()
+in_cm = len(gg.linked_guides(cm_hair).data.curves)
+check("Per cm2 in a centimetre scene: as many guides as the same hair gets in a metre scene", in_cm == in_metres,
+      f"{in_cm} guides in centimetres, {in_metres} in metres, {len(strands)} strands")
+bpy.context.scene.unit_settings.scale_length = 1.0
+
 print(f"\n{sum(results)}/{len(results)} checks passed")
 mfb.unregister()
 sys.exit(0 if all(results) else 1)

@@ -364,9 +364,9 @@ away, click the **X**. **Ctrl+Z** undoes **Add** and the **X**.
 - **"Not a Live Link Face recording …".** The file isn't the `.csv` of a take, or was changed by
   a spreadsheet program. Copy the take's `.csv` from the phone again.
 - **The imported take plays too fast or too slow.** The file doesn't say its timecode rate, and
-  **Auto** guessed it from the highest frame number in the file, which can go wrong for a take
-  shorter than a second. Import again with the **Timecode Rate** set (60 in the takes we have seen,
-  or 30).
+  **Auto** takes it from the highest frame number in the file. A take that stays within one second
+  doesn't show its rate: Auto then assumes 60, and the status bar says so. Import again with the
+  **Timecode Rate** set (60 in the takes we have seen, or 30).
 - **The head turns, or the eyes look, the wrong way after an import.** Turn on **Mirror** and import
   again. If only the head is wrong, import with **Head Turn** off and tell us, with the take if you
   can: the head turn's directions are read from the eye angles of recorded takes, and the roll is
