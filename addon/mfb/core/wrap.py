@@ -101,6 +101,9 @@ _EDGES = (*(tuple((_LINES[f"{e}_{s}"].start, *_LINES[f"{e}_{s}"].mids, _LINES[f"
                   for e in ("lid_up", "lid_low")) for s in "lr"),
           tuple(("mouth_r", f"{e}_r", f"{e}_c", f"{e}_l", "mouth_l") for e in ("lip_up", "line_up", "line_low", "lip_low")))
 LOWER_LIP = ("line_low_l", "line_low_c", "line_low_r")       # placed all three, or none: the mouth is closed then
+# lips further apart at rest than this share of the face's height (see opening) are an open mouth: the archetype, heads
+# MetaHuman Creator made and some reshaped since have 0.6 to 1.5 %
+AT_REST = 0.016
 UV_TOL = 1e-3           # a head's vertex further than this from a landmark's UV isn't it: another UV layout
 
 
@@ -265,17 +268,18 @@ def targets(head: Head, points: np.ndarray, placed: dict, surface) -> tuple[np.n
     landmarks there, scaled as the line is and turned as the landmarks of the eyes and the mouth are, all together:
     landmarks placed where the head has them move nothing (#101), nor do those of the head turned, scaled and moved
     anything but with it, and a landmark elsewhere (an ear's) doesn't turn them. The lower lip of a closed mouth (its
-    edge not placed) goes onto the upper lip's line, at the same share of the way."""
+    edge not placed) goes with the upper lip's line, as far off it as it is on the head: at rest the two edges of a
+    MetaHuman are up to about 1 mm apart (#254). On a head whose own mouth is open (AT_REST), it goes onto that line."""
     goal: dict[int, np.ndarray] = {}
-    made: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    made: dict[str, tuple[np.ndarray, np.ndarray, tuple[float, float]]] = {}
     closed = not set(LOWER_LIP) <= set(placed)
     shown = head.shown(points)
     keys = list(dict.fromkeys(k for o in _LINES.values() for k in (o.start, *o.mids, o.end) if k in placed))
     turn = similarity(np.array([shown[k] for k in keys]), np.array([placed[k] for k in keys], np.float64))[1]
 
-    def shape(k: str) -> tuple[np.ndarray, np.ndarray]:
+    def shape(k: str) -> tuple[np.ndarray, np.ndarray, tuple[float, float]]:
         """Line k's new shape, as (share of the way, point) along it: put on the source once, so both lips of a
-        closed mouth take theirs from the same one."""
+        closed mouth take theirs from the same one. With the lengths of its curve, on the source and on the head."""
         if k not in made:
             line, rest = _LINES[k], points[head.lines[k]]
             along = _along(rest)
@@ -288,12 +292,25 @@ def targets(head: Head, points: np.ndarray, placed: dict, surface) -> tuple[np.n
             detail = _at_length(rest, along, u) - _at_length(mine, _along(mine), u)     # its shape off that curve
             to = _at_length(c, _along(c), u) + detail @ turn.T * (length / was if was > 0 else 1.0)
             to[1:-1] = surface(to[1:-1])[0]                 # the line runs on the source, not across its hollows
-            made[k] = u, to
+            made[k] = u, to, (length, was)
         return made[k]
+
+    def beside(chain: np.ndarray, upper: str) -> np.ndarray:
+        """How far each vertex of a lower lip's line is from the upper lip's at the same share of the way, on the
+        source. One scale for both halves, which share their middle vertex: that of their curves, as the source's
+        roughness makes the lines put on it longer."""
+        over = points[head.lines[upper]]
+        own = points[chain] - _at_length(over, _along(over), _along(points[chain]))
+        now, was = np.sum([shape(k)[2] for k in ("line_up_l", "line_up_r")], axis=0)
+        return own @ turn.T * (now / was if was > 0 else 1.0)
+    together = closed and opening(head, points, "line") < AT_REST * head.size(points)
     for k in _LINES:
-        chain = head.lines[k]
-        u, to = shape(k.replace("line_low", "line_up") if closed else k)
-        for i, q in zip(chain.tolist(), _at_length(to, u, _along(points[chain]))):
+        chain, line = head.lines[k], k.replace("line_low", "line_up") if closed else k
+        u, to, _ = shape(line)
+        new = _at_length(to, u, _along(points[chain]))
+        if together and line != k:
+            new[1:] = surface(new[1:] + beside(chain, line)[1:])[0]     # the first is the corner of both lips
+        for i, q in zip(chain.tolist(), new):
             goal[i] = q
     for key, i in head.vertex.items():
         if key in placed:

@@ -9,10 +9,10 @@ same on a character with its body, in centimetres: the neck seam stays on the bo
 hair of the source out of the skull. Between the two, a head wrapped with Match Joints off: the joints inside the
 eyes and the teeth still follow them, at every LOD, wrapped again too, and Joints Matching leaves them there;
 the face's own stay. With Same Topology, the eyes, the teeth and the joints inside them stay (#99). Wrapped onto its
-own surface, a head keeps its lines, nothing turns over and its eyes close as they did; a lower lip's turn pulled off
-the jaw's hinge, as a wrap of 1.1.0 left it, goes back on it (#101). Landmarks set from a script (set_landmarks) or
-from empties (Landmarks From Empties) are stored as clicks store them, and every wrap here runs from landmarks
-set_landmarks stored; Place Landmarks with no viewport says what to use instead (#103).
+own surface, a head keeps its lines, nothing turns over and its eyes and mouth close as they did (#101, #254); a lower
+lip's turn pulled off the jaw's hinge, as a wrap of 1.1.0 left it, goes back on it (#101). Landmarks set from a script
+(set_landmarks) or from empties (Landmarks From Empties) are stored as clicks store them, and every wrap here runs from
+landmarks set_landmarks stored; Place Landmarks with no viewport says what to use instead (#103).
 """
 import copy
 import sys
@@ -849,8 +849,8 @@ try:
 
     # ------------------------------------------------------------------ the head onto its own surface (#101)
     # each of its triangles split in three at its centre: the same surface in another topology, with the 30 landmarks
-    # a closed mouth takes where the head has them. Its lines stay, but the lower lip's, which goes onto the upper's;
-    # nothing turns over, and the eyes and mouth close as they did
+    # a closed mouth takes where the head has them. Its lines stay, the lower lip's too (#254), nothing turns over, and
+    # the eyes and mouth close as they did
     arm, st, head = start("identity", head_dna=head_path, lods={0})
     dna = XU._dna(arm)
     info = W.Head(dna.meshes[0])
@@ -864,28 +864,39 @@ try:
     exact = bpy.data.objects.new("exact", me)
     ctx.scene.collection.objects.link(exact)
     ctx.view_layer.update()
-    put_landmarks(exact, info.shown(p))
+    at = info.shown(p)
+    put_landmarks(exact, {k: at[k] for k in W.NEEDED})
     shut = W.closing(dna, 0, info)
     st.source_mesh, st.source_topology, st.wrap_face_only = exact, "ANY", True
     st.match_joints = st.transfer_lods = True
-    err = run(bpy.ops.mfb.expr_neutral_from_mesh)
+    was, held, named = np.array(dna.meshes[0].positions, np.float64), BW._held(dna), arm["mfb_head_dna"]
+    said, apply = [], XU._apply_neutral
+
+    def applying(*args, **kwargs):
+        said.append(apply(*args, **kwargs))
+        return said[-1]
+    XU._apply_neutral = applying
+    try:
+        err = run(bpy.ops.mfb.expr_neutral_from_mesh)
+    finally:
+        XU._apply_neutral = apply
     after = XU._dna(arm)
+    if (err == "cancelled" and said == [{"CANCELLED"}] and np.abs(basis(head) - p).max() < 1e-6
+            and BW._held(after) == held and arm["mfb_head_dna"] == named):
+        err = None                              # wrapped, and so close to what it was that there is nothing to apply
     mm = XU._cm_per_unit(after) * 10.0
-    was, now = (np.asarray(d.meshes[0].positions, np.float64) for d in (dna, after))
+    now = np.asarray(after.meshes[0].positions, np.float64)
     shift = np.linalg.norm(now - was, axis=1) * mm
     lower = np.concatenate([info.lines[f"line_low_{s}"][1:] for s in "lr"])     # their corners are the upper's too
     lines = np.setdiff1d(np.concatenate(list(info.lines.values())), lower)
-    gap = max(np.linalg.norm(W._at_length(was[info.lines[f"line_up_{s}"]], W._along(was[info.lines[f"line_up_{s}"]]),
-                                         W._along(was[info.lines[f"line_low_{s}"]])) - was[info.lines[f"line_low_{s}"]],
-                             axis=1).max() for s in "lr") * mm
     turned_over = int(W.folds(info, was, now).sum())
     closes = W.closing(after, 0, info)
     eyes = max(abs(closes[k][0] - shut[k][0]) * mm for k in ("left eye", "right eye"))
-    check("the head wrapped onto its own surface: its lines stay, nothing turns over, the eyes close as they did (#101)",
-          err is None and shift[lines].max() < 0.01 and shift[lower].max() < gap + 0.01 and turned_over == 0
-          and eyes < 0.05 and closes["mouth"][0] <= shut["mouth"][0] + 1e-6,
-          f"{err or ''}lines up to {shift[lines].max():.4f} mm, the lower lip {shift[lower].max():.2f} (the lips "
-          f"{gap:.2f} apart), median {np.median(shift):.4f}, max {shift.max():.2f}; {turned_over} faces turned over; "
+    check("the head wrapped onto its own surface: its lines stay, nothing turns over, the eyes and mouth close as they did "
+          "(#101, #254)", err is None and shift[lines].max() < 0.01 and shift[lower].max() < 0.01 and turned_over == 0
+          and eyes < 0.05 and abs(closes["mouth"][0] - shut["mouth"][0]) * mm < 0.05,
+          f"{err or ''}lines up to {shift[lines].max():.4f} mm, the lower lip {shift[lower].max():.4f}, "
+          f"median {np.median(shift):.4f}, max {shift.max():.2f}; {turned_over} faces turned over; "
           f"eyes closing {eyes:.3f} mm off, the mouth {shut['mouth'][0] * mm:.2f} then {closes['mouth'][0] * mm:.2f}")
 
     # a character wrapped by 1.1.0: its lower lip's turn went with the teeth, 7 mm off the jaw's hinge. Apply Neutral

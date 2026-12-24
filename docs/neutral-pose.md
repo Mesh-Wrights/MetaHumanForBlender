@@ -89,7 +89,10 @@ keeping its own vertices, rig and expressions.
    - 30 points are needed: the nose, the chin, the edges of the eyelids and of the lips. 16 are
      optional: the ears, the nostrils, and the lower lip of an open mouth. The ears need theirs to
      land in the right place. The three *Open mouth only* points go together: place all three on an
-     open mouth, none on a closed one.
+     open mouth, none on a closed one: the lower lip then stays about as close to the upper one as it
+     is on your MetaHuman, whose lips are up to about 1 mm apart at rest. If your MetaHuman's own
+     mouth is open, it closes. On a sculpt with its lips sealed, that small gap can show: to guide the
+     lower lip yourself, place the three there too, along the line between the lips.
    - Take care with the eyelids: click the very **edge** of the lid, zoomed in, from below for the
      upper lid. They decide whether the eyes still close.
    - The points stay on your head's object and are saved with the file. Click **Place Landmarks**
@@ -190,7 +193,8 @@ The landmarks are stored on the object as the custom property `mfb_wrap_landmark
 
 In the order Place Landmarks asks for them. Left and right are the character's own: its left is
 on the right of the screen when it faces you. The 30 *needed* ones are needed for every wrap. The
-three *open mouth* ones go together: place all three on an open mouth, and none on a closed one.
+three *open mouth* ones go together: place all three on an open mouth, and none on a closed one,
+unless you want to guide its lower lip yourself.
 
 | Key | Where | Needed |
 |---|---|---|
