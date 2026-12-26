@@ -728,7 +728,8 @@ wrinkle maps at LOD 0-1.
 name; with Selected Meshes Only the selection's rig comes first). **Check** (Ready for
 Unreal Check) lists, per check, an error, a warning or fine: several characters, separate skeletons, clothes not
 skinned or vertices without weights, meshes whose vertices no longer match the DNA, DNA files missing, invalid for
-RigLogic or with other joints or meshes than the original, the face keys outside the frame range or a baked
+RigLogic or with other joints or meshes than the original, a head and a body DNA that put the joints they share at
+different places (MetaHuman Creator can then show gaps between them), the face keys outside the frame range or a baked
 character, and shapes you changed that the Game LOD doesn't show. **Select** shows the meshes or vertices; **Fix**,
 where safe, picks the active object's character, turns on Combine Skeletons, or sets the frame range. Errors: a
 character Unreal can't use as written, or a part left out; warnings: written, but maybe not what you meant. The

@@ -113,6 +113,25 @@ ln = U.dna([], [], [], [], needed=False)
 check("an export that reads no DNA file: fine, and said", ln.level == U.OK and "no DNA" in ln.text, show(ln))
 ln = U.dna(["the DNA that names the morph targets of head_lod0_mesh (head.dna)"], [], [], [], ["head_lod0_mesh"])
 check("the mesh whose morph target DNA is missing is what Select shows", ln.objects == ["head_lod0_mesh"], show(ln))
+neck = {"root": (0.0, 0.0, 0.0), "clavicle_out_l": (12.0, 140.0, -3.0), "spine_05": (0.0, 130.0, -4.0)}
+head = {**neck, "FACIAL_C_Jaw": (0.0, 160.0, 8.0)}
+apart = U.joints_apart(head, {**neck, "clavicle_out_l": (12.0, 141.0, -3.0), "spine_05": (0.0, 133.5, -4.0),
+                              "calf_l": (10.0, 45.0, 0.0)})
+check("a head and a body that put shared joints at different places: how many, how far, and which (#122)",
+      "2 of the 3 joints" in apart and "up to 3.5 cm (spine_05)" in apart and "gaps" in apart, apart)
+ln = U.dna([], [], [], [], apart=apart)
+check("... a warning, on the DNA line", ln.level == U.WARNING and ln.text == apart, show(ln))
+ln = U.dna(["the head DNA's morph targets (x.dna)"], [], [], [], apart=apart)
+check("... beside an error: the line stays an error, and says both", ln.level == U.ERROR and "Missing" in ln.text
+      and apart in ln.text, show(ln))
+ln = U.dna([], [], [("WARNING", f"body DNA: Solver {i}: radius is zero") for i in range(7)], [], apart=apart)
+check("... after more warnings than the line lists: still said in full", "3 more" in ln.text and apart in ln.text,
+      show(ln))
+near, over = ({**neck, "spine_05": (0.0, 130.0 + U.APART_CM * f, -4.0)} for f in (0.9, 1.1))
+check("less than APART_CM isn't said, more is", not U.joints_apart(head, near)
+      and "1 of the 3 joints" in U.joints_apart(head, over), U.joints_apart(head, over))
+check("the same places, or no joint in common: nothing to say", not U.joints_apart(head, neck)
+      and not U.joints_apart(head, {"calf_l": (0.0, 0.0, 0.0)}) and not U.joints_apart(head, {}))
 
 # --- Animation
 ln = U.animation("", 1, 100, (10, 50))
