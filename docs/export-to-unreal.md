@@ -91,7 +91,7 @@ Each line is an error, a warning or fine:
 | **Skeletons** | A character assembled with **Combine Skeletons** off: the body's skeleton writes no head DNA and no face animation, the head's leaves out the body. |
 | **Clothes** | Meshes the FBX writes without skinning, vertices without weights on the rig's bones (with **Body Only**, on the body's joints and the bones above them, the only weights the FBX keeps), meshes bound with Bind to Body or Bind to Garment that no rig deforms now, so no export writes them, and, with **Selected Meshes Only**, selected meshes the rig doesn't deform. |
 | **Meshes** | A character mesh with vertices added or removed, so it no longer matches its DNA. |
-| **DNA** | A DNA file the export reads that is missing or can't be read (the head and body DNA, and the one that names the morph targets), what **Validate** in the [Pose Editor](pose-editor.md) finds for RigLogic, and joints, meshes or LODs that differ from the DNA the character was assembled from, or that DNA gone, so they weren't compared. The check reads the files on disk, as the export does. |
+| **DNA** | A DNA file the export reads that is missing or can't be read (the head and body DNA, and the one that names the morph targets), what **Validate** in the [Pose Editor](pose-editor.md) finds for RigLogic, and joints, meshes or LODs that differ from the DNA the character was assembled from, or that DNA gone, so they weren't compared. Also a head and a body DNA that don't put the joints they share at the same place. The check reads the files on disk, as the export does. |
 | **Animation** | The End frame before the Start frame, a baked character, a head pose still being edited, face keys all outside the frame range, or Body Animation Controls or Finger Controls to bake before an export with **Body Animation**. Only keys on what drives the face count: the board's knobs, the eye aim while the eyes may look at it, or the raw controls. A face with no keys at all is fine: the curves hold the face as it is, as for a character exported for its look. |
 | **Level of detail** | Shapes you changed in the Expression Editor that the **Game LOD** doesn't show ([See the face as the game shows it](expression-poses.md#see-the-face-as-the-game-shows-it)). Not looked at for an export that writes no head. |
 
@@ -105,8 +105,9 @@ export leaves out a part it would write: a missing DNA, a DNA RigLogic can't run
 fits its DNA, separate skeletons, or an animation the export refuses: a baked character, a head pose still
 being edited, controls that move the joints, an End frame before the Start frame. A warning
 means the export writes it, but it may not be what you meant: another character, clothes that won't
-follow the body, a DNA that differs from the original, keys outside the frames, shapes the game LOD
-hides. The check never stops an export: Export to Unreal stops only where it always did (no character,
+follow the body, a DNA that differs from the original, a head and a body whose shared joints are apart, keys
+outside the frames, shapes the game LOD hides. The check never stops an export: Export to Unreal stops
+only where it always did (no character,
 End before Start, a baked character or a head pose being edited with Face Animation Curves on, a baked
 character or controls on the body with Body Animation on, the selection, Body Only without a body DNA,
 a DNA file it can't read, a rig name a file name can't hold).
@@ -556,6 +557,13 @@ what a level of detail keeps, use **Game LOD** in the Expression Editor
   deleted, so the check couldn't tell whether the joints and meshes are still its. Put it back to compare.
 - **"Differs from the original DNA: …".** The DNA's joints, hierarchy, meshes or LODs aren't those the
   character was assembled from. Unreal can still use it, MetaHuman Creator can't take it back.
+- **"The head and body DNA put … of the … joints they share at different places …".** The head and the body
+  share the joints of the neck, the shoulders and the upper chest. When the two files disagree on them by more
+  than a millimetre, MetaHuman Creator can show gaps between the head and the body once both are imported with
+  their rig. Nothing shows in Blender, where both follow one skeleton. Unreal's own archetype head and body
+  (`SKM_Face.dna` and `SKM_Body.dna`) are up to 3.5 cm apart, before any edit; a head taken from one MetaHuman
+  and a body from another may be too. Start from a head and a body that MetaHuman Creator exported together, for
+  the same character.
 - **"No face keys in frames …: they are at …".** Set the frame range to the animation, or **Start** and
   **End** in the export, or click **Fix**.
 - **"Not checked: …".** That check couldn't run, often on a malformed file it reads; the other lines are

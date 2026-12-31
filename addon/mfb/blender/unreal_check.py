@@ -28,9 +28,10 @@ from bpy.props import BoolProperty, CollectionProperty, IntProperty, PointerProp
 from ..core import dna_edit as E
 from ..core import expression as X
 from ..core import unreal_check as U
+from ..core.space import Space
 from ..dna.reader import read_dna
 from . import export_ue, faceboard, game_lod, pose_ui, rig
-from .build import FOLLOW, PROP_DNA_PATH, PROP_MESH_INDEX, PROP_ROLE, SHAPE_CHANNELS
+from .build import FOLLOW, PROP_DNA_PATH, PROP_MESH_INDEX, PROP_ROLE, SHAPE_CHANNELS, joint_rest_matrices
 
 
 @dataclass
@@ -45,6 +46,7 @@ class Options:
     frame_end: int = -1
     body_animation: bool | None = None     # Body Animation; None: not known yet, the panel's Check
     chosen: bool = False                   # the rig was picked, not taken as the first by name
+    dnas: list | None = None               # the DNA files the export wrote ("head", "body"); None: not known yet
 
 
 # --------------------------------------------------------------------------- characters
@@ -321,6 +323,22 @@ def _validate(kind, d, o):
         return riglogic, [f"{kind}: can't compare ({type(exc).__name__}: {exc})"]
 
 
+def _joints_apart(head, body) -> str:
+    """U.joints_apart of two DNAs, each in its own unit and axes."""
+    def places(dna):
+        d = dna.definition
+        if len({len(x) for x in (d.joint_names, d.joint_parents, d.neutral_translations, d.neutral_rotations)}) > 1:
+            raise ValueError(f"{dna.path.name} doesn't give every joint a parent and a place")
+        at = joint_rest_matrices(dna, Space.for_dna(dna))[:, :3, 3] * 100
+        if not np.isfinite(at).all():
+            raise ValueError(f"{dna.path.name} has joints whose place isn't a number")
+        return dict(zip(d.joint_names, at))
+    try:
+        return U.joints_apart(places(head), places(body))
+    except Exception as exc:                # malformed (a hierarchy with a cycle, say): the line keeps the rest
+        return f"Can't compare the joints the head and the body share ({type(exc).__name__}: {exc})"
+
+
 def _dna(arm, meshes, dnas, opts) -> U.Line:
     reads = _reads(arm, meshes, opts)
     files = [(f"the {kind} DNA", path, kind) for kind, path in
@@ -337,6 +355,7 @@ def _dna(arm, meshes, dnas, opts) -> U.Line:
     if not files:
         return U.dna([], [], [], [], needed=False)
     missing, unreadable, riglogic, reference, objects, uncompared = [], [], [], [], [], []
+    valid = {}
     for what, path, kind in files:
         if not dnas.exists(path):
             missing.append(f"{what} ({Path(str(path)).name})")
@@ -359,7 +378,12 @@ def _dna(arm, meshes, dnas, opts) -> U.Line:
         rl, ref = _validate(kind, d, o)
         riglogic += rl
         reference += ref
-    return U.dna(missing, unreadable, riglogic, reference, objects, uncompared)
+        if not any(level == U.ERROR for level, _ in rl):
+            valid[kind] = d
+    # in Blender one skeleton holds both, but their DNA files go to Unreal as they are
+    both = opts.dna if opts.dnas is None else {"head", "body"} <= set(opts.dnas)
+    apart = _joints_apart(valid["head"], valid["body"]) if both and len(valid) == 2 else ""
+    return U.dna(missing, unreadable, riglogic, reference, objects, uncompared, apart=apart)
 
 
 def _animation(scene, arm, meshes, dnas, opts) -> U.Line:
@@ -459,8 +483,9 @@ def check(context) -> list[U.Line]:
     return lines
 
 
-def at_export(op, context, arm, selected) -> str:
+def at_export(op, context, arm, selected, dnas=None) -> str:
     """Export to Unreal's own check, with its settings: kept for the panel; what to report, "" when all is fine.
+    dnas: the DNA files it wrote ("head", "body"), None when the caller doesn't say.
     The check never stops the export, nor breaks it."""
     named = bool(op.armature) and bpy.data.objects.get(op.armature) is arm
     by_selection = selected is not None and op.character and any(export_ue._rigs_of(o) for o in selected)
@@ -468,7 +493,7 @@ def at_export(op, context, arm, selected) -> str:
                    skeleton=getattr(op, "skeleton", "FULL"), selected=selected,
                    frame_start=op.frame_start, frame_end=op.frame_end,
                    body_animation=bool(getattr(op, "body_animation", False)),
-                   chosen=named or by_selection or picked(context) is arm)
+                   chosen=named or by_selection or picked(context) is arm, dnas=dnas)
     try:
         lines = run(context, arm, opts)
         store(context, arm, lines, True, opts.skeleton)

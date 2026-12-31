@@ -9,8 +9,9 @@ Which problems are errors (docs/export-to-unreal.md says the same):
   skeletons (no head DNA, no face curves, or no body), and an animation the export refuses (a baked character, a
   head pose still being edited, controls that move the joints over their keys, an End frame before the Start frame).
 - WARNING: the export writes it, but part of it may not be what you meant: another character than you think,
-  clothes that won't follow the body, a DNA that differs from the one the character was assembled from, face keys
-  outside the frame range, shapes you changed that the game's LOD doesn't show.
+  clothes that won't follow the body, a DNA that differs from the one the character was assembled from, a head and a
+  body DNA that don't put the joints they share at the same place, face keys outside the frame range, shapes you
+  changed that the game's LOD doesn't show.
 The check never stops an export: Export to Unreal stops only where it always did.
 """
 from __future__ import annotations
@@ -18,6 +19,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+
+# how far apart a head and a body may put a joint they share, in centimetres. Those MetaHuman Creator exports together
+# agree within 0.001; Unreal's archetype is 0.24 to 3.5 off on 17 of the 27 joints (UE 5.7 to 5.9)
+APART_CM = 0.1
 
 ERROR, WARNING, OK = "ERROR", "WARNING", "OK"
 _RANK = {OK: 0, WARNING: 1, ERROR: 2}
@@ -148,13 +153,28 @@ def meshes(changed: dict[str, tuple[int, int]], unmatched: list[str], written: b
                 "that, or assemble the character again", [*changed, *unmatched])
 
 
+def joints_apart(head: dict, body: dict) -> str:
+    """What is wrong with where the head and the body DNA put the joints they share, "" when they agree. head, body:
+    {joint name: its place at rest}, in centimetres and in the same axes."""
+    shared = [n for n in head if n in body]
+    apart = {n: float(np.linalg.norm(np.subtract(head[n], body[n]))) for n in shared}
+    off = [n for n in shared if apart[n] > APART_CM]
+    if not off:
+        return ""
+    far = max(off, key=apart.__getitem__)
+    return (f"The head and body DNA put {len(off)} of the {len(shared)} joints they share at different places, up to "
+            f"{apart[far]:.1f} cm ({far}): imported together into MetaHuman Creator, they can leave gaps between the "
+            f"head and the body")
+
+
 def dna(missing: list[str], unreadable: list[str], riglogic: list[tuple[str, str]], reference: list[str],
-        objects=(), uncompared: list[str] = (), needed: bool = True) -> Line:
+        objects=(), uncompared: list[str] = (), needed: bool = True, apart: str = "") -> Line:
     """missing, unreadable: what each file is for ("the head DNA", ...), with its path. riglogic: (level, text) of
     Validate's RigLogic checks of the DNA the export writes. reference: the errors of Validate's MetaHuman Creator
     checks against the DNA the character was assembled from (its joints, hierarchy, meshes and LODs).
     objects: the meshes whose DNA is missing or can't be read. uncompared: the originals recorded that are missing
-    or can't be read, so that comparison wasn't made. needed: the export reads a DNA file at all."""
+    or can't be read, so that comparison wasn't made. needed: the export reads a DNA file at all. apart:
+    joints_apart() of the head and body DNA the export writes."""
     if not needed:
         return Line("DNA", OK, "This export reads no DNA file")
     parts, levels = [], []
@@ -171,9 +191,13 @@ def dna(missing: list[str], unreadable: list[str], riglogic: list[tuple[str, str
     if uncompared:
         parts.append(f"Not compared with the original DNA: {names(uncompared, 2)}")
         levels.append(WARNING)
-    if not parts:
+    text = names(parts, 4)
+    if apart:                               # a sentence of its own: never among the "more" the list leaves out
+        text = f"{text}. {apart}" if text else apart
+        levels.append(WARNING)
+    if not levels:
         return Line("DNA", OK, "Every DNA file is there and valid, with the original's joints and meshes")
-    return Line("DNA", worst(levels), names(parts, 4), list(objects))
+    return Line("DNA", worst(levels), text, list(objects))
 
 
 def body_animation(line: Line, why: str, asked: bool | None) -> Line:

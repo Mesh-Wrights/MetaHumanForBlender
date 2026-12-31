@@ -672,11 +672,12 @@ def name_problem(name: str) -> str:
 @dataclass
 class Exported:
     """What export_unreal wrote: the folder, the files as the status bar names them (a name can carry a note), the
-    warnings, and the names of the files themselves."""
+    warnings, the names of the files themselves, and which DNA files are among them ("head", "body")."""
     directory: Path
     written: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
     files: list = field(default_factory=list)
+    dnas: list = field(default_factory=list)
 
 
 def _readable(path, what: str, full: bool = False):
@@ -937,7 +938,7 @@ def export_unreal(context, arm, directory, *, character: bool = True, animation:
     if lost:
         detail = ", ".join(f"{n} ({c})" for n, c in lost.items())
         warnings.append(f"Vertices left without weights on the body skeleton: {detail}")
-    return Exported(out, written, warnings, files)
+    return Exported(out, written, warnings, files, list(dnas))
 
 
 class MFB_OT_export_unreal(bpy.types.Operator):
@@ -1021,7 +1022,7 @@ class MFB_OT_export_unreal(bpy.types.Operator):
         for warning in done.warnings:
             self.report({"WARNING"}, warning)
         from . import unreal_check          # the same check as the panel's, with this export's settings
-        found = unreal_check.at_export(self, context, arm, selected)
+        found = unreal_check.at_export(self, context, arm, selected, done.dnas)
         if found:
             self.report({"WARNING"}, found)
         if not done.written:              # what was asked has nothing to write for this character
